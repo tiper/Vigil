@@ -1,0 +1,187 @@
+package io.github.tiper.vigil.data.footage
+
+import io.github.tiper.vigil.data.StorageLocation
+import io.github.tiper.vigil.data.media.MediaLibrary
+import io.github.tiper.vigil.data.media.Scratch
+import io.github.tiper.vigil.data.repository.DefaultFootageRepository
+import io.github.tiper.vigil.domain.model.CameraId
+import io.github.tiper.vigil.domain.model.FootageItem
+import io.github.tiper.vigil.domain.model.MediaLocation
+import io.github.tiper.vigil.video.VideoFrame
+import java.io.File
+import java.nio.file.Files
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.ExperimentalTime
+import kotlin.time.Instant
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.test.runTest
+import kotlinx.io.RawSink
+
+@OptIn(ExperimentalTime::class)
+class DefaultFootageRepositoryTest {
+    private val root: File = Files.createTempDirectory("vigil-footage").toFile()
+    private val camera = CameraId("front/door")
+    private val start = Instant.fromEpochMilliseconds(1_800_000_000_000)
+
+    private fun repository() = DefaultFootageRepository(StorageLocation(root.path), Library, Dispatchers.Unconfined)
+
+    private fun frame(at: Int) = FootageItem.Video(at.milliseconds, VideoFrame(listOf(ByteArray(100)), at * 90L, isKeyframe = at % 2_000 == 0))
+
+    private fun files() = root.walk().filter { it.isFile }.map { it.name }.toList()
+
+    @AfterTest
+    fun cleanUp() {
+        root.deleteRecursively()
+    }
+
+    @Test
+    fun aSegmentIsListedWhileItRecordsAndOnceItIsDone() = runTest {
+        val footage = repository()
+        val writer = footage.record(camera, start)
+        writer.add(frame(0))
+        assertEquals(listOf(start), footage.observeSegments().first().map { it.start }, "listed from its first piece")
+
+        writer.add(frame(1_000))
+        writer.add(frame(2_500))
+        writer.close()
+
+        val segment = footage.observeSegments().first().single()
+        assertEquals(camera, segment.cameraId)
+        assertEquals(2_500.milliseconds, segment.duration)
+        assertEquals(root.walk().first { it.isFile }.length(), segment.bytes)
+        assertEquals(listOf("1800000000000-2500.vigil"), files())
+    }
+
+    @Test
+    fun segmentsStayInOrderOfStartAsSeveralCamerasRecord() = runTest {
+        val footage = repository()
+        val garage = CameraId("garage")
+        val earlier = footage.record(garage, start - 10.seconds)
+        earlier.add(frame(0))
+        earlier.close()
+        val front = footage.record(camera, start + 1.seconds)
+        val back = footage.record(garage, start)
+        val side = footage.record(CameraId("side"), start)
+        front.add(frame(0))
+        back.add(frame(0))
+        side.add(frame(0))
+        back.add(frame(1_500))
+        front.add(frame(2_000))
+
+        val segments = footage.observeSegments().first()
+        assertEquals(listOf(garage to -10_000L, garage to 0L, CameraId("side") to 0L, camera to 1_000L), segments.map { it.cameraId to (it.start - start).inWholeMilliseconds })
+        assertEquals(listOf(0L, 1_500L, 0L, 2_000L), segments.map { it.duration.inWholeMilliseconds })
+    }
+
+    @Test
+    fun footageIsStillThereTheNextTime() = runTest {
+        repository().run {
+            record(camera, start).apply { add(frame(0)); add(frame(900)); close() }
+            record(CameraId("back"), start + 5.seconds).apply { add(frame(0)); close() }
+        }
+
+        val segments = repository().observeSegments().first()
+
+        assertEquals(listOf(camera, CameraId("back")), segments.map { it.cameraId })
+        assertEquals(900.milliseconds, segments.first().duration)
+    }
+
+    @Test
+    fun aSegmentLeftUnfinishedIsFinishedTheNextTime() = runTest {
+        repository().record(camera, start).apply { add(frame(0)); add(frame(600)) }
+        // Nothing was closed: the process died. Whatever reached the disk is the segment.
+        assertEquals(listOf("1800000000000.part"), files())
+
+        val segments = repository().observeSegments().first()
+
+        assertEquals(0.milliseconds, segments.single().duration, "only the first piece had been flushed")
+        assertEquals(listOf("1800000000000-0.vigil"), files())
+    }
+
+    @Test
+    fun aSegmentWithNothingInItLeavesNoFile() = runTest {
+        val footage = repository()
+        footage.record(camera, start).close()
+        assertEquals(emptyList(), footage.observeSegments().first())
+        assertEquals(emptyList(), files())
+    }
+
+    @Test
+    fun readsASegmentFromTheKeyframeBeforeAMoment() = runTest {
+        val footage = repository()
+        footage.record(camera, start).apply {
+            listOf(0, 500, 2_000, 2_500, 4_000, 4_500).forEach { add(frame(it)) }
+            close()
+        }
+        val segment = footage.observeSegments().first().single()
+
+        assertEquals(listOf(0, 500, 2_000, 2_500, 4_000, 4_500), footage.read(segment).toList().map { it.at.inWholeMilliseconds.toInt() })
+        assertEquals(listOf(2_000, 2_500, 4_000, 4_500), footage.read(segment, 2_700.milliseconds).toList().map { it.at.inWholeMilliseconds.toInt() })
+        assertEquals(listOf(4_000, 4_500), footage.read(segment, 60.seconds).toList().map { it.at.inWholeMilliseconds.toInt() })
+    }
+
+    @Test
+    fun aSegmentBeingRecordedIsSoughtInUpToWhatIsOnDisk() = runTest {
+        val footage = repository()
+        val writer = footage.record(camera, start)
+        // Flushed at the first piece and once a second has gone by: 4 100 isn't on disk yet.
+        listOf(0, 500, 2_000, 2_500, 4_000, 4_100).forEach { writer.add(frame(it)) }
+        val segment = footage.observeSegments().first().single()
+
+        assertEquals(listOf(2_000, 2_500, 4_000), footage.read(segment, 2_700.milliseconds).toList().map { it.at.inWholeMilliseconds.toInt() })
+        assertEquals(listOf(4_000), footage.read(segment, 60.seconds).toList().map { it.at.inWholeMilliseconds.toInt() })
+        writer.close()
+    }
+
+    @Test
+    fun aSegmentCanBePlayedWhileItRecords() = runTest {
+        val footage = repository()
+        val writer = footage.record(camera, start)
+        writer.add(frame(0))
+        val segment = footage.observeSegments().first().single()
+        assertEquals(1, footage.read(segment).toList().size)
+        writer.close()
+    }
+
+    @Test
+    fun deletingRemovesTheFilesButNotWhatIsBeingRecorded() = runTest {
+        val footage = repository()
+        footage.record(camera, start).apply { add(frame(0)); close() }
+        val recording = footage.record(camera, start + 10.seconds).apply { add(frame(0)) }
+
+        footage.delete(footage.observeSegments().first())
+
+        assertEquals(listOf(start + 10.seconds), footage.observeSegments().first().map { it.start })
+        assertEquals(listOf("1800000010000.part"), files())
+        recording.close()
+
+        footage.deleteAll(camera)
+        assertEquals(emptyList(), footage.observeSegments().first())
+        assertTrue(root.resolve("footage").list().orEmpty().isEmpty(), "the camera's folder goes with its last segment")
+    }
+
+    @Test
+    fun aCameraIdCannotLeaveTheFootageFolder() {
+        val odd = CameraId("../../etc/câmara 1")
+        val folder = DefaultFootageRepository.folder(odd)
+        assertTrue(folder.all { it.isLetterOrDigit() || it in "-_%" }, folder)
+        assertEquals(odd.value, DefaultFootageRepository.unfolder(folder))
+    }
+
+    private object Library : MediaLibrary {
+        override val supportsRecording = true
+        override suspend fun savePicture(fileName: String, jpeg: ByteArray): MediaLocation = error("unused")
+        override suspend fun saveVideo(fileName: String, mimeType: String, write: (RawSink) -> Unit): MediaLocation = error("unused")
+        override fun playVideo(fileName: String) = false
+        override fun deleteVideo(fileName: String) = Unit
+        override fun createScratch(): Scratch = error("unused")
+        override fun freeSpace() = Long.MAX_VALUE
+    }
+}

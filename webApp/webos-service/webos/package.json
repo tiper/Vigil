@@ -1,0 +1,7 @@
+{
+  "name": "io.github.tiper.vigil.service",
+  "version": "0.1.0",
+  "description": "Vigil's service: sync for the TV app, or an RTSP relay for browsers when run with Node.js.",
+  "main": "service.js",
+  "license": "GPL-3.0-or-later"
+}

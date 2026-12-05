@@ -1,0 +1,10 @@
+{
+  "id": "io.github.tiper.vigil.service",
+  "description": "Vigil sync",
+  "services": [
+    {
+      "name": "io.github.tiper.vigil.service",
+      "description": "Syncs the TV's cameras with Vigil on other devices"
+    }
+  ]
+}

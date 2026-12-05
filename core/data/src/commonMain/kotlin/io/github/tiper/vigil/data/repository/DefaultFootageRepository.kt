@@ -1,0 +1,289 @@
+package io.github.tiper.vigil.data.repository
+
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.ContributesBinding
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
+import io.github.tiper.vigil.data.StorageLocation
+import io.github.tiper.vigil.data.footage.FootageFile
+import io.github.tiper.vigil.data.media.MediaLibrary
+import io.github.tiper.vigil.data.platform.IoDispatcher
+import io.github.tiper.vigil.data.platform.moveOver
+import io.github.tiper.vigil.domain.model.BackgroundRecording
+import io.github.tiper.vigil.domain.model.CameraId
+import io.github.tiper.vigil.domain.model.FootageItem
+import io.github.tiper.vigil.domain.model.FootageSegment
+import io.github.tiper.vigil.domain.repository.FootageRepository
+import io.github.tiper.vigil.domain.repository.FootageWriter
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.ExperimentalTime
+import kotlin.time.Instant
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.io.Buffer
+import kotlinx.io.buffered
+import kotlinx.io.files.Path
+import kotlinx.io.files.SystemFileSystem
+
+/**
+ * Footage as files in the app's own storage: a folder per camera, a file per segment, named by
+ * when it starts and how long it lasts, so that listing them is all it takes to know what's there.
+ * A segment being recorded ends in [PART] until it's finished; one left that way by a crash is
+ * finished the next time footage is looked at.
+ */
+@OptIn(ExperimentalTime::class)
+@Inject
+@SingleIn(AppScope::class)
+@ContributesBinding(AppScope::class)
+internal class DefaultFootageRepository(
+    location: StorageLocation,
+    private val library: MediaLibrary,
+    @param:IoDispatcher private val io: CoroutineDispatcher,
+) : FootageRepository {
+    /** Only made where footage is kept: a browser can't make a path at all. */
+    private val root by lazy { Path(location.root, "footage") }
+
+    private val segments = MutableStateFlow<List<FootageSegment>>(emptyList())
+
+    /** Guards [files], [recording], [sought], each writer's starts, and the files themselves being moved or deleted. */
+    private val lock = Mutex()
+    private val files = HashMap<Key, Path>()
+    private val recording = HashMap<Key, Writer>()
+    private var loaded = false
+
+    /** Where playing can start in the file last sought in: scrubbing asks again and again. */
+    private var sought: Pair<Path, List<FootageFile.Start>>? = null
+
+    override val isSupported: Boolean get() = library.supportsRecording
+
+    override val background: BackgroundRecording get() = library.backgroundRecording
+
+    override fun observeSegments(): Flow<List<FootageSegment>> = flow {
+        load()
+        emitAll(segments)
+    }
+
+    override suspend fun record(cameraId: CameraId, start: Instant): FootageWriter = withContext(io) {
+        load()
+        lock.withLock {
+            val key = Key(cameraId, start.toEpochMilliseconds())
+            val directory = Path(root, folder(cameraId))
+            SystemFileSystem.createDirectories(directory)
+            val path = Path(directory, "${key.start}$PART")
+            files[key] = path
+            Writer(key, path).also { recording[key] = it }
+        }
+    }
+
+    override fun read(segment: FootageSegment, from: Duration): Flow<FootageItem> = flow {
+        // A segment being recorded knows its own starts, so scrubbing in it reads nothing twice.
+        val (path, recorded) = lock.withLock { files[segment.key] to recording[segment.key]?.flushedStarts() }
+        if (path == null) return@flow
+        val offset = if (from > Duration.ZERO) {
+            (recorded ?: starts(path)).lastOrNull { it.at <= from }?.offset ?: FootageFile.HEADER_BYTES
+        } else {
+            FootageFile.HEADER_BYTES
+        }
+        SystemFileSystem.source(path).buffered().use { source ->
+            if (!FootageFile.readHeader(source)) return@flow
+            source.skip(offset - FootageFile.HEADER_BYTES)
+            while (true) emit(FootageFile.read(source) ?: break)
+        }
+    }.flowOn(io)
+
+    /** Scanned outside [lock]: a long segment takes a while, and recorders mustn't wait for it. */
+    private suspend fun starts(path: Path): List<FootageFile.Start> {
+        lock.withLock { sought?.takeIf { it.first == path }?.second }?.let { return it }
+        val found = scan(path).starts
+        // A file still being recorded has more by the next time.
+        if (!path.name.endsWith(PART)) lock.withLock { sought = path to found }
+        return found
+    }
+
+    private fun scan(path: Path): FootageFile.Contents = SystemFileSystem.source(path).buffered().use { source ->
+        if (FootageFile.readHeader(source)) FootageFile.scan(source) else FootageFile.Contents(emptyList(), Duration.ZERO, 0)
+    }
+
+    override suspend fun delete(segments: List<FootageSegment>) = withContext(io) {
+        load()
+        val gone = lock.withLock {
+            segments.mapNotNullTo(HashSet()) { segment ->
+                val key = segment.key.takeIf { it !in recording } ?: return@mapNotNullTo null
+                files.remove(key)?.let { SystemFileSystem.delete(it, mustExist = false) }
+                key
+            }
+        }
+        this@DefaultFootageRepository.segments.update { all -> all.filterNot { it.key in gone } }
+    }
+
+    override suspend fun deleteAll(cameraId: CameraId) {
+        load()
+        delete(segments.value.filter { it.cameraId == cameraId })
+        withContext(io) {
+            // Only once it's empty: something may still be recording into it.
+            runCatching { SystemFileSystem.delete(Path(root, folder(cameraId)), mustExist = false) }
+        }
+    }
+
+    override suspend fun freeSpace(): Long = withContext(io) { library.freeSpace() }
+
+    /** Reads what's on disk, once. */
+    private suspend fun load() {
+        if (loaded) return
+        withContext(io) {
+            lock.withLock {
+                if (loaded) return@withLock
+                val found = ArrayList<FootageSegment>()
+                if (isSupported) {
+                    SystemFileSystem.createDirectories(root)
+                    library.keepOutOfBackups(root.toString())
+                    for (directory in SystemFileSystem.list(root)) {
+                        if (SystemFileSystem.metadataOrNull(directory)?.isDirectory != true) continue
+                        val camera = CameraId(unfolder(directory.name))
+                        for (file in SystemFileSystem.list(directory)) {
+                            val segment = runCatching { segment(camera, file) }.getOrNull() ?: continue
+                            found += segment.first
+                            files[segment.first.key] = segment.second
+                        }
+                    }
+                }
+                segments.value = found.sortedBy { it.start }
+                loaded = true
+            }
+        }
+    }
+
+    /** The segment in [file] and where it is now: one left unfinished is finished first, and one with nothing in it deleted. */
+    private fun segment(camera: CameraId, file: Path): Pair<FootageSegment, Path>? {
+        val size = SystemFileSystem.metadataOrNull(file)?.size ?: return null
+        FINISHED.matchEntire(file.name)?.let { match ->
+            val (start, length) = match.destructured
+            return FootageSegment(camera, Instant.fromEpochMilliseconds(start.toLong()), length.toLong().milliseconds, size) to file
+        }
+        val start = file.name.removeSuffix(PART).takeIf { it != file.name }?.toLongOrNull() ?: return null
+        val contents = scan(file)
+        if (contents.pieces == 0) {
+            SystemFileSystem.delete(file, mustExist = false)
+            return null
+        }
+        val finished = Path(file.parent!!, finishedName(start, contents.duration))
+        moveOver(file, finished)
+        return FootageSegment(camera, Instant.fromEpochMilliseconds(start), contents.duration, size) to finished
+    }
+
+    /** Lists [segment], in place of what it was, or else after every segment that starts no later. */
+    private fun publish(segment: FootageSegment) {
+        segments.update { all ->
+            // What's being recorded is near the end, so both searches start there.
+            val index = all.indexOfLast { it.key == segment.key }
+            if (index >= 0) return@update all.toMutableList().apply { set(index, segment) }
+            var at = all.size
+            while (at > 0 && all[at - 1].start > segment.start) at--
+            all.toMutableList().apply { add(at, segment) }
+        }
+    }
+
+    private inner class Writer(private val key: Key, private val path: Path) : FootageWriter {
+        private val sink = SystemFileSystem.sink(path).buffered().also(FootageFile::writeHeader)
+        private val piece = Buffer()
+        private var bytes = FootageFile.HEADER_BYTES
+        private var pieces = 0
+        private var last = Duration.ZERO
+        private var published = Duration.ZERO
+
+        /** Where playing can start, noted as pieces are written; guarded by [lock]. */
+        private val starts = ArrayList<FootageFile.Start>()
+
+        /** How much of the file is surely on disk; guarded by [lock]. */
+        private var flushed = FootageFile.HEADER_BYTES
+
+        /** The starts in what's on disk so far. Called under [lock]. */
+        fun flushedStarts(): List<FootageFile.Start> = starts.filter { it.offset < flushed }
+
+        private val segment get() = FootageSegment(key.camera, Instant.fromEpochMilliseconds(key.start), last, bytes)
+
+        override suspend fun add(item: FootageItem) = withContext(io) {
+            val offset = bytes
+            FootageFile.write(piece, item)
+            bytes += piece.size
+            sink.write(piece, piece.size)
+            pieces++
+            last = item.at
+            val clean = item is FootageItem.Picture || (item is FootageItem.Video && item.frame.isKeyframe)
+            // The time as the file keeps it, so a start reads the same here as from a scan.
+            if (clean) lock.withLock { starts += FootageFile.Start(item.at.inWholeMilliseconds.coerceIn(0, Int.MAX_VALUE.toLong()).milliseconds, offset) }
+            // Whole pieces only, so what's on disk always plays to its end.
+            if (pieces == 1 || last - published >= PUBLISH_EVERY) {
+                sink.flush()
+                lock.withLock { flushed = bytes }
+                published = last
+                publish(segment)
+            }
+        }
+
+        override suspend fun close() = withContext(io) {
+            runCatching { sink.close() }
+            lock.withLock {
+                recording -= key
+                // Deleted with its camera meanwhile, or never got anything.
+                if (pieces == 0 || !SystemFileSystem.exists(path)) {
+                    SystemFileSystem.delete(path, mustExist = false)
+                    files -= key
+                    segments.update { all -> all.filterNot { it.key == key } }
+                    return@withLock
+                }
+                val finished = Path(path.parent!!, finishedName(key.start, last))
+                // Where a file that's being played can't be renamed, it's finished the next time Vigil starts.
+                if (runCatching { moveOver(path, finished) }.isSuccess) files[key] = finished
+                publish(segment)
+            }
+        }
+    }
+
+    private data class Key(val camera: CameraId, val start: Long)
+
+    private val FootageSegment.key get() = Key(cameraId, start.toEpochMilliseconds())
+
+    internal companion object {
+        const val PART = ".part"
+        private const val EXTENSION = ".vigil"
+        private val FINISHED = Regex("""(\d+)-(\d+)\.vigil""")
+        private val PUBLISH_EVERY = 1.seconds
+
+        private fun finishedName(start: Long, duration: Duration) = "$start-${duration.inWholeMilliseconds}$EXTENSION"
+
+        /** A camera's id as a folder name: ids come from other devices and backups, so nothing in one may mean anything to a file system. */
+        fun folder(camera: CameraId): String = buildString {
+            for (byte in camera.value.encodeToByteArray()) {
+                val char = byte.toInt().toChar()
+                if (char in 'a'..'z' || char in 'A'..'Z' || char in '0'..'9' || char == '-' || char == '_') append(char)
+                else append('%').append((byte.toInt() and 0xFF).toString(16).padStart(2, '0'))
+            }
+        }
+
+        fun unfolder(name: String): String {
+            val bytes = ArrayList<Byte>()
+            var at = 0
+            while (at < name.length) {
+                if (name[at] == '%' && at + 2 < name.length && name.substring(at + 1, at + 3).toIntOrNull(16) != null) {
+                    bytes += name.substring(at + 1, at + 3).toInt(16).toByte()
+                    at += 3
+                } else {
+                    bytes += name[at].code.toByte()
+                    at++
+                }
+            }
+            return bytes.toByteArray().decodeToString()
+        }
+    }
+}

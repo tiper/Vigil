@@ -1,0 +1,60 @@
+package io.github.tiper.vigil.feature.viewer
+
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.unit.dp
+import io.github.tiper.vigil.domain.usecase.RecordingResult
+import io.github.tiper.vigil.domain.usecase.RecordingResults
+import io.github.tiper.vigil.feature.viewer.resources.Res
+import io.github.tiper.vigil.feature.viewer.resources.recording_saved
+import io.github.tiper.vigil.feature.viewer.resources.recording_stopped_full
+import io.github.tiper.vigil.feature.viewer.resources.save_failed
+import io.github.tiper.vigil.ui.media.describe
+import org.jetbrains.compose.resources.getString
+
+/**
+ * Shows [content] and says how recordings ended. It sits above the screens, since leaving the
+ * viewer is one way to end a recording.
+ *
+ * @param overViewer the viewer is showing: stay clear of its controls.
+ */
+@Composable
+fun RecordingResultHost(results: RecordingResults, overViewer: Boolean, content: @Composable () -> Unit) {
+    val haptics = LocalHapticFeedback.current
+    val snackbarHostState = remember { SnackbarHostState() }
+    LaunchedEffect(results) {
+        results.results.collect { result ->
+            if (result is RecordingResult.Failed) haptics.performHapticFeedback(HapticFeedbackType.Reject)
+            snackbarHostState.showSnackbar(
+                when (result) {
+                    is RecordingResult.Saved -> getString(
+                        if (result.storageFull) Res.string.recording_stopped_full else Res.string.recording_saved,
+                        describe(result.media.location),
+                    )
+                    RecordingResult.Failed -> getString(Res.string.save_failed)
+                },
+            )
+        }
+    }
+    BoxWithConstraints {
+        content()
+        val raised = overViewer && maxHeight > maxWidth
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier.align(Alignment.BottomCenter).clearOfBottomControls(raised),
+        )
+    }
+}
+
+/** Keeps a snackbar above what's along the bottom, which stacks higher if [tall]. */
+internal fun Modifier.clearOfBottomControls(tall: Boolean): Modifier = safeDrawingPadding().padding(bottom = if (tall) 216.dp else 88.dp)

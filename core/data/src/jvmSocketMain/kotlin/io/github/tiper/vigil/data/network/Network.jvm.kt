@@ -1,0 +1,33 @@
+package io.github.tiper.vigil.data.network
+
+import io.github.tiper.vigil.domain.model.FeedFailure
+import java.net.ConnectException
+import java.net.Inet4Address
+import java.net.NetworkInterface
+import java.net.NoRouteToHostException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
+import java.nio.channels.UnresolvedAddressException
+import java.security.cert.CertificateException
+import javax.net.ssl.SSLHandshakeException
+import javax.net.ssl.SSLPeerUnverifiedException
+
+internal actual fun Throwable.platformConnectFailure(): FeedFailure? = when (this) {
+    is UnknownHostException, is UnresolvedAddressException -> FeedFailure.UnknownHost
+    // Also what a network out of reach and a connection that timed out throw. OkHttp says which only in the cause.
+    is ConnectException -> if (generateSequence<Throwable>(this) { it.cause }.any { it.saysRefused() }) FeedFailure.Refused else FeedFailure.Unreachable
+    is NoRouteToHostException, is SocketTimeoutException -> FeedFailure.Unreachable
+    is SSLHandshakeException, is SSLPeerUnverifiedException, is CertificateException -> FeedFailure.Untrusted
+    else -> null
+}
+
+private fun Throwable.saysRefused(): Boolean = message.orEmpty().contains("refused", ignoreCase = true)
+
+internal actual fun deviceAddresses(): List<String> = runCatching {
+    NetworkInterface.getNetworkInterfaces().asSequence()
+        .filter { it.isUp && !it.isLoopback }
+        .flatMap { it.interfaceAddresses }
+        .filter { it.address is Inet4Address }
+        .map { "${it.address.hostAddress}/${it.networkPrefixLength}" }
+        .toList()
+}.getOrDefault(emptyList())

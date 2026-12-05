@@ -1,0 +1,94 @@
+package io.github.tiper.vigil.testing
+
+import io.github.tiper.vigil.domain.model.AudioChunk
+import io.github.tiper.vigil.domain.model.BackgroundRecording
+import io.github.tiper.vigil.domain.model.Camera
+import io.github.tiper.vigil.domain.model.CameraFeed
+import io.github.tiper.vigil.domain.model.CameraId
+import io.github.tiper.vigil.domain.model.FootageItem
+import io.github.tiper.vigil.domain.model.FootageSegment
+import io.github.tiper.vigil.domain.model.MediaLocation
+import io.github.tiper.vigil.domain.model.PictureOrientation
+import io.github.tiper.vigil.domain.model.SavedMedia
+import io.github.tiper.vigil.domain.model.StreamStats
+import io.github.tiper.vigil.domain.repository.CameraFeedRepository
+import io.github.tiper.vigil.domain.repository.FootageRepository
+import io.github.tiper.vigil.domain.repository.FootageWriter
+import io.github.tiper.vigil.domain.repository.MediaRepository
+import io.github.tiper.vigil.domain.repository.Recording
+import io.github.tiper.vigil.video.VideoFrame
+import kotlin.time.Duration
+import kotlin.time.ExperimentalTime
+import kotlin.time.Instant
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.update
+
+/** Each camera's video keeps coming until whoever watches it stops, unless [ending]. */
+class FakeFeeds(var ending: Boolean = false) : CameraFeedRepository {
+    override fun frames(camera: Camera): Flow<CameraFeed> = emptyFlow()
+    override fun encodedFrames(camera: Camera): Flow<CameraFeed> = flow { if (!ending) awaitCancellation() }
+    override fun retry(camera: Camera) = Unit
+    override fun stats(camera: Camera): Flow<StreamStats?> = emptyFlow()
+    override fun audio(camera: Camera): Flow<AudioChunk> = emptyFlow()
+}
+
+/** Recordings that keep nothing, counting how many were [started] and [finished], and the videos [deleted]. */
+@OptIn(ExperimentalTime::class)
+class FakeMedia : MediaRepository {
+    var started = 0
+    var finished = 0
+    val deleted = mutableListOf<String>()
+
+    override val isRecordingSupported = true
+    override suspend fun saveSnapshot(cameraName: String, jpeg: ByteArray, orientation: PictureOrientation): SavedMedia = error("Not used")
+    override suspend fun playVideo(fileName: String) = fileName !in deleted
+
+    override suspend fun deleteVideo(fileName: String) {
+        deleted += fileName
+    }
+
+    override suspend fun startRecording(cameraName: String, orientation: PictureOrientation, at: Instant?): Recording {
+        started++
+        return object : Recording {
+            override suspend fun addFrame(jpeg: ByteArray, timestamp: Duration) = Unit
+            override suspend fun addVideo(frame: VideoFrame) = true
+            override suspend fun addSound(chunk: AudioChunk) = Unit
+            override val hasContent = false
+            override val isFull = false
+            override suspend fun finish() = SavedMedia("clip.mp4", MediaLocation.Folder("Movies"))
+            override suspend fun discard() {
+                finished++
+            }
+        }
+    }
+}
+
+/** Footage this device recorded by itself: [segments], each read as nothing. Deleting throws while [failing]. */
+@OptIn(ExperimentalTime::class)
+class FakeFootage(
+    override val isSupported: Boolean = true,
+    override val background: BackgroundRecording = BackgroundRecording.WhileRunning,
+) : FootageRepository {
+    val segments = MutableStateFlow<List<FootageSegment>>(emptyList())
+    var failing = false
+
+    override fun observeSegments(): Flow<List<FootageSegment>> = segments
+    override suspend fun record(cameraId: CameraId, start: Instant): FootageWriter = error("Not used")
+    override fun read(segment: FootageSegment, from: Duration): Flow<FootageItem> = emptyFlow()
+
+    override suspend fun delete(segments: List<FootageSegment>) {
+        if (failing) error("Disk full")
+        this.segments.update { it - segments.toSet() }
+    }
+
+    override suspend fun deleteAll(cameraId: CameraId) {
+        if (failing) error("Disk full")
+        segments.update { list -> list.filterNot { it.cameraId == cameraId } }
+    }
+
+    override suspend fun freeSpace() = 0L
+}

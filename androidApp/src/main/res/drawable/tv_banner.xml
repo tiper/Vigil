@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android TV launcher banner (320x180dp). Placeholder artwork. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="320dp"
+    android:height="180dp"
+    android:viewportWidth="320"
+    android:viewportHeight="180">
+    <path android:fillColor="#FF111111" android:pathData="M0,0h320v180h-320z" />
+    <path android:fillColor="#FFFFB300" android:pathData="M160,62C136,62 118,90 118,90s18,28 42,28 42,-28 42,-28 -18,-28 -42,-28zM160,106a16,16 0 1,1 0,-32 16,16 0 0,1 0,32z" />
+    <path android:fillColor="#FFFFB300" android:pathData="M160,82a8,8 0 1,0 0,16 8,8 0 0,0 0,-16z" />
+</vector>

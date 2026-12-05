@@ -1,0 +1,11 @@
+/* Shown when Vigil first connects to a camera on the local network. */
+"NSLocalNetworkUsageDescription" = "O Vigil liga-se a câmaras na sua rede local.";
+
+/* Shown the first time a snapshot is saved to Photos. */
+"NSPhotoLibraryAddUsageDescription" = "O Vigil guarda fotografias das câmaras na sua fototeca.";
+
+/* Shown the first time Face ID unlocks the app lock. */
+"NSFaceIDUsageDescription" = "O Vigil usa o Face ID para desbloquear, quando ativa o bloqueio da app.";
+
+/* Shown the first time hold to talk records. */
+"NSMicrophoneUsageDescription" = "O Vigil grava o que diz enquanto mantém premido o botão de falar, e reproduz na coluna da câmara.";

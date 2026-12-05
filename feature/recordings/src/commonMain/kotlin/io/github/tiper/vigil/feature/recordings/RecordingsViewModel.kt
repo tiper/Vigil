@@ -1,0 +1,218 @@
+package io.github.tiper.vigil.feature.recordings
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.Assisted
+import dev.zacsweers.metro.AssistedFactory
+import dev.zacsweers.metro.AssistedInject
+import dev.zacsweers.metro.ContributesIntoMap
+import dev.zacsweers.metrox.viewmodel.ManualViewModelAssistedFactory
+import dev.zacsweers.metrox.viewmodel.ManualViewModelAssistedFactoryKey
+import io.github.tiper.vigil.domain.model.AudioChunk
+import io.github.tiper.vigil.domain.model.Camera
+import io.github.tiper.vigil.domain.model.CameraFeed
+import io.github.tiper.vigil.domain.model.CameraId
+import io.github.tiper.vigil.domain.model.FootageTimeline
+import io.github.tiper.vigil.domain.model.MotionEvent
+import io.github.tiper.vigil.domain.usecase.DeleteFootageUseCase
+import io.github.tiper.vigil.domain.usecase.ExportFootageUseCase
+import io.github.tiper.vigil.domain.usecase.ObserveCameraUseCase
+import io.github.tiper.vigil.domain.usecase.ObserveFootageUseCase
+import io.github.tiper.vigil.domain.usecase.ObserveMotionEventsUseCase
+import io.github.tiper.vigil.domain.usecase.ReadFootageUseCase
+import io.github.tiper.vigil.ui.launchCatching
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.ExperimentalTime
+import kotlin.time.Instant
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.transformLatest
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+@OptIn(ExperimentalTime::class)
+data class RecordingsUiState(
+    val camera: Camera? = null,
+    /** `null` until the footage has been looked up. */
+    val timeline: FootageTimeline? = null,
+    /** This camera's motion events, oldest first. */
+    val events: List<MotionEvent> = emptyList(),
+    val playing: Boolean = false,
+    val speed: Int = 1,
+    /** A clip is being saved. */
+    val saving: Boolean = false,
+)
+
+/** One camera's footage: where it is on the timeline, and playing it. */
+@OptIn(ExperimentalTime::class, ExperimentalCoroutinesApi::class)
+@AssistedInject
+class RecordingsViewModel(
+    @Assisted private val cameraId: CameraId,
+    observeCamera: ObserveCameraUseCase,
+    observeFootage: ObserveFootageUseCase,
+    observeEvents: ObserveMotionEventsUseCase,
+    private val readFootage: ReadFootageUseCase,
+    private val exportFootage: ExportFootageUseCase,
+    private val deleteFootage: DeleteFootageUseCase,
+) : ViewModel() {
+    private val timeline = MutableStateFlow<FootageTimeline?>(null)
+    private val playback = MutableStateFlow<Playback?>(null)
+    private val saving = MutableStateFlow<Job?>(null)
+
+    private val _position = MutableStateFlow<Instant?>(null)
+
+    /** The moment on screen. It moves many times a second while playing, so it's kept apart from [state]. */
+    val position: StateFlow<Instant?> = _position.asStateFlow()
+
+    private val _sound = MutableSharedFlow<AudioChunk>(extraBufferCapacity = 64)
+
+    /** The sound that goes with [picture], while playing at normal speed. */
+    val sound: SharedFlow<AudioChunk> = _sound.asSharedFlow()
+
+    val state: StateFlow<RecordingsUiState> = combine(
+        observeCamera(cameraId),
+        timeline,
+        observeEvents().map { all -> all.filter { it.cameraId == cameraId }.sortedBy { it.at } },
+        playback,
+        saving,
+    ) { camera, timeline, events, playback, saving ->
+        RecordingsUiState(camera, timeline, events, playback?.playing == true, playback?.speed ?: 1, saving != null)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), RecordingsUiState())
+
+    /** The footage as a live picture: whatever is watching it sees the moment asked for, each time it looks. */
+    val picture: Flow<CameraFeed> = playback.filterNotNull().transformLatest { playback ->
+        emitAll(
+            playFootage(
+                playback,
+                timeline = { timeline.value ?: FootageTimeline(emptyList()) },
+                read = { segment, from -> readFootage(segment, from) },
+                onPosition = { _position.value = it },
+                onSound = { _sound.tryEmit(it) },
+                onEnd = ::pause,
+            ),
+        )
+    }
+
+    init {
+        viewModelScope.launch {
+            observeFootage(cameraId).collect { footage ->
+                timeline.value = footage
+                // Opens on the last moments recorded, which is most often what's being looked for.
+                val end = footage.end
+                if (playback.value == null && end != null) show(end - OPENS_BEFORE_END, playing = false)
+            }
+        }
+    }
+
+    fun toggle() {
+        if (state.value.playing) pause() else show(_position.value ?: return, playing = true)
+    }
+
+    fun pause() {
+        show(_position.value ?: return, playing = false)
+    }
+
+    /** Goes to [time], and goes on playing if it was. */
+    fun seek(time: Instant) = show(time, playback.value?.playing == true)
+
+    /** Shows [time] while a finger is on the timeline; [seek] when it lifts picks playing back up. */
+    fun scrub(time: Instant) = show(time, playing = false, keepPlaying = playback.value?.let { it.playing || resumes } == true)
+
+    /** The finger lifted. */
+    fun endScrub() {
+        if (resumes) show(_position.value ?: return, playing = true)
+    }
+
+    fun skip(by: Duration) {
+        seek((_position.value ?: return) + by)
+    }
+
+    /** Goes to just before the event after the moment on screen, or the one before it. */
+    fun toEvent(next: Boolean) {
+        val now = _position.value ?: return
+        val events = state.value.events
+        val event = (if (next) events.firstOrNull { it.isAhead(now) } else events.lastOrNull { it.isBehind(now) }) ?: return
+        show(event.at - EVENT_LEAD, playing = true)
+    }
+
+    fun hasEvent(next: Boolean, position: Instant?): Boolean {
+        val now = position ?: return false
+        return state.value.events.any { if (next) it.isAhead(now) else it.isBehind(now) }
+    }
+
+    /** Whether "next" from [now] can land on this event. */
+    private fun MotionEvent.isAhead(now: Instant) = at - EVENT_LEAD > now + 1.seconds
+
+    /** Whether "previous" can: playing moves on from where the last jump landed, which mustn't be where it lands again. */
+    private fun MotionEvent.isBehind(now: Instant) = at - EVENT_LEAD < now - PREVIOUS_SLACK
+
+    fun cycleSpeed() {
+        playback.update { it?.copy(from = _position.value ?: it.from, speed = SPEEDS[(SPEEDS.indexOf(it.speed) + 1) % SPEEDS.size]) }
+    }
+
+    /** Saves [length] from the moment on screen as a video among the user's own. */
+    fun save(length: Duration) {
+        val camera = state.value.camera ?: return
+        val footage = timeline.value ?: return
+        val from = _position.value ?: return
+        if (saving.value != null) return
+        saving.value = launchCatching {
+            try {
+                exportFootage(camera, footage, from, length)
+            } finally {
+                saving.value = null
+            }
+        }
+    }
+
+    fun deleteAll() {
+        playback.value = null
+        _position.value = null
+        launchCatching { deleteFootage(cameraId) }
+    }
+
+    private var resumes = false
+
+    private fun show(time: Instant, playing: Boolean, keepPlaying: Boolean = false) {
+        val footage = timeline.value ?: return
+        val start = footage.start ?: return
+        val end = footage.end ?: return
+        resumes = keepPlaying
+        // Just inside the end, where there's still a picture to show.
+        val within = time.coerceIn(start, maxOf(start, end - 1.milliseconds))
+        _position.value = within
+        playback.update { Playback(within, playing, it?.speed ?: 1) }
+    }
+
+    @AssistedFactory
+    @ManualViewModelAssistedFactoryKey
+    @ContributesIntoMap(AppScope::class)
+    interface Factory : ManualViewModelAssistedFactory {
+        fun create(cameraId: CameraId): RecordingsViewModel
+    }
+
+    internal companion object {
+        val SPEEDS = listOf(1, 2, 4)
+        val OPENS_BEFORE_END = 10.seconds
+
+        /** How long before an event to start: what set it off has usually just happened. */
+        val EVENT_LEAD = 3.seconds
+        val PREVIOUS_SLACK = 5.seconds
+    }
+}

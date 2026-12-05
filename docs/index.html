@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Vigil: your cameras, on every screen you own</title>
+    <meta name="description" content="Vigil is an open-source IP camera viewer for phones, tablets, TVs, desktop and the browser.">
+    <meta name="theme-color" content="#111111">
+    <meta property="og:title" content="Vigil">
+    <meta property="og:description" content="Your cameras, on every screen you own. An open-source IP camera viewer.">
+    <meta property="og:type" content="website">
+    <meta property="og:url" content="https://tiper.github.io/Vigil/">
+    <meta property="og:image" content="https://tiper.github.io/Vigil/assets/grid-desktop.svg">
+    <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="bar">
+    <a class="brand" href="#top" aria-label="Vigil, back to top">
+        <img src="assets/icon.svg" alt="" width="32" height="32">
+        <span>Vigil</span>
+    </a>
+    <nav aria-label="Sections">
+        <a href="#platforms">Platforms</a>
+        <a href="#features">Features</a>
+        <a href="#controls">Controls</a>
+        <a href="#get">Get Vigil</a>
+    </nav>
+</header>
+
+<main id="top">
+    <section class="hero">
+        <div class="hero-text">
+            <p class="eyebrow">Open-source IP camera viewer</p>
+            <h1>Your cameras, on every screen you own.</h1>
+            <p class="lead">Vigil shows MJPEG, JPEG-snapshot and RTSP (H.264, H.265) cameras live on phones, tablets, TVs, desktop and the browser. Give it a camera's IP address and sign-in; it works out the rest.</p>
+            <div class="actions">
+                <a class="button primary" href="#get">Get Vigil</a>
+                <a class="button" href="https://github.com/tiper/Vigil">View on GitHub</a>
+            </div>
+            <p class="note">Early days: Vigil is young and built from source for now.</p>
+        </div>
+        <figure class="hero-shot">
+            <img src="assets/grid-desktop.svg" width="1600" height="1000" alt="An illustration of Vigil's live grid on desktop, showing six invented example cameras with group filter chips above them.">
+            <img class="phone" src="assets/grid-phone.svg" width="750" height="1624" alt="An illustration of the same cameras in Vigil at phone size.">
+        </figure>
+    </section>
+
+    <section id="platforms" class="section">
+        <h2>One app, wherever you look</h2>
+        <p class="intro">One Kotlin Multiplatform codebase, with a native app for LG TVs. Vigil aims to run on old hardware, so an old phone or tablet can become a camera screen.</p>
+        <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr><th scope="col">Platform</th><th scope="col">Runs on</th><th scope="col">MJPEG and snapshot</th><th scope="col">RTSP</th></tr>
+                </thead>
+                <tbody>
+                    <tr><th scope="row">Android phones and tablets</th><td data-label="Runs on">Android 7.0 or newer</td><td data-label="MJPEG and snapshot">Yes</td><td data-label="RTSP">Yes</td></tr>
+                    <tr><th scope="row">Android TV</th><td data-label="Runs on">Same app, on the TV launcher</td><td data-label="MJPEG and snapshot">Yes</td><td data-label="RTSP">Yes</td></tr>
+                    <tr><th scope="row">iPhone and iPad</th><td data-label="Runs on">iOS 15 or newer</td><td data-label="MJPEG and snapshot">Yes</td><td data-label="RTSP">Yes</td></tr>
+                    <tr><th scope="row">Desktop</th><td data-label="Runs on">macOS, Windows, Linux</td><td data-label="MJPEG and snapshot">Yes</td><td data-label="RTSP">Yes</td></tr>
+                    <tr><th scope="row">Web</th><td data-label="Runs on">Chrome 119, Firefox 120, Safari 18.2 or newer</td><td data-label="MJPEG and snapshot">Cameras that send CORS headers</td><td data-label="RTSP">Through a relay you run</td></tr>
+                    <tr><th scope="row">LG TVs <span class="tag">Early</span></th><td data-label="Runs on">webOS 4 or newer, native app</td><td data-label="MJPEG and snapshot">Yes</td><td data-label="RTSP">Yes, on the TV's decoder</td></tr>
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <section id="features" class="section">
+        <h2>Made for watching, not configuring</h2>
+
+        <div class="feature">
+            <div>
+                <h3>Add a camera without its stream URL</h3>
+                <p>Enter the IP address and sign-in. Vigil asks the camera over ONVIF, then tries the RTSP addresses of about thirty brands, including Hikvision, Dahua, Reolink, TP-Link, Uniview, Axis and Foscam, and community firmware like Thingino, yi-hack and Dafang Hacks. It stops at the first refused password, because some cameras lock the account after a few tries.</p>
+                <p>On Android, iOS and desktop it can also find ONVIF cameras on your network. For UniFi Protect, paste the address it gives you. Anything else can be entered by hand.</p>
+            </div>
+            <figure><img src="assets/add-camera.svg" width="1200" height="900" loading="lazy" alt="An illustration of Vigil's screen for adding a camera, showing the streams ONVIF detection found."></figure>
+        </div>
+
+        <div class="feature flip">
+            <div>
+                <h3>Every camera at a glance</h3>
+                <p>A live grid that sizes itself, or stays fixed at 1, 2×2, 3×3 or 4×4. Sort cameras into groups like “Outside” and filter with a tap, or press and hold a camera to drag it into place.</p>
+                <p>The fullscreen camera wall turns pages by that layout, by itself if you like, and streams only the page you can see. A camera that alerts gets a brief outline. Turn on stream stats to see each camera's codec, resolution, frame rate and data rate, except for RTSP cameras in browsers.</p>
+                <p>Grids ask each camera for its smaller stream, because a phone's video chip only decodes so much at once: an old one may manage a single full-size camera and no more. Vigil fills that in by itself where a camera offers it, and you can set it by hand under “Smaller stream”; full screen still shows the whole picture. A camera that has no second stream is shown a keyframe at a time instead, and a phone being a Vigil camera serves both sizes on its own.</p>
+            </div>
+            <figure><img src="assets/wall.svg" width="1600" height="900" loading="lazy" alt="An illustration of Vigil's fullscreen camera wall, nine invented example cameras with one outlined after an alert."></figure>
+        </div>
+
+        <div class="feature">
+            <div>
+                <h3>A full-screen viewer that gets out of the way</h3>
+                <p>Swipe, with the picture following your finger, or use the arrows to move between cameras. Point ONVIF cameras right from the picture, zoom in, go to the positions saved on the camera, and turn on camera sound when you want it: G.711, L16, AAC or Opus. It always starts off. On cameras with a speaker Vigil can reach, hold the microphone button and what you say plays on the camera when you let go, on Android, iOS and desktop. That covers ONVIF's audio back channel, yi-hack firmware, and Hikvision's ISAPI, which they use instead of the back channel.</p>
+                <p>Rotate or mirror a camera mounted sideways or upside down. Live views, alerts, snapshots, recordings and the pan and tilt controls all follow.</p>
+            </div>
+            <figure><img src="assets/viewer.svg" width="1600" height="1000" loading="lazy" alt="An illustration of Vigil's full-screen viewer showing an invented front-door scene, with pan and tilt, saved positions and hold-to-talk."></figure>
+        </div>
+
+        <div class="feature flip">
+            <div>
+                <h3>An old phone that any recorder can see</h3>
+                <p>A spare phone becomes a camera: it streams over RTSP, with sound and a smaller stream for weak screens, and a speaker you can talk out of. Its light can be switched on from the viewer, and where the hardware allows it, dimmed — a torch at full blast lights the room and shows where the camera is, so it starts faint.</p>
+                <p>It doesn't only work with Vigil. The phone answers ONVIF, so recorders that look for cameras the usual way — NVRs, door panels, Home Assistant, a NAS — find it in a scan and record it like any other camera, and can fetch a still from it without opening the stream. It answers everything such a recorder asks; which recorders then accept it is a list still being written, so tell us how yours gets on.</p>
+            </div>
+            <figure><img src="assets/grid-phone.svg" width="750" height="1624" loading="lazy" alt="An illustration of Vigil on a phone, showing cameras in a grid."></figure>
+        </div>
+
+        <ul class="cards">
+            <li>
+                <h3>Motion alerts</h3>
+                <p>Cameras added through ONVIF report their own detections, so alerts say what was seen and where, like <em>Person at Garage</em>, and each camera can alert only for people, vehicles or whatever else it tells apart. For the others, Vigil compares the picture itself: MJPEG and snapshot cameras everywhere, RTSP cameras on Android, iOS and desktop. Alerts come with the picture, in the app and as notifications.</p>
+            </li>
+            <li>
+                <h3>Sound alerts</h3>
+                <p>Vigil can listen as well as watch: a camera with sound alerts on tells you when it hears something louder than the room usually is, like a baby crying, as <em>Sound at Nursery</em>. It learns what the room sounds like, so a fan or a television left on stops counting. On any RTSP camera that sends sound, on Android, iOS and desktop. An old phone used as a camera listens for itself and only says when it hears something, so no video flows all night.</p>
+            </li>
+            <li>
+                <h3>Every event in one place</h3>
+                <p>The bell counts what's new and opens the events, grouped by day. Filter by camera or by what was seen, swipe to delete with undo, and page through the pictures to zoom in or save one. Turn on a video of each event, about 20 seconds from just before the motion or sound, and play it from there. The last 200 stay across launches.</p>
+            </li>
+            <li>
+                <h3>Quiet when you want it</h3>
+                <p>Paint over the parts of a picture that move by themselves, like trees or a busy road. During quiet hours, motion is still logged, without alerts.</p>
+            </li>
+            <li>
+                <h3>Watch with Vigil closed</h3>
+                <p>On Android, turn this on in Settings to keep alerts coming, and recording going, when the app is closed. It shows a notification while it runs, uses more battery, and is off by default.</p>
+            </li>
+            <li>
+                <h3>Snapshots and recording</h3>
+                <p>Capture from the viewer on every kind of camera. Recordings keep exactly what the camera sent, without re-encoding, and play in QuickTime, VLC, mpv and ffmpeg. The web build can take snapshots but not record.</p>
+            </li>
+            <li>
+                <h3>Record all the time, or on motion</h3>
+                <p>Set each camera to record by itself, into storage on your own device and nowhere else. Scrub a timeline, jump between motion events and save a clip. You set how much room it may take; the oldest recordings go first. On Android it goes on with Vigil closed, on desktop while Vigil runs.</p>
+            </li>
+            <li>
+                <h3>Sync across your devices</h3>
+                <p>Pair devices on the same Wi-Fi with a code, and their cameras stay the same, passwords included. Set up a TV from your phone instead of its remote. Everything is encrypted with a key only paired devices hold.</p>
+            </li>
+            <li>
+                <h3>An old phone as a camera</h3>
+                <p>Turn a spare Android phone or tablet into a camera. It streams to your own network only, with a password, and keeps going with the screen off. Your paired devices show it by themselves; VLC and Home Assistant can watch it too. It serves a smaller stream beside the full one, for other devices' grids, and films only while someone is watching either.</p>
+            </li>
+            <li>
+                <h3>Home-screen widgets</h3>
+                <p>Keep the latest picture from your cameras on your Android or iPhone home screen, and tap one to open it full screen. With the app lock on, widgets show a lock instead.</p>
+            </li>
+            <li>
+                <h3>Android Auto</h3>
+                <p>While parked, see a list of your cameras and a still picture of each, refreshed on demand. On your phone, the menu on Vigil's icon opens your first cameras.</p>
+            </li>
+            <li>
+                <h3>Made for remotes</h3>
+                <p>On Android TV the D-pad moves around the wall and pans and tilts in the viewer. On LG TVs the Magic Remote's pointer works too, and its wheel zooms in on what it points at.</p>
+            </li>
+            <li>
+                <h3>Quick to come back</h3>
+                <p>Streams pause in the background. Return within a few seconds and the picture is there at once. A camera that drops out keeps its last picture while it reconnects.</p>
+            </li>
+        </ul>
+    </section>
+
+    <section id="controls" class="section">
+        <h2>Point the camera at what you want to see</h2>
+        <p class="intro">On a camera that can pan and tilt, the picture is the control. There's nothing to aim with but what you can see — and buttons for when there's no finger to aim with.</p>
+        <ul class="plain two">
+            <li><strong>Hold to centre.</strong> Press and hold what you want to see until a ring appears, then let go. The camera turns to bring it to the middle.</li>
+            <li><strong>Hold and drag to fine-tune.</strong> Press and hold, then drag without lifting your finger. The camera follows, as if you were dragging the picture, until it points exactly where you want.</li>
+            <li><strong>Use them together.</strong> How far a camera turns is typical rather than measured, so a first hold can land a little off. Hold and drag finishes the job.</li>
+            <li><strong>With a mouse, arrows.</strong> Dragging is a finger's way of aiming and the arrow keys are a keyboard's, so a pointer gets an arrow cross above the zoom buttons: hold one and the camera turns until you let go. It appears only once you use a mouse.</li>
+            <li><strong>Everything else.</strong> Tap to show or hide the controls, swipe sideways to change camera, double-tap to zoom in on a spot and back out, and pinch or use the mouse wheel to zoom. Holding works at normal zoom, with a mouse too.</li>
+        </ul>
+    </section>
+
+    <section id="private" class="section split">
+        <div>
+            <h2>Your cameras stay yours</h2>
+            <p class="intro">Vigil needs no account. It talks to your cameras and, if you pair them, your own devices.</p>
+        </div>
+        <ul class="plain">
+            <li><strong>App lock.</strong> Ask for a PIN when Vigil opens and after 30 seconds away. Where the device offers it, fingerprint, face or screen lock works too. While it's on, motion notifications don't show pictures.</li>
+            <li><strong>Passwords kept apart.</strong> They stay out of the camera list, in the Android Keystore, iOS Keychain or your desktop's keyring.</li>
+            <li><strong>Crash reports in the open.</strong> After a crash, Vigil shows you the report and offers to open it as a public GitHub issue. Camera addresses, names and passwords are taken out first, and nothing is sent unless you file it.</li>
+            <li><strong>One exception.</strong> Browsers have no secure store, so the web build keeps passwords in <code>localStorage</code>.</li>
+        </ul>
+    </section>
+
+    <section id="get" class="section">
+        <h2>Get Vigil</h2>
+        <p class="intro">There are no downloads yet, so Vigil is built from source. You need JDK 21 or newer, the Android SDK, and Xcode for iOS.</p>
+        <pre tabindex="0"><code>git clone https://github.com/tiper/Vigil.git
+cd Vigil
+<span># Android and Android TV</span>
+./gradlew :androidApp:installDebug
+<span># Desktop</span>
+./gradlew :desktopApp:run
+<span># Web, into webApp/build/dist/web</span>
+./gradlew :webApp:assembleWebDistribution</code></pre>
+        <ul class="plain two">
+            <li><strong>iPhone and iPad.</strong> Open <code>iosApp/iosApp.xcodeproj</code> in Xcode and run the <code>iosApp</code> scheme.</li>
+            <li><strong>Desktop.</strong> The first build compiles FFmpeg's decoders, which needs a C compiler and <code>pkg-config</code>. There's nothing to install to run it.</li>
+            <li><strong>LG TVs.</strong> Needs the webOS NDK and a TV in Developer Mode. See the <a href="https://github.com/tiper/Vigil/blob/main/tvApp/README.md">TV app's guide</a>.</li>
+            <li><strong>Everything else.</strong> The <a href="https://github.com/tiper/Vigil#readme">README</a> covers the full details and a fake camera for development.</li>
+        </ul>
+    </section>
+
+    <section id="next" class="section">
+        <h2>Not there yet</h2>
+        <p class="intro">Worth knowing before you start:</p>
+        <ul class="plain two">
+            <li><strong>Android Auto</strong> only trusts apps from Google Play, so it isn't in the builds here yet.</li>
+            <li><strong>In browsers,</strong> RTSP needs a relay you run, and recording and sync aren't available.</li>
+            <li><strong>On iOS,</strong> motion alerts and recording stop soon after you leave Vigil, because the system stops background apps.</li>
+            <li><strong>Encrypted <code>rtsps://</code> addresses</strong> work with a camera's own certificate: you check its fingerprint and trust it once on your phone, tablet or computer, and Vigil warns you if it changes. The TV follows what you trust there.</li>
+        </ul>
+    </section>
+</main>
+
+<footer class="foot">
+    <p>Vigil is free software under the <a href="https://github.com/tiper/Vigil/blob/main/LICENSE">GPL-3.0</a>. It ships in English and European Portuguese, and contributions for other languages are welcome.</p>
+    <p>Screenshots show the web build with Vigil's fake development cameras, not real ones.</p>
+</footer>
+</body>
+</html>

@@ -1,0 +1,45 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Which certificate a camera may show. FFmpeg can only be given authorities to trust, which a camera's
+ * own certificate, perhaps long expired, wouldn't pass as. So the linker hands its SSL_CTX_new to the
+ * wrapper here (-Wl,--wrap in the Makefile), which puts this check in place of OpenSSL's. */
+#include <stdio.h>
+#include <string.h>
+#include <openssl/ssl.h>
+#include <openssl/x509.h>
+#include "vigil.h"
+
+/* FFmpeg shakes hands on the thread that opens the stream */
+static __thread const char *allowed;
+static __thread int turned_down;
+
+static int check(X509_STORE_CTX *store, void *unused) {
+    (void)unused;
+    int ok;
+    if (allowed && *allowed) {
+        unsigned char sum[32];
+        char hex[sizeof sum * 2 + 1];
+        unsigned n = 0;
+        ok = X509_digest(X509_STORE_CTX_get0_cert(store), EVP_sha256(), sum, &n) && n == sizeof sum;
+        for (unsigned i = 0; ok && i < n; i++) sprintf(hex + i * 2, "%02x", sum[i]);
+        ok = ok && !strcmp(hex, allowed);
+        if (!ok) X509_STORE_CTX_set_error(store, X509_V_ERR_CERT_REJECTED);
+    } else {
+        ok = X509_verify_cert(store) == 1;
+    }
+    if (!ok) turned_down = 1;
+    return ok;
+}
+
+SSL_CTX *__real_SSL_CTX_new(const SSL_METHOD *method);
+SSL_CTX *__wrap_SSL_CTX_new(const SSL_METHOD *method) {
+    SSL_CTX *ctx = __real_SSL_CTX_new(method);
+    if (ctx) SSL_CTX_set_cert_verify_callback(ctx, check, NULL);
+    return ctx;
+}
+
+void tls_expect(const char *certificate) {
+    allowed = certificate;
+    turned_down = 0;
+}
+
+int tls_turned_down(void) { return turned_down; }

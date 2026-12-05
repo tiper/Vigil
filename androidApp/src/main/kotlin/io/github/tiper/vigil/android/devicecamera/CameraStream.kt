@@ -1,0 +1,358 @@
+package io.github.tiper.vigil.android.devicecamera
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.hardware.camera2.CameraAccessException
+import android.hardware.camera2.CameraCaptureSession
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraDevice
+import android.hardware.camera2.CameraManager
+import android.media.ImageReader
+import android.media.MediaCodec
+import android.media.MediaCodecInfo
+import android.media.MediaFormat
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.HandlerThread
+import android.util.Log
+import android.view.Surface
+import io.github.tiper.vigil.domain.model.DEVICE_CAMERA_PREVIEW_MODE
+import io.github.tiper.vigil.domain.model.DeviceCameraMode
+import io.github.tiper.vigil.domain.model.LightLevel
+import io.github.tiper.vigil.domain.model.DeviceCameraSettings
+import io.github.tiper.vigil.domain.model.chooseMode
+import io.github.tiper.vigil.domain.model.deviceCameraBitRate
+import io.github.tiper.vigil.rtsp.server.RtspServer
+import java.io.IOException
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.suspendCancellableCoroutine
+
+/** The camera can't be used right now: there's none, something else has it, or it broke off. */
+internal class CameraUnavailableException(
+    message: String,
+    cause: Throwable? = null,
+    /** Android keeps the camera from Vigil while it hasn't been opened since it started in the background. */
+    val needsOpening: Boolean = false,
+) : Exception(message, cause)
+
+/**
+ * The device's camera, encoded as H.264 by its own encoder and handed to [server]. The camera
+ * draws straight onto the encoder's surface, so no picture passes through the app.
+ *
+ * @param lens the camera to use and what it can do, as [CameraCapabilities] knows it, so that
+ * waking doesn't ask Android's camera service again; `null` while it can't be asked.
+ */
+internal class CameraStream(
+    private val context: Context,
+    private val settings: DeviceCameraSettings,
+    private val server: RtspServer,
+    private val lens: () -> CameraCapabilities.Lens?,
+    /** How it streams, once known: the nearest the lens has to what was asked. */
+    private val onStreaming: (DeviceCameraMode) -> Unit,
+    /** Where the smaller stream goes, for grids; `null` on a device that serves only the one. */
+    private val preview: RtspServer? = null,
+    /** Whether anyone is watching the smaller stream: it costs nothing while nobody is. */
+    private val previewWanted: () -> Boolean = { false },
+) {
+    @Volatile
+    private var encoder: MediaCodec? = null
+
+    /** Whether the light is on, as a viewer asked. It stays so through the camera resting and coming back. */
+    @Volatile
+    private var light = false
+
+    /** How bright that light is, as a viewer asked; ignored by a lens that can't be dimmed. */
+    @Volatile
+    private var lightLevel = LightLevel.Faint
+
+    /** What asks the running camera for its pictures. */
+    @Volatile
+    private var exposure: ExposureControl? = null
+
+    /** Takes single JPEGs, where the camera would draw them; `null` where it won't. */
+    @Volatile
+    private var stills: StillCapture? = null
+
+    /**
+     * Whether the camera will draw single JPEGs: `null` until it has started and the question is
+     * settled, so that a still asked for while it wakes waits rather than being refused.
+     */
+    private val drawsStills = MutableStateFlow<Boolean?>(null)
+
+    /** The smaller stream's encoder, while there is one. */
+    @Volatile
+    private var previewEncoder: MediaCodec? = null
+
+    /** Someone started or stopped watching the smaller stream: the camera is asked again, with it or without. */
+    fun previewChanged() {
+        exposure?.refresh()
+    }
+
+    /** Turns the light by the lens on or off, on a device that has one. */
+    fun light(on: Boolean) {
+        light = on
+        exposure?.refresh()
+    }
+
+    /** Sets how bright that light shines, where the platform and the lens allow it. */
+    fun lightLevel(level: LightLevel) {
+        lightLevel = level
+        exposure?.refresh()
+    }
+
+    /**
+     * A JPEG of what the camera sees now, taken by the camera itself rather than decoded back out
+     * of the stream; `null` while the camera is resting or won't draw stills.
+     */
+    suspend fun still(): ByteArray? {
+        // Starting takes a moment, and until it has, nothing here knows whether this camera draws
+        // stills at all. Waiting for that beats refusing a recorder that asked a second too early.
+        if (drawsStills.first { it != null } == false) return null
+        return stills?.take()
+    }
+
+    /** Makes the next picture one a new viewer can start from. */
+    fun requestKeyframe() {
+        try {
+            encoder?.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0) })
+        } catch (_: IllegalStateException) {
+            // Stopping, or not started yet: the first picture is a keyframe anyway.
+        }
+    }
+
+    /**
+     * Streams until cancelled.
+     *
+     * @throws CameraUnavailableException when the camera can't be used, at the start or later.
+     */
+    suspend fun run(): Nothing {
+        val thread = HandlerThread("vigil-camera").apply { start() }
+        val handler = Handler(thread.looper)
+        val broken = CompletableDeferred<Nothing>()
+        var codec: MediaCodec? = null
+        var surface: Surface? = null
+        var camera: CameraDevice? = null
+        var meter: ImageReader? = null
+        var stillReader: ImageReader? = null
+        var smaller: Pair<Surface, MediaCodec>? = null
+        try {
+            val manager = context.getSystemService(CameraManager::class.java)
+            val found = lens() ?: throw CameraUnavailableException("The cameras can't be asked about")
+            val id = found.id ?: throw CameraUnavailableException("No camera")
+            val characteristics = found.characteristics ?: throw CameraUnavailableException("No camera")
+            codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+            val configurations = characteristics.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+            // Where the camera will hold a picture open for as long as Vigil asks and still meter
+            // the gain itself, that's the better way to the same long exposures: a camera left
+            // metering keeps working as its makers tested it. Choosing the exposure ourselves
+            // means turning its metering off, which some cameras take badly: the Redmi 7A's driver
+            // leaks 21,256 bytes a picture that way, and fills the phone's memory overnight.
+            val held = exposurePriorityRange(characteristics)
+            val longExposure = if (settings.night && held == null) longExposureFor(characteristics) else null
+
+            camera = manager.open(id, handler, broken)
+            // A small copy of the picture says how bright it is, to choose long exposures by.
+            meter = longExposure?.let { meterFor(configurations) }
+
+            // Encoders and cameras say they take sizes their hardware then refuses: the Galaxy S6's
+            // encoder takes 4K when the camera starts, but not always when switching to it, and its
+            // front camera won't record its biggest picture at all. The next smaller size it is.
+            var untried = found.modes
+            var streaming: Pair<DeviceCameraMode, CameraCaptureSession>? = null
+            while (streaming == null) {
+                val mode = chooseMode(untried, settings.mode) ?: throw CameraUnavailableException("No picture size the camera and encoder both take")
+                val (width, height, frameRate) = mode
+                untried = untried.filter { it.pixels < mode.pixels }
+                try {
+                    codec.setCallback(EncoderOutput(server, broken), handler)
+                    codec.configure(format(width, height, frameRate), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+                } catch (e: IllegalStateException) { // MediaCodec.CodecException
+                    Log.w(TAG, "The encoder won't take ${width}x$height", e)
+                    codec.reset()
+                    continue
+                }
+                val input = codec.createInputSurface().also { surface = it }
+                codec.start()
+                // The camera draws the grid's small pictures itself, on a second encoder, rather
+                // than anything shrinking the big ones afterwards. It is only fed while watched.
+                if (smaller == null) smaller = preview?.let { small ->
+                    chooseMode(found.modes, DEVICE_CAMERA_PREVIEW_MODE)?.let { mode ->
+                        startPreview(small, mode, broken, handler)?.also { previewEncoder = it.second }
+                    }
+                }
+                runCatching { stillReader?.close() }
+                stillReader = StillCapture.readerFor(configurations, mode)
+                // Stills are the first thing given up: a camera that won't draw them still streams.
+                val session = camera.session(listOfNotNull(input, smaller?.first, meter?.surface, stillReader?.surface), handler)
+                    ?: camera.session(listOfNotNull(input, smaller?.first, meter?.surface), handler)?.also {
+                        if (stillReader != null) Log.i(TAG, "The camera won't draw stills as well: snapshots come from the stream instead")
+                        stillReader?.close()
+                        stillReader = null
+                    }
+                    ?: camera.session(listOfNotNull(input, smaller?.first), handler)?.also {
+                        if (meter != null) Log.i(TAG, "The camera won't measure the picture: no long exposures")
+                        meter?.close()
+                        meter = null
+                        stillReader?.close()
+                        stillReader = null
+                    }
+                    ?: camera.session(listOf(input), handler)?.also {
+                        if (smaller != null) Log.i(TAG, "The camera won't draw the smaller stream as well: grids get the whole one")
+                        stillReader?.close()
+                        stillReader = null
+                        smaller?.let { (surface, encoder) ->
+                            surface.release()
+                            runCatching { encoder.release() }
+                        }
+                        smaller = null
+                        previewEncoder = null
+                    }
+                if (session == null) {
+                    Log.w(TAG, "The camera won't record ${width}x$height")
+                    codec.reset()
+                    input.release()
+                    surface = null
+                    continue
+                }
+                Log.i(TAG, "Streaming ${width}x$height at $frameRate a second, ${deviceCameraBitRate(width, height, frameRate) / 1000} kbit/s")
+                streaming = mode to session
+            }
+            val (mode, session) = streaming
+            encoder = codec
+            val control = ExposureControl(
+                settings, characteristics, camera, session, surface!!, meter, longExposure, mode.frameRate, handler,
+                light = { light },
+                lightLevel = { lightLevel },
+                preview = { smaller?.first?.takeIf { previewWanted() } },
+            )
+            exposure = control
+            stills = stillReader?.let { StillCapture(camera, session, it, handler) }
+            drawsStills.value = stills != null
+            control.start()
+            onStreaming(mode)
+            broken.await()
+        } catch (e: CancellationException) { // Which is an IllegalStateException too.
+            throw e
+        } catch (e: CameraAccessException) {
+            throw CameraUnavailableException("The camera can't be used", e, needsOpening = e.reason == CameraAccessException.CAMERA_DISABLED)
+        } catch (e: IllegalStateException) { // The camera or the encoder, closed under us.
+            throw CameraUnavailableException("The camera stopped", e)
+        } catch (e: IllegalArgumentException) {
+            throw CameraUnavailableException("The camera or the encoder refused the settings", e)
+        } catch (e: SecurityException) {
+            throw CameraUnavailableException("No permission to use the camera", e)
+        } catch (e: IOException) {
+            throw CameraUnavailableException("No H.264 encoder", e)
+        } finally {
+            encoder = null
+            previewEncoder = null
+            exposure = null
+            runCatching { camera?.close() }
+            smaller?.let { (input, codec) ->
+                runCatching { codec.stop() }
+                runCatching { codec.release() }
+                runCatching { input.release() }
+            }
+            stills = null
+            drawsStills.value = null
+            runCatching { stillReader?.close() }
+            stillReader = null
+            runCatching { meter?.close() }
+            meter = null
+            runCatching { codec?.stop() }
+            runCatching { codec?.release() }
+            runCatching { surface?.release() }
+            thread.quitSafely()
+        }
+    }
+
+    /**
+     * A started encoder for the smaller stream and the surface the camera draws it on, or `null`
+     * where the device won't make a second one: the big stream matters more than the grid's.
+     */
+    private fun startPreview(
+        server: RtspServer,
+        mode: DeviceCameraMode,
+        broken: CompletableDeferred<Nothing>,
+        handler: Handler,
+    ): Pair<Surface, MediaCodec>? = runCatching {
+        val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+        try {
+            codec.setCallback(EncoderOutput(server, broken), handler)
+            codec.configure(format(mode.width, mode.height, mode.frameRate), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            val surface = codec.createInputSurface()
+            codec.start()
+            Log.i(TAG, "Grids are served ${mode.width}x${mode.height} at ${mode.frameRate} a second")
+            surface to codec
+        } catch (e: RuntimeException) {
+            codec.release()
+            throw e
+        }
+    }.onFailure { Log.i(TAG, "No second encoder for the smaller stream: grids get the whole one", it) }.getOrNull()
+
+    private fun format(width: Int, height: Int, frameRate: Int) = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
+        setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
+        setInteger(MediaFormat.KEY_BIT_RATE, deviceCameraBitRate(width, height, frameRate))
+        setInteger(MediaFormat.KEY_FRAME_RATE, frameRate)
+        // How long a viewer that fell behind waits to see again.
+        setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, KEYFRAME_SECONDS)
+        // A camera that can't go as slow as asked: the encoder skips the extra pictures.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) setFloat(MediaFormat.KEY_MAX_FPS_TO_ENCODER, frameRate.toFloat())
+    }
+
+    private companion object {
+        const val TAG = "VigilCamera"
+    }
+}
+
+/** Seconds from one keyframe to the next: how long a viewer that fell behind waits to see again. */
+internal const val KEYFRAME_SECONDS = 2
+
+/** Opens the camera. Whatever goes wrong with it after that completes [broken]. */
+@SuppressLint("MissingPermission") // The service doesn't start without it.
+private suspend fun CameraManager.open(id: String, handler: Handler, broken: CompletableDeferred<Nothing>): CameraDevice =
+    suspendCancellableCoroutine { continuation ->
+        fun fail(camera: CameraDevice, message: String, needsOpening: Boolean = false) {
+            camera.close()
+            val error = CameraUnavailableException(message, needsOpening = needsOpening)
+            if (continuation.isActive) continuation.resumeWithException(error) else broken.completeExceptionally(error)
+        }
+        openCamera(
+            id,
+            object : CameraDevice.StateCallback() {
+                override fun onOpened(camera: CameraDevice) {
+                    if (continuation.isActive) continuation.resume(camera) else camera.close()
+                }
+
+                // Another app took the camera, or the user turned cameras off for every app.
+                override fun onDisconnected(camera: CameraDevice) = fail(camera, "The camera was taken away")
+
+                // Disabled is also what Android says to an app that started in the background.
+                override fun onError(camera: CameraDevice, error: Int) =
+                    fail(camera, "The camera failed ($error)", needsOpening = error == CameraDevice.StateCallback.ERROR_CAMERA_DISABLED)
+            },
+            handler,
+        )
+    }
+
+/** A session drawing on [surfaces], or null if the camera can't draw on them all at once. */
+private suspend fun CameraDevice.session(surfaces: List<Surface>, handler: Handler): CameraCaptureSession? =
+    suspendCancellableCoroutine { continuation ->
+        val callback = object : CameraCaptureSession.StateCallback() {
+            override fun onConfigured(session: CameraCaptureSession) {
+                if (continuation.isActive) continuation.resume(session)
+            }
+
+            override fun onConfigureFailed(session: CameraCaptureSession) {
+                if (continuation.isActive) continuation.resume(null)
+            }
+        }
+        @Suppress("DEPRECATION") // Its replacement needs Android 9.
+        createCaptureSession(surfaces, callback, handler)
+    }

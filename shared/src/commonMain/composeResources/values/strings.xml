@@ -1,0 +1,4 @@
+<resources>
+    <string name="notification_channel">Motion alerts</string>
+    <string name="notification_channel_description">When a camera with motion detection on sees something move.</string>
+</resources>

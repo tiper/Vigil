@@ -1,0 +1,95 @@
+package io.github.tiper.vigil.ui.feed
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.IntSize
+import io.github.tiper.vigil.domain.model.PictureOrientation
+import io.github.tiper.vigil.video.VideoFrame
+import kotlin.concurrent.Volatile
+import kotlinx.coroutines.flow.Flow
+
+/**
+ * Decodes and shows H.264 or H.265 [frames] with the platform's hardware decoder, keeping the
+ * picture's aspect ratio. Starts at the first keyframe.
+ *
+ * @param zoom read as the picture is drawn, so that zooming doesn't recompose this.
+ * @param grabber given the means to read the current picture while this is showing.
+ * @param onPicture told once a picture is showing, which takes until the first keyframe is decoded.
+ */
+@Composable
+internal expect fun VideoFrameView(
+    frames: Flow<VideoFrame>,
+    orientation: PictureOrientation,
+    zoom: () -> Zoom,
+    grabber: PictureGrabber,
+    onPicture: () -> Unit,
+    /** Whether to show every picture, or a keyframe now and then where that's all a device can spare. */
+    smooth: Boolean,
+    modifier: Modifier = Modifier,
+)
+
+/** [onPicture], passed on only the first time for [frames]: a picture showing is news once, not every frame. */
+@Composable
+internal fun rememberFirstPicture(frames: Flow<VideoFrame>, onPicture: () -> Unit): () -> Unit {
+    val current by rememberUpdatedState(onPicture)
+    return remember(frames) {
+        var told = false
+        {
+            if (!told) {
+                told = true
+                current()
+            }
+        }
+    }
+}
+
+/**
+ * How much of a picture can be seen: a wall tile shows far fewer pixels than the camera sends. Not
+ * state, as a new size matters from the next frame on, and read by whatever is decoding, off the main thread.
+ */
+internal class DrawnSize {
+    @Volatile
+    var longestSide = 0
+
+    @Volatile
+    var zoomed = false
+
+    /** The longest side worth decoding; `0` for all of it. */
+    val needed: Int get() = if (zoomed) 0 else longestSide
+}
+
+/** Keeps [DrawnSize.zoomed] up to date with [zoom], which only matters when it goes in or out. */
+@Composable
+internal fun DrawnSize.Follow(zoom: () -> Zoom) {
+    LaunchedEffect(this, zoom) { snapshotFlow { zoom().isZoomed }.collect { zoomed = it } }
+}
+
+/** This size, scaled down if needed so that neither side is longer than [longestSide]. */
+internal fun IntSize.fitting(longestSide: Int?): IntSize {
+    val longest = maxOf(width, height)
+    if (longestSide == null || longest <= longestSide) return this
+    return IntSize(maxOf(1, width * longestSide / longest), maxOf(1, height * longestSide / longest))
+}
+
+/** Spots new stream parameters (the first keyframe, or the camera changing resolution or codec), which need a new decoder. */
+internal class ParameterSets {
+    private var current: List<ByteArray>? = null
+
+    /** The keyframe's parameter sets ([VideoFrame.parameterSets]) when they differ from the last ones, otherwise `null`. */
+    fun changed(frame: VideoFrame): List<ByteArray>? {
+        if (!frame.isKeyframe) return null
+        val sets = frame.parameterSets ?: return null
+        current?.let { old -> if (old.size == sets.size && old.indices.all { old[it].contentEquals(sets[it]) }) return null }
+        return sets.also { current = it }
+    }
+
+    /** Forgets the last parameter sets, so the next keyframe starts a new decoder. */
+    fun reset() {
+        current = null
+    }
+}

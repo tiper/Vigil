@@ -1,0 +1,43 @@
+<resources>
+    <string name="device_camera_title">This device as a camera</string>
+    <string name="device_camera_intro">Turn an old phone or tablet into a camera. It streams to your own network and nowhere else, and keeps going with the screen off. Keep it plugged in.</string>
+    <string name="device_camera_use">Use this device as a camera</string>
+    <string name="device_camera_starting">Starting the camera…</string>
+    <string name="device_camera_streaming">Streaming at %1$d×%2$d, %3$d fps</string>
+    <string name="device_camera_nobody">Nobody is watching</string>
+    <plurals name="device_camera_viewers">
+        <item quantity="one">%1$d watching</item>
+        <item quantity="other">%1$d watching</item>
+    </plurals>
+    <string name="device_camera_no_network">Connect this device to Wi-Fi so others can watch.</string>
+    <string name="device_camera_no_permission">Vigil isn't allowed to use the camera.</string>
+    <string name="device_camera_open_settings">Open settings</string>
+    <string name="device_camera_unavailable">The camera can't be used right now. Another app may have it. Vigil keeps trying.</string>
+    <string name="device_camera_needs_opening">Android lets Vigil use the camera again once Vigil has been opened, after a restart or an update. Vigil keeps trying.</string>
+    <string name="device_camera_port_in_use">Another app on this device is using port %1$d. Close it and Vigil carries on.</string>
+    <string name="device_camera_section_picture">Picture</string>
+    <string name="device_camera_lens">Camera</string>
+    <string name="device_camera_back">Back</string>
+    <string name="device_camera_front">Front</string>
+    <string name="device_camera_mode">Quality</string>
+    <string name="device_camera_mode_value">%1$s · %2$d fps</string>
+    <string name="device_camera_picture_hint">Bigger and faster pictures take more Wi-Fi and warm the device up. Old phones do best with the lowest.</string>
+    <string name="device_camera_sound">Sound</string>
+    <string name="device_camera_sound_body">Stream what the microphone hears too</string>
+    <string name="device_camera_night">Brighter in the dark</string>
+    <string name="device_camera_night_body">Fewer, longer pictures a second when it's dark, to see more</string>
+    <string name="device_camera_night_mono">Black and white in the dark</string>
+    <string name="device_camera_night_mono_body">Hides the coloured speckles of dim pictures</string>
+    <string name="device_camera_no_microphone">Vigil isn't allowed to use the microphone, so the stream has no sound.</string>
+    <string name="device_camera_section_viewers">Watching it</string>
+    <string name="device_camera_viewers_hint">Devices paired with this one show the camera by themselves. Other apps, such as VLC or Home Assistant, need the address and this sign-in.</string>
+    <string name="device_camera_address">Address</string>
+    <string name="device_camera_username">User name</string>
+    <string name="device_camera_password">Password</string>
+    <string name="device_camera_show_password">Show the password</string>
+    <string name="device_camera_hide_password">Hide the password</string>
+    <string name="device_camera_save">Save</string>
+    <string name="device_camera_new_password">New password</string>
+    <string name="device_camera_new_password_body">Apps using the old password stop seeing the camera. Paired devices get the new one by themselves.</string>
+    <string name="device_camera_invalid_sign_in">Use letters and digits for the name, and at least %1$d characters without spaces for the password.</string>
+</resources>

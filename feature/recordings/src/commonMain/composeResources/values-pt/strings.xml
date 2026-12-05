@@ -1,0 +1,27 @@
+<resources>
+    <string name="recordings_empty_title">Ainda não há gravações</string>
+    <string name="recordings_empty_body">Ponha esta câmara a gravar com movimento ou sempre, e o que ela vir aparece aqui. As gravações ficam neste dispositivo.</string>
+    <string name="camera_settings">Definições da câmara</string>
+    <string name="nothing_recorded_here">Não há gravação deste momento</string>
+    <string name="play">Reproduzir</string>
+    <string name="pause">Pausa</string>
+    <string name="previous_event">Evento anterior</string>
+    <string name="next_event">Evento seguinte</string>
+    <string name="back_10">Recuar 10 segundos</string>
+    <string name="forward_10">Avançar 10 segundos</string>
+    <string name="zoom_in">Mostrar menos tempo</string>
+    <string name="zoom_out">Mostrar mais tempo</string>
+    <string name="speed">Velocidade: %1$d vezes</string>
+    <string name="speed_value">%1$d×</string>
+    <string name="timeline">Linha do tempo</string>
+    <string name="save_clip">Guardar um vídeo</string>
+    <string name="save_clip_body">A partir do momento no ecrã, como um vídeo que outras aplicações podem reproduzir e partilhar.</string>
+    <string name="clip_30_seconds">30 segundos</string>
+    <string name="clip_1_minute">1 minuto</string>
+    <string name="clip_5_minutes">5 minutos</string>
+    <string name="clip_15_minutes">15 minutos</string>
+    <string name="saving_clip">A guardar o vídeo</string>
+    <string name="delete_recordings">Apagar gravações</string>
+    <string name="delete_recordings_title">Apagar as gravações desta câmara?</string>
+    <string name="delete_recordings_body">Tudo o que o Vigil gravou dela sozinho neste dispositivo é apagado. Os vídeos que guardou ficam.</string>
+</resources>

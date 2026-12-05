@@ -1,0 +1,241 @@
+package io.github.tiper.vigil.feature.settings
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.zacsweers.metrox.viewmodel.metroViewModel
+import io.github.tiper.vigil.core.ui.resources.Res as CoreRes
+import io.github.tiper.vigil.core.ui.resources.cancel
+import io.github.tiper.vigil.core.ui.resources.show_stream_stats
+import io.github.tiper.vigil.domain.diagnostics.Diagnostics
+import io.github.tiper.vigil.feature.settings.resources.Res
+import io.github.tiper.vigil.feature.settings.resources.about_body
+import io.github.tiper.vigil.feature.settings.resources.about_version
+import io.github.tiper.vigil.feature.settings.resources.app_lock
+import io.github.tiper.vigil.feature.settings.resources.app_lock_body
+import io.github.tiper.vigil.feature.settings.resources.camera_list_invalid
+import io.github.tiper.vigil.feature.settings.resources.camera_list_not_saved
+import io.github.tiper.vigil.feature.settings.resources.camera_list_saved
+import io.github.tiper.vigil.feature.settings.resources.cameras_imported
+import io.github.tiper.vigil.feature.settings.resources.copy_log
+import io.github.tiper.vigil.feature.settings.resources.device_camera
+import io.github.tiper.vigil.feature.settings.resources.device_camera_body
+import io.github.tiper.vigil.feature.settings.resources.export
+import io.github.tiper.vigil.feature.settings.resources.export_cameras
+import io.github.tiper.vigil.feature.settings.resources.export_cameras_body
+import io.github.tiper.vigil.feature.settings.resources.import_action
+import io.github.tiper.vigil.feature.settings.resources.import_cameras
+import io.github.tiper.vigil.feature.settings.resources.import_cameras_body
+import io.github.tiper.vigil.feature.settings.resources.log_copied
+import io.github.tiper.vigil.feature.settings.resources.section_about
+import io.github.tiper.vigil.feature.settings.resources.section_alerts
+import io.github.tiper.vigil.feature.settings.resources.section_cameras
+import io.github.tiper.vigil.feature.settings.resources.section_privacy
+import io.github.tiper.vigil.feature.settings.resources.settings
+import io.github.tiper.vigil.feature.settings.resources.show_stream_stats_body
+import io.github.tiper.vigil.feature.settings.resources.sync
+import io.github.tiper.vigil.feature.settings.resources.sync_body
+import io.github.tiper.vigil.feature.settings.resources.footage_deleted
+import io.github.tiper.vigil.feature.settings.resources.section_recordings
+import io.github.tiper.vigil.feature.settings.resources.watch_in_background
+import io.github.tiper.vigil.feature.settings.resources.watch_in_background_body
+import io.github.tiper.vigil.ui.about.appVersion
+import io.github.tiper.vigil.ui.components.ActionRow
+import io.github.tiper.vigil.ui.components.BackTopBar
+import io.github.tiper.vigil.ui.components.ConfirmDialog
+import io.github.tiper.vigil.ui.components.SectionHeader
+import io.github.tiper.vigil.ui.components.SwitchRow
+import io.github.tiper.vigil.ui.devicecamera.rememberDeviceCameraAccess
+import io.github.tiper.vigil.ui.files.rememberOpenTextFile
+import io.github.tiper.vigil.ui.files.rememberSaveTextFile
+import io.github.tiper.vigil.ui.icons.VigilIcons
+import io.github.tiper.vigil.ui.notifications.NotificationsOffRow
+import io.github.tiper.vigil.ui.notifications.canWatchInBackground
+import io.github.tiper.vigil.ui.notifications.rememberNotificationAccess
+import io.github.tiper.vigil.ui.platform.canSync
+import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.getPluralString
+import org.jetbrains.compose.resources.stringResource
+
+@Composable
+fun SettingsScreen(
+    onOpenSync: () -> Unit,
+    onOpenAppLock: () -> Unit,
+    onOpenDeviceCamera: () -> Unit,
+    onBack: () -> Unit,
+    viewModel: SettingsViewModel = metroViewModel(),
+) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val saved = stringResource(Res.string.camera_list_saved)
+    val notSaved = stringResource(Res.string.camera_list_not_saved)
+    val notAList = stringResource(Res.string.camera_list_invalid)
+    val save = rememberSaveTextFile { ok -> scope.launch { snackbar.showSnackbar(if (ok) saved else notSaved) } }
+    val open = rememberOpenTextFile { text ->
+        if (text == null) return@rememberOpenTextFile
+        scope.launch {
+            val count = viewModel.restore(text)
+            snackbar.showSnackbar(if (count == null) notAList else getPluralString(Res.plurals.cameras_imported, count, count))
+        }
+    }
+    @Suppress("DEPRECATION")
+    val clipboard = LocalClipboardManager.current
+    val logCopied = stringResource(Res.string.log_copied)
+    val version = appVersion()
+    var confirmExport by remember { mutableStateOf(false) }
+    var confirmImport by remember { mutableStateOf(false) }
+
+    Scaffold(
+        topBar = {
+            BackTopBar(stringResource(Res.string.settings), onBack)
+        },
+        snackbarHost = { SnackbarHost(snackbar) },
+    ) { padding ->
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()),
+        ) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.widthIn(max = 600.dp).fillMaxWidth().padding(16.dp),
+            ) {
+                SectionHeader(stringResource(Res.string.section_cameras))
+                if (canSync) {
+                    ActionRow(
+                        stringResource(Res.string.sync),
+                        body = stringResource(Res.string.sync_body),
+                        icon = VigilIcons.Sync,
+                        onClick = onOpenSync,
+                    )
+                }
+                if (state.hasCameras) {
+                    SwitchRow(
+                        stringResource(CoreRes.string.show_stream_stats),
+                        body = stringResource(Res.string.show_stream_stats_body),
+                        checked = state.showStreamStats,
+                        onCheckedChange = viewModel::showStreamStats,
+                    )
+                    ActionRow(stringResource(Res.string.export_cameras), onClick = { confirmExport = true })
+                }
+                ActionRow(stringResource(Res.string.import_cameras), onClick = { if (state.hasCameras) confirmImport = true else open() })
+                if (rememberDeviceCameraAccess() != null) {
+                    ActionRow(
+                        stringResource(Res.string.device_camera),
+                        body = stringResource(Res.string.device_camera_body),
+                        icon = VigilIcons.Videocam,
+                        onClick = onOpenDeviceCamera,
+                    )
+                }
+                SectionHeader(stringResource(Res.string.section_alerts), Modifier.padding(top = 20.dp))
+                if (canWatchInBackground) {
+                    val notifications = rememberNotificationAccess()
+                    SwitchRow(
+                        stringResource(Res.string.watch_in_background),
+                        body = stringResource(Res.string.watch_in_background_body),
+                        checked = state.watchInBackground,
+                        onCheckedChange = { on ->
+                            if (on) notifications.request()
+                            viewModel.watchInBackground(on)
+                        },
+                    )
+                    if (state.watchInBackground && !notifications.allowed) NotificationsOffRow(notifications.openSettings)
+                }
+                QuietHoursRows(viewModel)
+                state.footage?.let { footage ->
+                    SectionHeader(stringResource(Res.string.section_recordings), Modifier.padding(top = 20.dp))
+                    val deleted = stringResource(Res.string.footage_deleted)
+                    FootageRows(
+                        footage,
+                        onRetention = viewModel::footageRetention,
+                        onDeleteAll = {
+                            scope.launch {
+                                viewModel.deleteFootage()
+                                snackbar.showSnackbar(deleted)
+                            }
+                        },
+                    )
+                }
+                SectionHeader(stringResource(Res.string.section_privacy), Modifier.padding(top = 20.dp))
+                ActionRow(
+                    stringResource(Res.string.app_lock),
+                    body = stringResource(Res.string.app_lock_body),
+                    icon = VigilIcons.Lock,
+                    onClick = onOpenAppLock,
+                )
+                SectionHeader(stringResource(Res.string.section_about), Modifier.padding(top = 20.dp))
+                Text(
+                    stringResource(Res.string.about_body),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = 8.dp),
+                )
+                version?.let {
+                    Text(
+                        stringResource(Res.string.about_version, it),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                ActionRow(
+                    stringResource(Res.string.copy_log),
+                    onClick = {
+                        clipboard.setText(AnnotatedString((listOf("Vigil ${version.orEmpty()}") + Diagnostics.recent).joinToString("\n")))
+                        scope.launch { snackbar.showSnackbar(logCopied) }
+                    },
+                )
+            }
+        }
+    }
+
+    if (confirmExport) {
+        ConfirmDialog(
+            title = stringResource(Res.string.export_cameras),
+            body = stringResource(Res.string.export_cameras_body),
+            confirm = stringResource(Res.string.export),
+            dismiss = stringResource(CoreRes.string.cancel),
+            onConfirm = {
+                confirmExport = false
+                scope.launch { save(BACKUP_FILE_NAME, viewModel.backup()) }
+            },
+            onDismiss = { confirmExport = false },
+        )
+    }
+    if (confirmImport) {
+        ConfirmDialog(
+            title = stringResource(Res.string.import_cameras),
+            body = stringResource(Res.string.import_cameras_body),
+            confirm = stringResource(Res.string.import_action),
+            dismiss = stringResource(CoreRes.string.cancel),
+            onConfirm = {
+                confirmImport = false
+                open()
+            },
+            onDismiss = { confirmImport = false },
+        )
+    }
+}
+
+private const val BACKUP_FILE_NAME = "vigil-cameras.json"

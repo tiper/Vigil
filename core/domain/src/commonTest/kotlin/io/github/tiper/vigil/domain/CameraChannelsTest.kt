@@ -1,0 +1,76 @@
+package io.github.tiper.vigil.domain
+
+import io.github.tiper.vigil.domain.model.Credentials
+import io.github.tiper.vigil.domain.model.OnvifDevice
+import io.github.tiper.vigil.domain.model.OnvifProfile
+import io.github.tiper.vigil.domain.model.RtspProbeResult
+import io.github.tiper.vigil.domain.model.byChannel
+import io.github.tiper.vigil.domain.model.streams
+import io.github.tiper.vigil.domain.repository.RtspProbeRepository
+import io.github.tiper.vigil.domain.usecase.AddCameraChannelsUseCase
+import io.github.tiper.vigil.domain.usecase.SaveCameraUseCase
+import io.github.tiper.vigil.domain.usecase.SaveCameraUseCase.ValidationError
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlinx.coroutines.test.runTest
+
+class CameraChannelsTest {
+    private val nvr = OnvifDevice(
+        "http://10.0.0.9/onvif/device_service", "Acme", "NVR-4",
+        listOf(
+            profile("ch1-sub", "VideoSource_1", 640, 360),
+            profile("ch1-main", "VideoSource_1", 2560, 1440),
+            profile("ch2-main", "VideoSource_2", 1920, 1080),
+            profile("ch2-sub", "VideoSource_2", 640, 360),
+        ),
+    )
+
+    @Test
+    fun recordersHaveAChannelPerVideoSource() {
+        val channels = nvr.streams(playsRtsp = true).byChannel()
+
+        assertEquals(listOf(listOf("ch1-main", "ch1-sub"), listOf("ch2-main", "ch2-sub")), channels.map { c -> c.map { it.name } })
+        assertEquals(listOf(listOf(false, true), listOf(false, true)), channels.map { c -> c.map { it.isSubStream } })
+    }
+
+    @Test
+    fun aCameraIsOneChannel() {
+        val camera = nvr.copy(profiles = nvr.profiles.filter { it.videoSource == "VideoSource_1" })
+
+        val streams = camera.streams(playsRtsp = true)
+
+        assertEquals(listOf(null, null), streams.map { it.channel })
+        assertEquals(1, streams.byChannel().size)
+    }
+
+    @Test
+    fun savesEveryChannelAsACamera() = runTest {
+        val repository = FakeCameraRepository()
+        val add = AddCameraChannelsUseCase(SaveCameraUseCase(repository), Rtsp)
+
+        assertEquals(emptySet(), add(" Garage NVR ", nvr, Credentials("admin", "secret")))
+
+        val cameras = repository.cameras.value
+        assertEquals(listOf("Garage NVR 1", "Garage NVR 2"), cameras.map { it.name })
+        assertEquals(listOf("rtsp://10.0.0.9/ch1-main", "rtsp://10.0.0.9/ch2-main"), cameras.map { it.source.url })
+        assertEquals(listOf("rtsp://10.0.0.9/ch1-sub", "rtsp://10.0.0.9/ch2-sub"), cameras.map { it.preview?.url })
+        assertEquals(listOf("Garage NVR", "Garage NVR"), cameras.map { it.group })
+        assertEquals(listOf("ch1-main", "ch2-main"), cameras.map { it.onvif?.profileToken })
+    }
+
+    @Test
+    fun needsAName() = runTest {
+        val repository = FakeCameraRepository()
+        assertEquals(setOf(ValidationError.BlankName), AddCameraChannelsUseCase(SaveCameraUseCase(repository), Rtsp)(" ", nvr, null))
+        assertEquals(emptyList(), repository.cameras.value)
+    }
+
+    private fun profile(token: String, source: String, width: Int, height: Int) =
+        OnvifProfile(token, token, width, height, "rtsp://10.0.0.9/$token", null, supportsPtz = false, videoSource = source)
+
+    private object Rtsp : RtspProbeRepository {
+        override val isSupported = true
+        override val isPlayable = true
+        override suspend fun probe(url: String, credentials: Credentials?): RtspProbeResult = RtspProbeResult.NotFound
+    }
+}

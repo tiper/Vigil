@@ -1,0 +1,43 @@
+<resources>
+    <string name="device_camera_title">Este dispositivo como câmara</string>
+    <string name="device_camera_intro">Transforme um telemóvel ou tablet antigo numa câmara. Transmite só para a sua rede, e continua com o ecrã desligado. Mantenha-o ligado à corrente.</string>
+    <string name="device_camera_use">Usar este dispositivo como câmara</string>
+    <string name="device_camera_starting">A iniciar a câmara…</string>
+    <string name="device_camera_streaming">A transmitir a %1$d×%2$d, %3$d fps</string>
+    <string name="device_camera_nobody">Ninguém está a ver</string>
+    <plurals name="device_camera_viewers">
+        <item quantity="one">%1$d a ver</item>
+        <item quantity="other">%1$d a ver</item>
+    </plurals>
+    <string name="device_camera_no_network">Ligue este dispositivo ao Wi-Fi para que outros possam ver.</string>
+    <string name="device_camera_no_permission">O Vigil não tem permissão para usar a câmara.</string>
+    <string name="device_camera_open_settings">Abrir definições</string>
+    <string name="device_camera_unavailable">Não é possível usar a câmara agora. Outra aplicação pode estar a usá-la. O Vigil continua a tentar.</string>
+    <string name="device_camera_needs_opening">O Android só volta a deixar o Vigil usar a câmara depois de o abrir, após reiniciar ou atualizar. O Vigil continua a tentar.</string>
+    <string name="device_camera_port_in_use">Outra aplicação neste dispositivo está a usar a porta %1$d. Feche-a e o Vigil continua.</string>
+    <string name="device_camera_section_picture">Imagem</string>
+    <string name="device_camera_lens">Câmara</string>
+    <string name="device_camera_back">Traseira</string>
+    <string name="device_camera_front">Frontal</string>
+    <string name="device_camera_mode">Qualidade</string>
+    <string name="device_camera_mode_value">%1$s · %2$d fps</string>
+    <string name="device_camera_picture_hint">Imagens maiores e mais rápidas gastam mais Wi-Fi e aquecem o dispositivo. Os telemóveis antigos funcionam melhor com o mínimo.</string>
+    <string name="device_camera_sound">Som</string>
+    <string name="device_camera_sound_body">Transmitir também o que o microfone ouve</string>
+    <string name="device_camera_night">Mais claro no escuro</string>
+    <string name="device_camera_night_body">Menos imagens por segundo, mais demoradas, quando está escuro, para ver mais</string>
+    <string name="device_camera_night_mono">Preto e branco no escuro</string>
+    <string name="device_camera_night_mono_body">Esconde o grão colorido das imagens escuras</string>
+    <string name="device_camera_no_microphone">O Vigil não tem permissão para usar o microfone, por isso a transmissão não tem som.</string>
+    <string name="device_camera_section_viewers">Ver a câmara</string>
+    <string name="device_camera_viewers_hint">Os dispositivos emparelhados com este mostram a câmara sozinhos. Outras aplicações, como o VLC ou o Home Assistant, precisam do endereço e destes dados de acesso.</string>
+    <string name="device_camera_address">Endereço</string>
+    <string name="device_camera_username">Nome de utilizador</string>
+    <string name="device_camera_password">Palavra-passe</string>
+    <string name="device_camera_show_password">Mostrar a palavra-passe</string>
+    <string name="device_camera_hide_password">Ocultar a palavra-passe</string>
+    <string name="device_camera_save">Guardar</string>
+    <string name="device_camera_new_password">Nova palavra-passe</string>
+    <string name="device_camera_new_password_body">As aplicações que usam a palavra-passe antiga deixam de ver a câmara. Os dispositivos emparelhados recebem a nova sozinhos.</string>
+    <string name="device_camera_invalid_sign_in">Use letras e algarismos no nome, e pelo menos %1$d caracteres sem espaços na palavra-passe.</string>
+</resources>

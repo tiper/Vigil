@@ -1,0 +1,361 @@
+package io.github.tiper.vigil.feature.cameras.editor
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.Assisted
+import dev.zacsweers.metro.AssistedFactory
+import dev.zacsweers.metro.AssistedInject
+import dev.zacsweers.metro.ContributesIntoMap
+import dev.zacsweers.metrox.viewmodel.ManualViewModelAssistedFactory
+import dev.zacsweers.metrox.viewmodel.ManualViewModelAssistedFactoryKey
+import io.github.tiper.vigil.domain.catching
+import io.github.tiper.vigil.domain.model.Camera
+import io.github.tiper.vigil.domain.model.CameraBrand
+import io.github.tiper.vigil.domain.model.CameraId
+import io.github.tiper.vigil.domain.model.Credentials
+import io.github.tiper.vigil.domain.model.DetectedStream
+import io.github.tiper.vigil.domain.model.DiscoveredDevice
+import io.github.tiper.vigil.domain.model.RecordingMode
+import io.github.tiper.vigil.domain.model.StreamDetection
+import io.github.tiper.vigil.domain.model.StreamSource
+import io.github.tiper.vigil.domain.model.WebPtz
+import io.github.tiper.vigil.domain.model.WebPtzBrand
+import io.github.tiper.vigil.domain.model.hostAndPort
+import io.github.tiper.vigil.domain.model.signIn
+import io.github.tiper.vigil.domain.model.urlHost
+import io.github.tiper.vigil.domain.model.webUrl
+import io.github.tiper.vigil.domain.model.withoutProtectTls
+import io.github.tiper.vigil.domain.usecase.AddCameraChannelsUseCase
+import io.github.tiper.vigil.domain.usecase.DeleteCameraUseCase
+import io.github.tiper.vigil.domain.usecase.DetectCameraStreamsUseCase
+import io.github.tiper.vigil.domain.usecase.FindWebPtzUseCase
+import io.github.tiper.vigil.domain.usecase.GetDetectionKindsUseCase
+import io.github.tiper.vigil.domain.usecase.HearsSoundUseCase
+import io.github.tiper.vigil.domain.usecase.ObserveCameraUseCase
+import io.github.tiper.vigil.domain.usecase.ObserveOwnAlertsUseCase
+import io.github.tiper.vigil.domain.usecase.ObserveRecordingModeUseCase
+import io.github.tiper.vigil.domain.usecase.RecordCameraUseCase
+import io.github.tiper.vigil.domain.usecase.RecordingSupportUseCase
+import io.github.tiper.vigil.domain.usecase.SaveCameraUseCase
+import io.github.tiper.vigil.domain.usecase.SetOwnAlertsUseCase
+import io.github.tiper.vigil.domain.usecase.SetWatchInBackgroundUseCase
+import io.github.tiper.vigil.domain.usecase.SetRecordingModeUseCase
+import io.github.tiper.vigil.domain.usecase.SpotsMotionInVideoUseCase
+import io.github.tiper.vigil.domain.usecase.TakeCameraPictureUseCase
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+/**
+ * Adds a new camera when [cameraId] is `null`, otherwise edits the existing one. A new one can
+ * start from a camera the scan [found], with its name, address and port filled in.
+ */
+@AssistedInject
+class CameraEditorViewModel(
+    @Assisted private val cameraId: CameraId?,
+    @Assisted private val found: DiscoveredDevice?,
+    observeCamera: ObserveCameraUseCase,
+    private val saveCamera: SaveCameraUseCase,
+    private val deleteCamera: DeleteCameraUseCase,
+    private val detectStreams: DetectCameraStreamsUseCase,
+    private val addChannels: AddCameraChannelsUseCase,
+    private val findWebPtz: FindWebPtzUseCase,
+    private val getDetectionKinds: GetDetectionKindsUseCase,
+    spotsMotionInVideo: SpotsMotionInVideoUseCase,
+    hearsSound: HearsSoundUseCase,
+    recordCamera: RecordCameraUseCase,
+    recordingSupport: RecordingSupportUseCase,
+    observeRecordingMode: ObserveRecordingModeUseCase,
+    private val setRecordingMode: SetRecordingModeUseCase,
+    private val observeOwnAlerts: ObserveOwnAlertsUseCase,
+    private val setOwnAlerts: SetOwnAlertsUseCase,
+    private val setWatchInBackground: SetWatchInBackgroundUseCase,
+    private val takePicture: TakeCameraPictureUseCase,
+) : ViewModel() {
+
+    private val _state = MutableStateFlow(
+        CameraEditorUiState(
+            isNew = cameraId == null,
+            isLoading = cameraId != null,
+            spotsMotionInVideo = spotsMotionInVideo(),
+            hearsSound = hearsSound(),
+            savesClips = recordCamera.isSupported,
+            recordsBy = recordingSupport.background.takeIf { recordingSupport.isSupported },
+            form = found?.let {
+                val (host, port) = hostAndPort(it.url)
+                CameraForm(name = it.name ?: it.hardware.orEmpty(), address = host, port = port?.toString().orEmpty())
+            } ?: CameraForm(),
+        ),
+    )
+    val state: StateFlow<CameraEditorUiState> = _state.asStateFlow()
+
+    init {
+        if (cameraId != null) {
+            viewModelScope.launch {
+                val camera = observeCamera(cameraId).first()
+                val recording = observeRecordingMode(cameraId).first()
+                val alerts = camera?.let { observeOwnAlerts(it).first() }
+                edit {
+                    if (camera == null) it.copy(isLoading = false)
+                    // Compared with as it's shown, so just opening the editor isn't an unsaved change.
+                    else it.copy(form = camera.toForm(recording, alerts ?: camera.motion), sharedAlerts = camera.motion, isLoading = false, onvif = camera.onvif).recordingWhatItCan().let { loaded -> loaded.copy(savedForm = loaded.form) }
+                }
+            }
+        }
+    }
+
+    init {
+        viewModelScope.launch {
+            // Asked again only when the camera's ONVIF device changes, with the sign-in the form has then.
+            _state.map { it.onvif }.distinctUntilChanged().collectLatest { binding ->
+                val kinds = binding?.let { getDetectionKinds(it, _state.value.form.credentials) }.orEmpty()
+                edit { it.copy(detectionKinds = kinds) }
+            }
+        }
+    }
+
+    /** Every change to the state goes through here, so the rules below hold whatever changed. */
+    private fun edit(transform: (CameraEditorUiState) -> CameraEditorUiState) = _state.update { transform(it).recordingWhatItCan() }
+
+    /** Recording on motion where motion can't be spotted, after a change of protocol or address, stops. */
+    private fun CameraEditorUiState.recordingWhatItCan(): CameraEditorUiState =
+        if (form.recording == RecordingMode.Motion && !canSpotMotion) copy(form = form.copy(recording = RecordingMode.Off)) else this
+
+    private var detecting: Job? = null
+
+    fun updateForm(transform: (CameraForm) -> CameraForm) {
+        edit { state ->
+            val form = transform(state.form).keepingMotionAndRecordingTogether(state.form)
+            if (state.isAdvanced || form.connection == state.form.connection) {
+                state.copy(form = form, errors = emptySet())
+            } else {
+                // What was found belongs to the old address or sign-in.
+                detecting?.cancel()
+                state.copy(
+                    form = form.copy(url = "", previewUrl = ""),
+                    errors = emptySet(),
+                    isDetecting = false,
+                    detection = null,
+                    selectedStream = null,
+                    onvif = null,
+                )
+            }
+        }
+    }
+
+    /**
+     * Recording on motion needs motion detection: choosing it turns detection on, and turning
+     * detection off stops it.
+     */
+    private fun CameraForm.keepingMotionAndRecordingTogether(before: CameraForm): CameraForm = when {
+        recording == RecordingMode.Motion && before.recording != RecordingMode.Motion -> copy(motion = motion.copy(enabled = true))
+        !motion.enabled && before.motion.enabled && recording == RecordingMode.Motion -> copy(recording = RecordingMode.Off)
+        else -> this
+    }
+
+    fun setAdvanced(advanced: Boolean) {
+        edit { it.copy(isAdvanced = advanced, errors = emptySet()) }
+    }
+
+    fun detect() {
+        // A pasted address's own sign-in fills fields left empty, so the camera is saved with it.
+        signIn(_state.value.form.address)?.takeIf { _state.value.form.username.isBlank() }?.let { pasted ->
+            edit { it.copy(form = it.form.copy(username = pasted.username, password = pasted.password)) }
+        }
+        val form = _state.value.form
+        if (form.address.isBlank()) return
+        detecting?.cancel()
+        edit { it.copy(isDetecting = true, detection = null, selectedStream = null) }
+        detecting = viewModelScope.launch {
+            val detection = catching {
+                detectStreams(form.address, form.port.toIntOrNull(), Credentials(form.username.trim(), form.password), found?.url?.takeIf { found.isOnvif })
+            }.getOrElse {
+                // Whatever went wrong, the search ends rather than spinning on.
+                StreamDetection.Unreachable(it.message.orEmpty())
+            }
+            edit { it.copy(isDetecting = false, detection = detection) }
+            (detection as? StreamDetection.Found)?.streams?.first()?.let(::selectStream)
+        }
+    }
+
+    fun selectStream(stream: DetectedStream) {
+        edit {
+            // A main stream shows in grids through the camera's smaller one, when it has one.
+            val sub = (it.detection as? StreamDetection.Found)?.streams
+                ?.firstOrNull { other -> other.isSubStream && other.channel == stream.channel && other.source.protocol == stream.source.protocol }
+                ?.takeIf { !stream.isSubStream }
+            val camera = (it.detection as? StreamDetection.Found)?.camera
+            it.copy(
+                form = it.form.copy(
+                    name = it.form.name.ifBlank { camera ?: stream.name?.takeIf { stream.onvif == null } ?: it.form.address },
+                    protocol = stream.source.protocol,
+                    url = stream.source.url,
+                    previewUrl = sub?.source?.url.orEmpty(),
+                ),
+                selectedStream = stream,
+                onvif = stream.onvif,
+                errors = emptySet(),
+            )
+        }
+    }
+
+    /**
+     * For cameras detection couldn't place: fills in [brand]'s usual address to check and save, or
+     * just the camera's own for one that isn't listed.
+     */
+    fun chooseBrand(brand: CameraBrand?) {
+        val form = _state.value.form
+        val (host, typedPort) = hostAndPort(form.address)
+        val port = form.port.toIntOrNull() ?: typedPort ?: brand?.port ?: CameraBrand.DEFAULT_RTSP_PORT
+        edit {
+            it.copy(
+                form = form.copy(
+                    protocol = Protocol.Rtsp,
+                    url = "rtsp://${urlHost(host)}:$port${brand?.mainPath ?: "/"}",
+                    previewUrl = brand?.subPath?.let { "rtsp://${urlHost(host)}:$port$it" }.orEmpty(),
+                ),
+                isAdvanced = true,
+                onvif = null,
+                errors = emptySet(),
+            )
+        }
+    }
+
+    fun save() {
+        val (form, onvif) = _state.value.let { it.form to it.onvif }
+        // Left as it was: alerts are this device's, set below.
+        val shared = _state.value.sharedAlerts
+        // Alerts just turned on are wanted with Vigil closed too: a phone in a pocket is what they're for.
+        val alertsTurnedOn = form.motion.alerts && !_state.value.savedForm.motion.alerts
+        edit { it.copy(isSaving = true) }
+        viewModelScope.launch {
+            val result = catching {
+                saveCamera(
+                    SaveCameraUseCase.Params(
+                        id = cameraId,
+                        name = form.name,
+                        source = form.toStreamSource(),
+                        credentials = Credentials(form.username.trim(), form.password),
+                        previewUrl = form.previewUrl,
+                        group = form.group,
+                        onvif = onvif,
+                        webPtz = form.webPtz?.takeIf { onvif?.supportsPtz != true }?.let { it.copy(url = it.url.trim()) },
+                        motion = shared,
+                        orientation = form.orientation,
+                        talkLoudness = form.talkLoudness,
+                        certificate = form.certificate,
+                    ),
+                )
+            }.getOrNull()
+            // The camera is saved even if its recording, kept apart, isn't: saving again would add it twice.
+            if (result is SaveCameraUseCase.Result.Saved) {
+                catching { setRecordingMode(result.camera.id, form.recording) }
+                catching { setOwnAlerts(result.camera.id, form.motion) }
+                if (alertsTurnedOn) catching { setWatchInBackground(true) }
+            }
+            // One that couldn't be stored can be tried again.
+            edit {
+                when (result) {
+                    is SaveCameraUseCase.Result.Saved -> it.copy(isSaving = false, isSaved = true)
+                    is SaveCameraUseCase.Result.Invalid -> it.copy(isSaving = false, errors = result.errors)
+                    null -> it.copy(isSaving = false)
+                }
+            }
+        }
+    }
+
+    /** Turns the camera through [brand]'s web interface, at its usual address; `null` for none. */
+    fun chooseWebPtz(brand: WebPtzBrand?) {
+        val (host, _) = hostAndPort(_state.value.form.cameraAddress)
+        edit {
+            it.copy(
+                form = it.form.copy(webPtz = brand?.let { WebPtz(brand, webUrl(host, brand.port)) }),
+                webPtzSearch = null,
+            )
+        }
+    }
+
+    fun updateWebPtzUrl(url: String) {
+        edit { it.copy(form = it.form.copy(webPtz = it.form.webPtz?.copy(url = url))) }
+    }
+
+    /** Tries each brand's web interface at the camera's address. */
+    fun findWebControls() {
+        val form = _state.value.form
+        if (form.cameraAddress.isBlank()) return
+        edit { it.copy(webPtzSearch = WebPtzSearch.Searching) }
+        viewModelScope.launch {
+            val found = catching { findWebPtz(form.cameraAddress, Credentials(form.username.trim(), form.password)) }.getOrNull()
+            edit {
+                if (found == null) it.copy(webPtzSearch = WebPtzSearch.NotFound) else it.copy(form = it.form.copy(webPtz = found), webPtzSearch = null)
+            }
+        }
+    }
+
+    /** Where the camera is: the address typed to find it, or its stream's. */
+    private val CameraForm.cameraAddress get() = address.ifBlank { url }
+
+    fun delete() {
+        val id = cameraId ?: return
+        viewModelScope.launch {
+            // Left open when it couldn't be deleted, to try again.
+            if (catching { deleteCamera(id) }.isSuccess) edit { it.copy(isSaved = true) }
+        }
+    }
+
+    /** For a recorder: every channel it found becomes a camera, named after the form's. */
+    fun saveAllChannels() {
+        val current = _state.value
+        val streams = (current.detection as? StreamDetection.Found)?.streams ?: return
+        edit { it.copy(isSaving = true) }
+        viewModelScope.launch {
+            val errors = catching { addChannels(current.form.name, streams, Credentials(current.form.username.trim(), current.form.password)) }
+            edit {
+                errors.fold(
+                    onSuccess = { errors -> if (errors.isEmpty()) it.copy(isSaving = false, isSaved = true) else it.copy(isSaving = false, errors = errors) },
+                    onFailure = { _ -> it.copy(isSaving = false) },
+                )
+            }
+        }
+    }
+
+    /** A picture of the camera as the form has it, which may not be saved yet. */
+    suspend fun picture(): ByteArray? {
+        val (form, onvif) = _state.value.let { it.form to it.onvif }
+        return takePicture(Camera(cameraId ?: CameraId("preview"), form.name, form.toStreamSource().withoutProtectTls(), credentials = form.credentials, onvif = onvif))
+    }
+
+    private val CameraForm.credentials: Credentials? get() = username.trim().takeIf { it.isNotEmpty() }?.let { Credentials(it, password) }
+
+    private fun CameraForm.toStreamSource(): StreamSource {
+        val url = url.trim()
+        return when (protocol) {
+            Protocol.Mjpeg -> StreamSource.Mjpeg(url)
+            Protocol.Rtsp -> StreamSource.Rtsp(url)
+            Protocol.Snapshot -> StreamSource.Snapshot(
+                url = url,
+                refreshInterval = refreshSeconds.toIntOrNull()?.coerceAtLeast(1)?.seconds
+                    ?: StreamSource.Snapshot.DEFAULT_REFRESH_INTERVAL,
+            )
+        }
+    }
+
+    /** What finding the camera's stream depends on. */
+    private val CameraForm.connection get() = listOf(address, port, username, password)
+
+    @AssistedFactory
+    @ManualViewModelAssistedFactoryKey
+    @ContributesIntoMap(AppScope::class)
+    interface Factory : ManualViewModelAssistedFactory {
+        fun create(cameraId: CameraId?, found: DiscoveredDevice?): CameraEditorViewModel
+    }
+}

@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">Vigil</string>
+    <string name="watch_channel">Watching in the background</string>
+    <string name="watch_title">Watching for motion</string>
+    <string name="watch_title_recording">Recording cameras</string>
+    <string name="watch_turn_off">Turn off</string>
+    <plurals name="watch_cameras">
+        <item quantity="one">%d camera</item>
+        <item quantity="other">%d cameras</item>
+    </plurals>
+    <string name="widget_name">Cameras</string>
+    <string name="widget_description">The latest picture from up to four cameras. Tap one to open it.</string>
+    <string name="widget_refresh">Refresh</string>
+    <string name="widget_choose">Choose cameras</string>
+    <string name="widget_choose_title">Choose up to four cameras</string>
+    <string name="widget_no_cameras">Add a camera in Vigil first</string>
+    <string name="widget_open">Open Vigil</string>
+    <string name="widget_label" translatable="false">%1$s · %2$s</string>
+    <plurals name="watch_recording">
+        <item quantity="one">recording %d</item>
+        <item quantity="other">recording %d</item>
+    </plurals>
+    <string name="device_camera_channel">This device as a camera</string>
+    <string name="device_camera_title">This device is a camera</string>
+    <string name="device_camera_nobody">Nobody is watching</string>
+    <string name="device_camera_needs_opening">Open Vigil to start the camera again</string>
+    <string name="device_camera_turn_off">Turn off</string>
+    <plurals name="device_camera_viewers">
+        <item quantity="one">%d watching</item>
+        <item quantity="other">%d watching</item>
+    </plurals>
+</resources>

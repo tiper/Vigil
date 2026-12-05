@@ -1,0 +1,270 @@
+package io.github.tiper.vigil.feature.viewer
+
+import io.github.tiper.vigil.domain.model.BackgroundRecording
+import io.github.tiper.vigil.domain.model.CameraId
+import io.github.tiper.vigil.domain.model.DeviceCameraLens
+import io.github.tiper.vigil.domain.model.LightLevel
+import io.github.tiper.vigil.domain.model.SoundSensitivity
+import io.github.tiper.vigil.domain.model.StreamSource
+import io.github.tiper.vigil.domain.usecase.CameraControlsUseCase
+import io.github.tiper.vigil.domain.usecase.CameraInfoUseCase
+import io.github.tiper.vigil.domain.usecase.CameraSpeakerUseCase
+import io.github.tiper.vigil.domain.usecase.HearsSoundUseCase
+import io.github.tiper.vigil.domain.usecase.MarkAimTipSeenUseCase
+import io.github.tiper.vigil.domain.usecase.ObserveCameraAudioUseCase
+import io.github.tiper.vigil.domain.usecase.ObserveCameraFeedUseCase
+import io.github.tiper.vigil.domain.usecase.ObserveCameraUseCase
+import io.github.tiper.vigil.domain.usecase.ObserveCameraWallUseCase
+import io.github.tiper.vigil.domain.usecase.ObserveStreamStatsUseCase
+import io.github.tiper.vigil.domain.usecase.ObserveViewSettingsUseCase
+import io.github.tiper.vigil.domain.usecase.PtzUseCase
+import io.github.tiper.vigil.domain.usecase.RecordCameraUseCase
+import io.github.tiper.vigil.domain.usecase.RecordingResults
+import io.github.tiper.vigil.domain.usecase.RecordingSupportUseCase
+import io.github.tiper.vigil.domain.usecase.RestartCameraUseCase
+import io.github.tiper.vigil.domain.usecase.RetryCameraFeedUseCase
+import io.github.tiper.vigil.domain.usecase.RotateCameraUseCase
+import io.github.tiper.vigil.domain.usecase.SetShowStreamStatsUseCase
+import io.github.tiper.vigil.domain.usecase.SetSoundAlertsUseCase
+import io.github.tiper.vigil.domain.usecase.TakeSnapshotUseCase
+import io.github.tiper.vigil.domain.usecase.TrustCameraCertificateUseCase
+import io.github.tiper.vigil.testing.FakeCameras
+import io.github.tiper.vigil.testing.FakeControls
+import io.github.tiper.vigil.testing.FakeFeeds
+import io.github.tiper.vigil.testing.FakeFootage
+import io.github.tiper.vigil.testing.FakeMedia
+import io.github.tiper.vigil.testing.FakeOnvif
+import io.github.tiper.vigil.testing.FakeSettings
+import io.github.tiper.vigil.testing.FakeSound
+import io.github.tiper.vigil.testing.FakeSpeaker
+import io.github.tiper.vigil.testing.FakeWebPtz
+import io.github.tiper.vigil.testing.camera
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class CameraViewerViewModelTest {
+    private val cameras = FakeCameras(camera("a"), camera("b"), camera("c"))
+    private val settings = FakeSettings()
+    private val feeds = FakeFeeds()
+    private val media = FakeMedia()
+    private val onvif = FakeOnvif()
+    private val controls = FakeControls()
+    private val speaker = FakeSpeaker()
+
+    @BeforeTest
+    fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
+
+    @AfterTest
+    fun tearDown() = Dispatchers.resetMain()
+
+    /** The viewer of [id], watched as the screen would. */
+    private fun TestScope.viewer(id: String = "a") = CameraViewerViewModel(
+        cameraId = CameraId(id),
+        observeCamera = ObserveCameraUseCase(cameras),
+        observeCameraFeed = ObserveCameraFeedUseCase(feeds),
+        observeCameraAudio = ObserveCameraAudioUseCase(feeds),
+        observeCameraWall = ObserveCameraWallUseCase(cameras, settings),
+        observeStreamStats = ObserveStreamStatsUseCase(feeds),
+        observeViewSettings = ObserveViewSettingsUseCase(settings),
+        markAimTipSeen = MarkAimTipSeenUseCase(settings),
+        setShowStreamStats = SetShowStreamStatsUseCase(settings),
+        retryFeed = RetryCameraFeedUseCase(feeds),
+        restartCamera = RestartCameraUseCase(onvif),
+        cameraInfo = CameraInfoUseCase(onvif),
+        trustCertificate = TrustCameraCertificateUseCase(cameras),
+        ptzUseCase = PtzUseCase(onvif, FakeWebPtz()),
+        takeSnapshot = TakeSnapshotUseCase(media),
+        recordCamera = RecordCameraUseCase(media, feeds, RecordingResults()),
+        recordingSupport = RecordingSupportUseCase(FakeFootage(isSupported = false, background = BackgroundRecording.Never)),
+        cameraSpeaker = CameraSpeakerUseCase(speaker),
+        cameraControls = CameraControlsUseCase(controls),
+        rotateCamera = RotateCameraUseCase(cameras),
+        hearsSound = HearsSoundUseCase(FakeSound(isAvailable = true)),
+        setSoundAlerts = SetSoundAlertsUseCase(settings),
+        lumaDecoder = { null },
+    ).also { viewer ->
+        backgroundScope.launch { viewer.state.collect {} }
+        backgroundScope.launch { viewer.neighbours.collect {} }
+        backgroundScope.launch { viewer.controls.state.collect {} }
+        backgroundScope.launch { viewer.talk.speaker.collect {} }
+        backgroundScope.launch { viewer.soundAlerts.collect {} }
+        runCurrent()
+    }
+
+    private fun TestScope.messagesOf(viewer: CameraViewerViewModel) =
+        mutableListOf<ViewerMessage>().also {
+            backgroundScope.launch { viewer.messages.toList(it) }
+            runCurrent()
+        }
+
+    @Test
+    fun neighboursWrapRound() = runTest {
+        assertEquals(CameraViewerViewModel.Neighbours(previous = CameraId("c"), next = CameraId("b")), viewer("a").neighbours.value)
+        assertEquals(CameraViewerViewModel.Neighbours(previous = CameraId("b"), next = CameraId("a")), viewer("c").neighbours.value)
+    }
+
+    @Test
+    fun noNeighboursForTheOnlyCameraOrOneGone() = runTest {
+        val gone = viewer("x")
+        assertNull(gone.neighbours.value)
+        cameras.cameras.value = listOf(camera("a"))
+        assertNull(viewer("a").neighbours.value)
+    }
+
+    @Test
+    fun recordsUntilToggledOffThenCanStartAgain() = runTest {
+        val viewer = viewer()
+        viewer.toggleRecording()
+        assertNotNull(viewer.recording.value)
+        assertEquals(1, media.started)
+
+        viewer.toggleRecording()
+        runCurrent()
+        assertNull(viewer.recording.value)
+        assertEquals(1, media.finished)
+
+        viewer.toggleRecording()
+        assertNotNull(viewer.recording.value)
+        assertEquals(2, media.started)
+        viewer.toggleRecording()
+        runCurrent()
+    }
+
+    @Test
+    fun aRecordingThatEndsByItselfLetsANewOneStart() = runTest {
+        feeds.ending = true
+        val viewer = viewer()
+        viewer.toggleRecording()
+        runCurrent()
+        assertNull(viewer.recording.value)
+
+        viewer.toggleRecording()
+        runCurrent()
+        assertEquals(2, media.started)
+    }
+
+    @Test
+    fun aChangeShowsAtOnceAndStays() = runTest {
+        val viewer = viewer()
+        assertEquals(false, viewer.controls.state.value.light)
+        viewer.controls.toggleLight()
+        assertEquals(true, viewer.controls.state.value.light)
+        assertEquals(true, controls.current.light)
+    }
+
+    @Test
+    fun aDimmableLightStepsUpThroughItsBrightnessesThenOff() = runTest {
+        controls.current = controls.current.copy(lightLevel = LightLevel.Full)
+        val viewer = viewer()
+        // Off, so the first press lights it faintly rather than at whatever it last was.
+        viewer.controls.toggleLight()
+        runCurrent()
+        assertEquals(true, viewer.controls.state.value.light)
+        assertEquals(LightLevel.Faint, controls.current.lightLevel)
+
+        for (expected in listOf(LightLevel.Low, LightLevel.Half, LightLevel.Full)) {
+            viewer.controls.toggleLight()
+            runCurrent()
+            assertEquals(expected, controls.current.lightLevel)
+            assertEquals(true, viewer.controls.state.value.light)
+        }
+        // Past the brightest it goes off again.
+        viewer.controls.toggleLight()
+        runCurrent()
+        assertEquals(false, viewer.controls.state.value.light)
+        assertEquals(false, controls.current.light)
+    }
+
+    @Test
+    fun aLightThatOnlySwitchesIsStillJustToggled() = runTest {
+        val viewer = viewer()
+        assertNull(viewer.controls.state.value.lightLevel)
+        viewer.controls.toggleLight()
+        runCurrent()
+        assertEquals(true, controls.current.light)
+        viewer.controls.toggleLight()
+        runCurrent()
+        assertEquals(false, controls.current.light)
+    }
+
+    @Test
+    fun aRefusedChangeGoesBack() = runTest {
+        val viewer = viewer()
+        val messages = messagesOf(viewer)
+        controls.failing = true
+        viewer.controls.toggleLight()
+        runCurrent()
+        assertEquals(false, viewer.controls.state.value.light)
+        assertEquals(listOf<ViewerMessage>(ViewerMessage.ControlFailed), messages)
+    }
+
+    @Test
+    fun anotherLensAsksTheCameraAgain() = runTest {
+        val viewer = viewer()
+        viewer.controls.switchLens()
+        assertEquals(2, controls.asked)
+        assertEquals(DeviceCameraLens.Front, viewer.controls.state.value.lens)
+        assertNull(viewer.controls.state.value.light)
+    }
+
+    @Test
+    fun aTapIsNoClipToSend() = runTest {
+        val viewer = viewer()
+        val messages = messagesOf(viewer)
+        viewer.talk.send(ByteArray(100))
+        runCurrent()
+        assertEquals(listOf<ViewerMessage>(ViewerMessage.HoldToTalk), messages)
+        assertEquals(emptyList(), speaker.played)
+    }
+
+    @Test
+    fun aClipTheSpeakerRefusesIsTold() = runTest {
+        val viewer = viewer()
+        val messages = messagesOf(viewer)
+        speaker.failing = true
+        viewer.talk.send(ByteArray(8_000))
+        runCurrent()
+        assertEquals(listOf<ViewerMessage>(ViewerMessage.SpeakerFailed), messages)
+        assertFalse(viewer.talk.sending.value)
+    }
+
+    @Test
+    fun subscribingToACamerasSoundsKeepsThemToThisDevice() = runTest {
+        cameras.cameras.value = listOf(camera("a").copy(source = StreamSource.Rtsp("rtsp://a")))
+        val viewer = viewer()
+        runCurrent()
+        assertEquals(false, viewer.soundAlerts.value)
+
+        viewer.setSoundAlerts(true)
+        runCurrent()
+
+        assertEquals(true, viewer.soundAlerts.value)
+        assertEquals(SoundSensitivity.Medium, settings.state.value.ownAlerts[CameraId("a")]?.sound)
+        assertNull(cameras.cameras.value.first { it.id == CameraId("a") }.motion.sound, "no other device is subscribed")
+        assertTrue(settings.state.value.watchInBackground, "and they arrive with Vigil closed")
+    }
+
+    @Test
+    fun aCameraWithoutSoundHasNoSoundAlertsToOffer() = runTest {
+        val viewer = viewer()
+        runCurrent()
+        assertNull(viewer.soundAlerts.value)
+    }
+}

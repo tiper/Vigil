@@ -1,0 +1,4 @@
+<resources>
+    <string name="notification_channel">Alertas de movimento</string>
+    <string name="notification_channel_description">Quando uma câmara com deteção de movimento ativa vê algo a mexer.</string>
+</resources>

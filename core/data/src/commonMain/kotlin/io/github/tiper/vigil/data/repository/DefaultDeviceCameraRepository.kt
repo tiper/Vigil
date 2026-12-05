@@ -1,0 +1,146 @@
+package io.github.tiper.vigil.data.repository
+
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.ContributesBinding
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
+import io.github.tiper.vigil.data.platform.IoDispatcher
+import io.github.tiper.vigil.data.platform.KeyValueStore
+import io.github.tiper.vigil.data.platform.SecretStore
+import io.github.tiper.vigil.data.platform.SecureBytes
+import io.github.tiper.vigil.domain.model.CameraId
+import io.github.tiper.vigil.domain.model.Credentials
+import io.github.tiper.vigil.domain.model.DeviceCameraLens
+import io.github.tiper.vigil.domain.model.DeviceCameraMode
+import io.github.tiper.vigil.domain.model.DeviceCameraSettings
+import io.github.tiper.vigil.domain.model.DeviceCameraStatus
+import io.github.tiper.vigil.domain.model.newDeviceCameraPassword
+import io.github.tiper.vigil.domain.repository.DeviceCameraRepository
+import kotlin.uuid.ExperimentalUuidApi
+import kotlin.uuid.Uuid
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+
+/** The settings in a file, except the stream's password, which goes where the cameras' passwords do. */
+@Inject
+@SingleIn(AppScope::class)
+@ContributesBinding(AppScope::class)
+internal class DefaultDeviceCameraRepository(
+    private val store: KeyValueStore,
+    private val secrets: SecretStore,
+    private val json: Json,
+    private val random: SecureBytes,
+    @param:IoDispatcher private val ioDispatcher: CoroutineDispatcher,
+) : DeviceCameraRepository {
+    private val mutex = Mutex()
+    private val cache = MutableStateFlow<DeviceCameraSettings?>(null)
+    private val current = MutableStateFlow<DeviceCameraStatus>(DeviceCameraStatus.Off)
+
+    override val status: StateFlow<DeviceCameraStatus> get() = current
+
+    override fun report(status: DeviceCameraStatus) {
+        current.value = status
+    }
+
+    override fun observeSettings(): Flow<DeviceCameraSettings> =
+        cache.onStart { mutex.withLock { loadLocked() } }.filterNotNull()
+
+    override suspend fun update(transform: (DeviceCameraSettings) -> DeviceCameraSettings) = mutex.withLock {
+        val before = loadLocked()
+        val updated = transform(before)
+        if (updated != before) write(updated)
+    }
+
+    override suspend fun newPassword() = update { it.copy(credentials = it.credentials.copy(password = password())) }
+
+    private fun password() = newDeviceCameraPassword(random::bytes)
+
+    /** What's kept, completed and kept again where a password or a camera id is missing. */
+    @OptIn(ExperimentalUuidApi::class)
+    private suspend fun loadLocked(): DeviceCameraSettings {
+        cache.value?.let { return it }
+        val (entity, password) = withContext(ioDispatcher) {
+            store.read(KEY)?.let { runCatching { json.decodeFromString<Entity>(it) }.getOrNull() } to secrets.read(PASSWORD)
+        }
+        val settings = DeviceCameraSettings(
+            enabled = entity?.enabled ?: false,
+            lens = DeviceCameraLens.entries.firstOrNull { it.name == entity?.lens } ?: DeviceCameraLens.Back,
+            mode = entity?.mode() ?: DeviceCameraMode.Default,
+            sound = entity?.sound ?: false,
+            night = entity?.night ?: true,
+            nightMono = entity?.nightMono ?: false,
+            credentials = Credentials(entity?.username ?: DeviceCameraSettings.DEFAULT_USERNAME, password ?: password()),
+            cameraId = CameraId(entity?.cameraId ?: Uuid.random().toString()),
+        )
+        if (entity?.cameraId == null || password == null) write(settings) else cache.value = settings
+        return settings
+    }
+
+    private suspend fun write(settings: DeviceCameraSettings) {
+        withContext(ioDispatcher) {
+            secrets.write(PASSWORD, settings.credentials.password)
+            store.write(
+                KEY,
+                json.encodeToString(
+                    Entity(
+                        enabled = settings.enabled,
+                        lens = settings.lens.name,
+                        width = settings.mode.width,
+                        height = settings.mode.height,
+                        frameRate = settings.mode.frameRate,
+                        sound = settings.sound,
+                        night = settings.night,
+                        nightMono = settings.nightMono,
+                        username = settings.credentials.username,
+                        cameraId = settings.cameraId.value,
+                    ),
+                ),
+            )
+        }
+        cache.value = settings
+    }
+
+    /** The mode kept, or the nearest to what an older version kept. */
+    private fun Entity.mode(): DeviceCameraMode {
+        val rate = frameRate?.takeIf { it > 0 } ?: DeviceCameraMode.Default.frameRate
+        if (width != null && height != null) return DeviceCameraMode(width, height, rate)
+        val (oldWidth, oldHeight) = when (resolution) {
+            "Hd" -> 1280 to 720
+            "FullHd" -> 1920 to 1080
+            // As big as it goes: the lens's biggest is the nearest.
+            "Highest" -> 7680 to 4320
+            else -> DeviceCameraMode.Default.width to DeviceCameraMode.Default.height
+        }
+        return DeviceCameraMode(oldWidth, oldHeight, rate)
+    }
+
+    @Serializable
+    private data class Entity(
+        val enabled: Boolean = false,
+        val lens: String? = null,
+        val width: Int? = null,
+        val height: Int? = null,
+        val frameRate: Int? = null,
+        /** How older versions kept the size: by name, now [width] and [height]. */
+        val resolution: String? = null,
+        val sound: Boolean = false,
+        val night: Boolean = true,
+        val nightMono: Boolean = false,
+        val username: String? = null,
+        val cameraId: String? = null,
+    )
+
+    private companion object {
+        const val KEY = "device-camera.json"
+        const val PASSWORD = "device-camera"
+    }
+}

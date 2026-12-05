@@ -1,0 +1,68 @@
+import com.android.build.api.dsl.KotlinMultiplatformAndroidLibraryTarget
+import dev.zacsweers.metro.gradle.MetroPluginExtension
+import org.gradle.api.Plugin
+import org.gradle.api.Project
+import org.gradle.api.tasks.testing.Test
+import org.gradle.kotlin.dsl.configure
+import org.jetbrains.kotlin.gradle.ExperimentalWasmDsl
+import org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension
+
+/** Browser tests run in Karma + ChromeHeadless; skip them on machines without Chrome. */
+private val hasHeadlessChrome: Boolean
+    get() = System.getenv("CHROME_BIN") != null ||
+        java.io.File("/Applications/Google Chrome.app").exists() ||
+        listOf("google-chrome", "chromium", "chromium-browser").any { binary ->
+            System.getenv("PATH").orEmpty().split(java.io.File.pathSeparator)
+                .any { java.io.File(it, binary).canExecute() }
+        }
+
+/**
+ * Base for every logic module: Android (KMP library), desktop JVM, iOS and Wasm targets, plus
+ * Metro, and JS for the webOS service, which runs on the TV's Node.js. Android TV reuses the
+ * Android target.
+ */
+class KmpLibraryConventionPlugin : Plugin<Project> {
+    override fun apply(target: Project) = target.configureKmpLibrary(js = true)
+}
+
+/** [KmpLibraryConventionPlugin]'s setup; UI modules leave out [js], since only the service needs it. */
+internal fun Project.configureKmpLibrary(js: Boolean) {
+    pluginManager.apply("org.jetbrains.kotlin.multiplatform")
+    pluginManager.apply("com.android.kotlin.multiplatform.library")
+    pluginManager.apply("dev.zacsweers.metro")
+
+    extensions.configure<MetroPluginExtension> {
+        // Lets `internal` implementations contribute bindings across modules.
+        generateContributionProviders.set(true)
+    }
+
+    extensions.configure<KotlinMultiplatformExtension> {
+        extensions.configure<KotlinMultiplatformAndroidLibraryTarget> {
+            namespace = defaultNamespace
+            compileSdk = libs.version("android-compileSdk").toInt()
+            minSdk = libs.version("android-minSdk").toInt()
+            withHostTest {}
+        }
+        jvm("desktop")
+        iosArm64()
+        iosSimulatorArm64()
+        if (js) js { browser { testTask { enabled = hasHeadlessChrome } } }
+        @OptIn(ExperimentalWasmDsl::class)
+        wasmJs { browser { testTask { enabled = hasHeadlessChrome } } }
+
+        compilerOptions {
+            freeCompilerArgs.add("-Xexpect-actual-classes")
+        }
+
+        sourceSets.commonTest.dependencies {
+            implementation(libs.library("kotlin-test"))
+            implementation(libs.library("kotlinx-coroutines-test"))
+        }
+    }
+
+    // A stuck test should fail, and CI's log should say which one.
+    tasks.withType(Test::class.java).configureEach {
+        timeout.set(java.time.Duration.ofMinutes(5))
+        if (System.getenv("CI") != null) testLogging.events("started", "passed", "failed", "skipped")
+    }
+}

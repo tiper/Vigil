@@ -1,0 +1,32 @@
+<resources>
+    <string name="dismiss">Dismiss</string>
+    <string name="events_title">Motion events</string>
+    <string name="events_empty">What your cameras see shows up here. Motion detection is turned on in each camera's settings.</string>
+    <string name="clear">Clear</string>
+    <string name="undo">Undo</string>
+    <string name="event_deleted">Event deleted</string>
+    <string name="events_cleared">Events cleared</string>
+    <string name="today">Today</string>
+    <string name="yesterday">Yesterday</string>
+    <string name="watch_live">Watch live</string>
+    <string name="save_picture">Save picture</string>
+    <string name="event_saved">Picture saved to %1$s</string>
+    <string name="save_failed">Couldn't save the picture</string>
+    <string name="events_empty_title">Nothing yet</string>
+    <string name="detection_person">Person</string>
+    <string name="detection_vehicle">Vehicle</string>
+    <string name="detection_animal">Animal</string>
+    <string name="detection_line">Line crossed</string>
+    <string name="detection_sound">Sound</string>
+    <string name="detection_motion">Motion</string>
+    <string name="alert_person">Person at %1$s</string>
+    <string name="alert_vehicle">Vehicle at %1$s</string>
+    <string name="alert_animal">Animal at %1$s</string>
+    <string name="alert_line">Line crossed at %1$s</string>
+    <string name="alert_sound">Sound at %1$s</string>
+    <string name="alert_motion">Motion at %1$s</string>
+    <string name="next_event">Next event</string>
+    <string name="previous_event">Previous event</string>
+    <string name="play_clip">Play video</string>
+    <string name="clip_unavailable">That video is no longer available</string>
+</resources>

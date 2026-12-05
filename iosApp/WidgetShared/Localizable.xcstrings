@@ -1,0 +1,36 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "Add a camera in Vigil" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "pt" : { "stringUnit" : { "state" : "translated", "value" : "Adicione uma câmara no Vigil" } }
+      }
+    },
+    "Camera" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "pt" : { "stringUnit" : { "state" : "translated", "value" : "Câmara" } }
+      }
+    },
+    "Choose a camera" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "pt" : { "stringUnit" : { "state" : "translated", "value" : "Escolha uma câmara" } }
+      }
+    },
+    "Open Vigil" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "pt" : { "stringUnit" : { "state" : "translated", "value" : "Abrir o Vigil" } }
+      }
+    },
+    "The latest picture from a camera. Tap to open it." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "pt" : { "stringUnit" : { "state" : "translated", "value" : "A imagem mais recente de uma câmara. Toque para a abrir." } }
+      }
+    }
+  },
+  "version" : "1.0"
+}

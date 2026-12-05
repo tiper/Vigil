@@ -1,0 +1,32 @@
+<resources>
+    <string name="dismiss">Fechar</string>
+    <string name="events_title">Eventos de movimento</string>
+    <string name="events_empty">O que as câmaras virem aparece aqui. A deteção de movimento ativa-se nas definições de cada câmara.</string>
+    <string name="clear">Limpar</string>
+    <string name="undo">Anular</string>
+    <string name="event_deleted">Evento eliminado</string>
+    <string name="events_cleared">Eventos limpos</string>
+    <string name="today">Hoje</string>
+    <string name="yesterday">Ontem</string>
+    <string name="watch_live">Ver em direto</string>
+    <string name="save_picture">Guardar imagem</string>
+    <string name="event_saved">Imagem guardada em %1$s</string>
+    <string name="save_failed">Não foi possível guardar a imagem</string>
+    <string name="events_empty_title">Ainda nada</string>
+    <string name="detection_person">Pessoa</string>
+    <string name="detection_vehicle">Veículo</string>
+    <string name="detection_animal">Animal</string>
+    <string name="detection_line">Linha atravessada</string>
+    <string name="detection_sound">Som</string>
+    <string name="detection_motion">Movimento</string>
+    <string name="alert_person">Pessoa em %1$s</string>
+    <string name="alert_vehicle">Veículo em %1$s</string>
+    <string name="alert_animal">Animal em %1$s</string>
+    <string name="alert_line">Linha atravessada em %1$s</string>
+    <string name="alert_sound">Som em %1$s</string>
+    <string name="alert_motion">Movimento em %1$s</string>
+    <string name="next_event">Evento seguinte</string>
+    <string name="previous_event">Evento anterior</string>
+    <string name="play_clip">Ver vídeo</string>
+    <string name="clip_unavailable">Esse vídeo já não está disponível</string>
+</resources>

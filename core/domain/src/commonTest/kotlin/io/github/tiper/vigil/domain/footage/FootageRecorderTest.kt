@@ -1,0 +1,240 @@
+package io.github.tiper.vigil.domain.footage
+
+import io.github.tiper.vigil.domain.FakeCameraRepository
+import io.github.tiper.vigil.domain.model.AudioChunk
+import io.github.tiper.vigil.domain.model.BackgroundRecording
+import io.github.tiper.vigil.domain.model.Camera
+import io.github.tiper.vigil.domain.model.CameraFeed
+import io.github.tiper.vigil.domain.model.CameraId
+import io.github.tiper.vigil.domain.model.FootageItem
+import io.github.tiper.vigil.domain.model.FootageRetention
+import io.github.tiper.vigil.domain.model.FootageSegment
+import io.github.tiper.vigil.domain.model.MotionSettings
+import io.github.tiper.vigil.domain.model.RecordingMode
+import io.github.tiper.vigil.domain.model.StreamSource
+import io.github.tiper.vigil.domain.model.StreamStats
+import io.github.tiper.vigil.domain.model.ViewSettings
+import io.github.tiper.vigil.domain.motion.MotionActivity
+import io.github.tiper.vigil.domain.repository.CameraFeedRepository
+import io.github.tiper.vigil.domain.repository.FootageRepository
+import io.github.tiper.vigil.domain.repository.FootageWriter
+import io.github.tiper.vigil.domain.repository.SettingsRepository
+import io.github.tiper.vigil.video.VideoFrame
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.ExperimentalTime
+import kotlin.time.Instant
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.plus
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runTest
+
+@OptIn(ExperimentalCoroutinesApi::class, ExperimentalTime::class)
+class FootageRecorderTest {
+    private val epoch = Instant.fromEpochSeconds(1_800_000_000)
+    private val camera = Camera(CameraId("a"), "Front", StreamSource.Rtsp("rtsp://cam/x"), motion = MotionSettings(enabled = true))
+    private val cameras = FakeCameraRepository().apply { cameras.value = listOf(camera) }
+    private val feed = MutableSharedFlow<CameraFeed>()
+    private val footage = FakeFootage()
+    private val activity = MotionActivity()
+    private val settings = FakeSettings()
+    private var second = 0
+
+    private fun TestScope.recorder(mode: RecordingMode, allowed: Flow<Boolean> = MutableStateFlow(true)): FootageRecorder {
+        settings.settings.update { it.copy(recording = mapOf(camera.id to mode)) }
+        return FootageRecorder(cameras, FakeFeeds(feed), footage, activity, settings).also {
+            it.now = { epoch + second.seconds }
+            it.start(backgroundScope + UnconfinedTestDispatcher(testScheduler), allowed)
+        }
+    }
+
+    /** A frame a second, a keyframe every other second. */
+    private suspend fun send(at: Int, keyframe: Boolean = at % 2 == 0, clock: Int = at) {
+        second = at
+        feed.emit(CameraFeed.Video(VideoFrame(emptyList(), clock * 90_000L, keyframe)))
+    }
+
+    private fun motion(at: Int) {
+        second = at
+        activity.report(camera.id)
+    }
+
+    @Test
+    fun alwaysStartsAtTheFirstKeyframe() = runTest {
+        recorder(RecordingMode.Always)
+        send(1)
+        (2..5).forEach { send(it) }
+        assertEquals(listOf(2, 3, 4, 5), footage.seconds())
+        assertEquals(epoch + 2.seconds, footage.tapes.single().start)
+    }
+
+    @Test
+    fun aNewSegmentStartsAtAKeyframeEveryCoupleOfMinutes() = runTest {
+        recorder(RecordingMode.Always)
+        (1..121).forEach { send(it) }
+        assertEquals(1, footage.tapes.size, "started at 2, and 121 isn't a keyframe")
+        send(122)
+        assertEquals(listOf(2, 122), footage.tapes.map { (it.start - epoch).inWholeSeconds.toInt() })
+        assertTrue(footage.tapes[0].closed)
+        assertEquals(listOf(Duration.ZERO), footage.tapes[1].items.map { it.at })
+    }
+
+    @Test
+    fun onMotionNothingIsRecordedUntilSomethingMoves() = runTest {
+        recorder(RecordingMode.Motion)
+        (0..30).forEach { send(it) }
+        assertEquals(emptyList(), footage.tapes)
+    }
+
+    @Test
+    fun onMotionItStartsAFewSecondsBeforeAndEndsAFewAfter() = runTest {
+        recorder(RecordingMode.Motion)
+        (0..20).forEach { send(it) }
+        motion(20)
+        (21..34).forEach { send(it) }
+        assertEquals(false, footage.tapes.single().closed, "still within the 15 seconds after")
+        send(35)
+        assertTrue(footage.tapes.single().closed)
+        assertEquals((14..34).toList(), footage.seconds(), "from the last keyframe 5 seconds before")
+    }
+
+    @Test
+    fun motionThatGoesOnKeepsItRecording() = runTest {
+        recorder(RecordingMode.Motion)
+        (0..10).forEach { send(it) }
+        motion(10)
+        (11..20).forEach { send(it) }
+        motion(20)
+        (21..34).forEach { send(it) }
+        assertEquals(false, footage.tapes.single().closed)
+        send(36)
+        assertTrue(footage.tapes.single().closed)
+    }
+
+    @Test
+    fun onMotionNeedsMotionDetectionOn() = runTest {
+        cameras.cameras.value = listOf(camera.copy(motion = MotionSettings(enabled = false)))
+        val recorder = recorder(RecordingMode.Motion)
+        assertEquals(0, recorder.recording.value)
+    }
+
+    @Test
+    fun aNewConnectionWaitsForItsFirstKeyframe() = runTest {
+        recorder(RecordingMode.Always)
+        send(0)
+        send(1)
+        send(2, keyframe = false, clock = 0)
+        send(3, keyframe = false, clock = 1)
+        send(4, keyframe = true, clock = 2)
+        assertEquals(listOf(0, 1, 4), footage.seconds())
+    }
+
+    @Test
+    fun stopsWhenNoLongerAllowedAndFinishesTheSegment() = runTest {
+        val allowed = MutableStateFlow(true)
+        val recorder = recorder(RecordingMode.Always, allowed)
+        send(0)
+        assertEquals(1, recorder.recording.value)
+        allowed.value = false
+        assertEquals(0, recorder.recording.value)
+        assertTrue(footage.tapes.single().closed)
+    }
+
+    @Test
+    fun renamingACameraDoesNotInterruptIt() = runTest {
+        recorder(RecordingMode.Always)
+        send(0)
+        cameras.cameras.value = listOf(camera.copy(name = "Front door"))
+        send(1)
+        assertEquals(listOf(0, 1), footage.seconds())
+        assertEquals(false, footage.tapes.single().closed)
+    }
+
+    @Test
+    fun jpegCamerasAreRecordedToo() = runTest {
+        val pieces = MutableSharedFlow<Any>()
+        settings.settings.update { it.copy(recording = mapOf(camera.id to RecordingMode.Always)) }
+        @Suppress("UNCHECKED_CAST")
+        FootageRecorder(cameras, FakeFeeds(pieces as Flow<CameraFeed>), footage, activity, settings)
+            .start(backgroundScope + UnconfinedTestDispatcher(testScheduler))
+        pieces.emit(CameraFeed.Connecting)
+        pieces.emit(CameraFeed.Frame(byteArrayOf(1)))
+        pieces.emit(CameraFeed.Frame(byteArrayOf(2)))
+        assertEquals(2, footage.tapes.single().items.count { it is FootageItem.Picture })
+    }
+
+    @Test
+    fun oldFootageGoesWhenASegmentEnds() = runTest {
+        val old = FootageSegment(camera.id, epoch - 1_000.seconds, 120.seconds, 900_000_000)
+        val older = FootageSegment(camera.id, epoch - 2_000.seconds, 120.seconds, 900_000_000)
+        footage.segments.value = listOf(older, old)
+        settings.settings.update { it.copy(retention = FootageRetention(maxGigabytes = 1)) }
+        recorder(RecordingMode.Always)
+        assertEquals(listOf(older), footage.deleted, "what's over the limit goes as recording starts")
+    }
+
+    @Test
+    fun aFullDeviceMakesRoomOrWaits() = runTest {
+        footage.free = 100_000_000
+        recorder(RecordingMode.Always)
+        send(0)
+        assertEquals(emptyList(), footage.tapes, "nothing to delete, so nothing is recorded")
+    }
+
+    private fun FakeFootage.seconds() = tapes.flatMap { tape -> tape.items.map { (tape.start + it.at - epoch).inWholeSeconds.toInt() } }
+
+    private class Tape(val start: Instant) : FootageWriter {
+        val items = mutableListOf<FootageItem>()
+        var closed = false
+
+        override suspend fun add(item: FootageItem) {
+            items += item
+        }
+
+        override suspend fun close() {
+            closed = true
+        }
+    }
+
+    private class FakeFootage : FootageRepository {
+        val tapes = mutableListOf<Tape>()
+        val segments = MutableStateFlow<List<FootageSegment>>(emptyList())
+        val deleted = mutableListOf<FootageSegment>()
+        var free = Long.MAX_VALUE
+
+        override val isSupported = true
+        override val background = BackgroundRecording.WhileRunning
+        override fun observeSegments(): Flow<List<FootageSegment>> = segments
+        override suspend fun record(cameraId: CameraId, start: Instant): FootageWriter = Tape(start).also { tapes += it }
+        override fun read(segment: FootageSegment, from: Duration): Flow<FootageItem> = emptyFlow()
+        override suspend fun delete(segments: List<FootageSegment>) {
+            deleted += segments
+        }
+
+        override suspend fun deleteAll(cameraId: CameraId) = Unit
+        override suspend fun freeSpace(): Long = free
+    }
+
+    private class FakeFeeds(private val feed: Flow<CameraFeed>) : CameraFeedRepository {
+        override fun frames(camera: Camera): Flow<CameraFeed> = emptyFlow()
+        override fun encodedFrames(camera: Camera): Flow<CameraFeed> = feed
+        override fun retry(camera: Camera) = Unit
+        override fun stats(camera: Camera): Flow<StreamStats?> = emptyFlow()
+        override fun audio(camera: Camera): Flow<AudioChunk> = emptyFlow()
+    }
+
+    private class FakeSettings : SettingsRepository {
+        val settings = MutableStateFlow(ViewSettings())
+        override fun observeViewSettings(): Flow<ViewSettings> = settings
+        override suspend fun updateViewSettings(transform: (ViewSettings) -> ViewSettings) = settings.update(transform)
+    }
+}

@@ -1,0 +1,27 @@
+<resources>
+    <string name="sync_title">Sync</string>
+    <string name="sync_unavailable">Sync isn't available in the browser. Use Vigil on Android, iOS, a computer or an LG TV.</string>
+    <string name="sync_intro">Paired devices on the same Wi-Fi share their cameras: add or change one on any of them and the others follow. Layouts and groups on screen stay per device.</string>
+    <string name="this_device">This device</string>
+    <string name="rename">Rename</string>
+    <string name="device_name">Device name</string>
+    <string name="synced_with">Syncing with</string>
+    <string name="none_online">No other paired device is on this network right now. Changes go across when they are.</string>
+    <string name="stop_syncing">Stop syncing</string>
+    <string name="stop_syncing_confirm">This device stops syncing. Its cameras stay here, and the other devices carry on without it.</string>
+    <string name="add_device">Add a device</string>
+    <string name="add_device_hint">On the other device, open Sync and choose "Pair this device". It shows up here.</string>
+    <string name="seen_not_syncing">%1$s — on this network, not syncing yet</string>
+    <string name="seen_nearby">Also on this network, but not waiting to pair:</string>
+    <string name="pair">Pair</string>
+    <string name="pair_with">Pair with %1$s</string>
+    <string name="enter_code">Type the code %1$s shows</string>
+    <string name="code">Code</string>
+    <string name="pair_this_device">Pair this device</string>
+    <string name="pair_this_device_hint">Show a code to type on a device that's already set up.</string>
+    <string name="your_code">On your other device, open Sync, pick %1$s and type:</string>
+    <string name="wrong_code">That code isn't right. Check it and try again.</string>
+    <string name="invalid_code">A code is 8 letters and numbers.</string>
+    <string name="unreachable">Couldn't reach that device. Is it still showing its code?</string>
+    <string name="paired">Paired. Cameras are syncing.</string>
+</resources>

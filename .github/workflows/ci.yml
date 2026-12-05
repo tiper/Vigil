@@ -1,0 +1,193 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# Nothing here writes to the repository, and pull requests from forks run this too.
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
+      - name: Tests
+        run: ./gradlew :core:rtsp:desktopTest :core:domain:desktopTest :core:data:desktopTest :core:ui:desktopTest
+      - name: Lint
+        run: ./gradlew :androidApp:lintDebug
+
+  workflows:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      # Pinned by hand, with the checksum its release publishes: Dependabot doesn't update this one.
+      ACTIONLINT: 1.7.12
+      ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Lint the workflows
+        run: |
+          curl -fL --retry 5 --retry-all-errors "https://github.com/rhysd/actionlint/releases/download/v$ACTIONLINT/actionlint_${ACTIONLINT}_linux_amd64.tar.gz" -o "$RUNNER_TEMP/actionlint.tar.gz"
+          echo "$ACTIONLINT_SHA256  $RUNNER_TEMP/actionlint.tar.gz" | sha256sum -c
+          tar -xzf "$RUNNER_TEMP/actionlint.tar.gz" -C "$RUNNER_TEMP" actionlint
+          # The workflows themselves; their shell scripts haven't been through shellcheck yet.
+          "$RUNNER_TEMP/actionlint" -color -shellcheck=
+
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
+      - name: Build
+        run: ./gradlew :androidApp:assembleRelease :androidApp:bundleRelease :androidApp:assembleDebug -Pvigil.debugSigned
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          retention-days: 1
+          name: android
+          path: |
+            androidApp/build/outputs/apk/release/*.apk
+            androidApp/build/outputs/bundle/release/*.aab
+
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, format: Deb, codec: libvigilcodec.so }
+          - { os: windows-latest, format: Msi, codec: vigilcodec.dll }
+          - { os: macos-latest, format: Dmg, codec: libvigilcodec.dylib }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
+      - name: Compilers
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then sudo apt-get update && sudo apt-get install -y nasm pkg-config; else brew install pkg-config; fi
+      - uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2.34.0
+        if: runner.os == 'Windows'
+        with:
+          msystem: MINGW64
+          path-type: inherit
+          install: make diffutils tar xz mingw-w64-x86_64-gcc mingw-w64-x86_64-nasm mingw-w64-x86_64-pkgconf
+      - name: Decoders
+        if: runner.os == 'Windows'
+        shell: msys2 {0}
+        run: JAVA_HOME=$(cygpath "$JAVA_HOME") sh desktopApp/native/build.sh desktopApp/build/appResources/common
+      - name: Build
+        shell: bash
+        run: ./gradlew :desktopApp:package${{ matrix.format }}
+      - name: Decoder tests
+        shell: bash
+        env:
+          VIGIL_CODEC: ${{ github.workspace }}/desktopApp/build/appResources/common/${{ matrix.codec }}
+        run: ./gradlew :core:ui:desktopTest
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          retention-days: 1
+          name: desktop-${{ matrix.format }}
+          path: |
+            desktopApp/build/compose/binaries/main/deb
+            desktopApp/build/compose/binaries/main/msi
+            desktopApp/build/compose/binaries/main/dmg
+
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
+      - name: Build
+        run: ./gradlew :webApp:assembleWebDistribution
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          retention-days: 1
+          name: web
+          path: webApp/build/dist/web
+
+  tv:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      # Pinned, so a TV build can't change under us.
+      NDK: webos-d7ed7ee
+      NDK_SHA256: 32816626e99fb34922a49d0c639f7c8a30356fffb222372d4823027f1382f640
+      WEBOS_SDK: ${{ github.workspace }}/webos-ndk/arm-webos-linux-gnueabi_sdk-buildroot
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
+      - id: toolchain
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            webos-ndk
+            tvApp/build/ffmpeg
+          key: webos-${{ env.NDK }}-${{ hashFiles('tvApp/scripts/build-ffmpeg.sh') }}
+      - name: Toolchain
+        if: steps.toolchain.outputs.cache-hit != 'true'
+        run: |
+          mkdir webos-ndk
+          curl -fL --retry 5 --retry-all-errors https://github.com/openlgtv/buildroot-nc4/releases/download/$NDK/arm-webos-linux-gnueabi_sdk-buildroot.tar.gz -o ndk.tar.gz
+          echo "$NDK_SHA256  ndk.tar.gz" | sha256sum -c
+          tar -xzf ndk.tar.gz -C webos-ndk
+          rm ndk.tar.gz
+          $WEBOS_SDK/relocate-sdk.sh
+          make -C tvApp ffmpeg
+      - name: Build
+        run: make -C tvApp ipk
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          retention-days: 1
+          name: webos
+          path: tvApp/build/*.ipk
+
+  ios:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
+      - name: Simulator
+        run: ./gradlew :shared:compileKotlinIosSimulatorArm64
+      - name: Device
+        run: >
+          xcodebuild archive -project iosApp/iosApp.xcodeproj -scheme iosApp -configuration Release
+          -destination generic/platform=iOS -archivePath build/Vigil.xcarchive CODE_SIGNING_ALLOWED=NO
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          retention-days: 1
+          name: ios
+          path: build/Vigil.xcarchive

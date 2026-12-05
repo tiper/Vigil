@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="watch_channel">Vigilância em segundo plano</string>
+    <string name="watch_title">A vigiar movimento</string>
+    <string name="watch_title_recording">A gravar câmaras</string>
+    <string name="watch_turn_off">Desativar</string>
+    <plurals name="watch_cameras">
+        <item quantity="one">%d câmara</item>
+        <item quantity="other">%d câmaras</item>
+    </plurals>
+    <string name="widget_name">Câmaras</string>
+    <string name="widget_description">A imagem mais recente de até quatro câmaras. Toque numa para a abrir.</string>
+    <string name="widget_refresh">Atualizar</string>
+    <string name="widget_choose">Escolher câmaras</string>
+    <string name="widget_choose_title">Escolha até quatro câmaras</string>
+    <string name="widget_no_cameras">Adicione primeiro uma câmara no Vigil</string>
+    <string name="widget_open">Abrir o Vigil</string>
+    <plurals name="watch_recording">
+        <item quantity="one">a gravar %d</item>
+        <item quantity="other">a gravar %d</item>
+    </plurals>
+    <string name="device_camera_channel">Este dispositivo como câmara</string>
+    <string name="device_camera_title">Este dispositivo é uma câmara</string>
+    <string name="device_camera_nobody">Ninguém está a ver</string>
+    <string name="device_camera_needs_opening">Abra o Vigil para voltar a ligar a câmara</string>
+    <string name="device_camera_turn_off">Desativar</string>
+    <plurals name="device_camera_viewers">
+        <item quantity="one">%d a ver</item>
+        <item quantity="other">%d a ver</item>
+    </plurals>
+</resources>

@@ -1,0 +1,196 @@
+package io.github.tiper.vigil.feature.viewer
+
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.unit.IntSize
+import io.github.tiper.vigil.domain.catching
+import io.github.tiper.vigil.domain.model.Camera
+import io.github.tiper.vigil.domain.model.PictureOrientation
+import io.github.tiper.vigil.domain.model.PtzPreset
+import io.github.tiper.vigil.domain.model.PtzVelocity
+import io.github.tiper.vigil.domain.usecase.PictureShift
+import io.github.tiper.vigil.domain.usecase.PtzDrag
+import io.github.tiper.vigil.domain.usecase.PtzUseCase
+import kotlin.math.abs
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.DelicateCoroutinesApi
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * Moving the camera on screen, by buttons, keys, saved positions or the picture itself. Commands
+ * go out one at a time, in order, since cameras answer slowly and some drop what overlaps.
+ *
+ * @param cameras the camera on screen, as it changes.
+ * @param shown the camera on screen now.
+ */
+class ViewerPtz internal constructor(
+    private val scope: CoroutineScope,
+    private val useCase: PtzUseCase,
+    cameras: Flow<Camera>,
+    private val shown: () -> Camera?,
+) {
+    /** Width over height of the camera's picture, which pictures being dragged are measured against. */
+    var pictureAspect = DEFAULT_ASPECT
+
+    private val _ptzFailed = MutableStateFlow(false)
+    val ptzFailed: StateFlow<Boolean> = _ptzFailed.asStateFlow()
+
+    private var ptzJob: Job? = null
+
+    /** A move waiting for the camera to answer the one before; newer moves replace it. */
+    private var waitingMove: PtzVelocity? = null
+
+    fun supportsPtz(camera: Camera): Boolean = useCase.supports(camera)
+
+    fun canSavePresets(camera: Camera): Boolean = useCase.canSavePresets(camera)
+
+    private val presetsSaved = MutableStateFlow(0)
+
+    /** The positions saved on the camera; none without PTZ, or when the camera can't list them. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val presets: StateFlow<List<PtzPreset>> = cameras
+        .distinctUntilChanged { a, b -> a.onvif == b.onvif && a.credentials == b.credentials }
+        .combine(presetsSaved) { camera, _ -> camera }
+        .mapLatest { camera -> catching { useCase.presets(camera) }.getOrDefault(emptyList()) }
+        .stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** Turns the camera to [preset], after any move or stop still on its way. */
+    fun goToPreset(preset: PtzPreset) = afterMoves { useCase.goTo(it, preset) }
+
+    fun goHome() = afterMoves { useCase.goHome(it) }
+
+    fun setHome() = afterMoves { useCase.setHome(it) }
+
+    /** Saves where the camera is pointing as a position called [name]. */
+    fun savePreset(name: String) = afterMoves {
+        useCase.save(it, name)
+        presetsSaved.update { saved -> saved + 1 }
+    }
+
+    fun deletePreset(preset: PtzPreset) = afterMoves {
+        useCase.delete(it, preset)
+        presetsSaved.update { saved -> saved + 1 }
+    }
+
+    private fun afterMoves(command: suspend (Camera) -> Unit) {
+        val camera = shown() ?: return
+        waitingMove = null
+        val previous = ptzJob
+        ptzJob = scope.launch {
+            previous?.join()
+            ptzCommand { command(camera) }
+        }
+    }
+
+    /**
+     * Starts a continuous move; the camera keeps going until [stopMoving]. Moves sent faster than
+     * the camera answers don't pile up: only the latest is sent once it has answered.
+     */
+    fun move(velocity: PtzVelocity) {
+        val camera = shown() ?: return
+        val alreadyWaiting = waitingMove != null
+        waitingMove = velocity
+        if (alreadyWaiting) return
+        val previous = ptzJob
+        ptzJob = scope.launch {
+            previous?.join()
+            // Gone if a stop or preset came after it.
+            val latest = waitingMove ?: return@launch
+            waitingMove = null
+            ptzCommand { useCase.move(camera, latest) }
+        }
+    }
+
+    private var turnJob: Job? = null
+    private var dragged = PictureShift(0f, 0f)
+    private var picturePtzDrag: PtzDrag? = null
+
+    private val _aiming = MutableStateFlow(false)
+
+    /** Whether the camera is turning to centre a point picked in its picture. */
+    val aiming: StateFlow<Boolean> = _aiming.asStateFlow()
+
+    /** Moves the picture by [by] of a box of [size], as if it were being dragged. */
+    fun dragPicture(by: Offset, size: IntSize) {
+        val camera = shown() ?: return
+        val (width, height) = shownPicture(size, camera.orientation)
+        dragged += PictureShift(by.x / width, by.y / height)
+        if (turnJob?.isActive == true) return
+        turnJob = scope.launch {
+            while (dragged != PictureShift(0f, 0f)) {
+                val shift = dragged
+                dragged = PictureShift(0f, 0f)
+                picturePtz(camera).turn(shift)
+            }
+        }
+    }
+
+    /** Brings the point [at], in a box of [size], to the middle of the picture. */
+    fun centre(at: Offset, size: IntSize) {
+        val camera = shown() ?: return
+        val (width, height) = shownPicture(size, camera.orientation)
+        val point = PictureShift((at.x - size.width / 2f) / width, (at.y - size.height / 2f) / height)
+        if (abs(point.x) > 0.5f || abs(point.y) > 0.5f) return
+        val previous = turnJob
+        turnJob = scope.launch {
+            previous?.join()
+            _aiming.value = true
+            try {
+                picturePtz(camera).turn(-point)
+            } finally {
+                _aiming.value = false
+            }
+        }
+    }
+
+    private fun picturePtz(camera: Camera) = picturePtzDrag ?: PtzDrag(
+        step = { amount ->
+            var taken = true
+            ptzCommand { taken = useCase.step(camera, amount) }
+            taken
+        },
+        move = { ptzCommand { useCase.move(camera, it) } },
+        stop = { ptzCommand { useCase.stop(camera) } },
+    ).also { picturePtzDrag = it }
+
+    /** The size of the picture fitted inside [size]. */
+    private fun shownPicture(size: IntSize, orientation: PictureOrientation): Pair<Float, Float> {
+        val aspect = if (orientation.isSideways) 1 / pictureAspect else pictureAspect
+        val width = minOf(size.width.toFloat(), size.height * aspect)
+        return width to width / aspect
+    }
+
+    @OptIn(DelicateCoroutinesApi::class)
+    fun stopMoving() {
+        val camera = shown() ?: return
+        waitingMove = null
+        val previous = ptzJob
+        // Runs even while the screen is closing: a camera left moving would keep turning.
+        ptzJob = scope.launch(start = CoroutineStart.ATOMIC) {
+            withContext(NonCancellable) {
+                previous?.join()
+                ptzCommand { useCase.stop(camera) }
+            }
+        }
+    }
+
+    private suspend fun ptzCommand(command: suspend () -> Unit) {
+        _ptzFailed.value = catching { command() }.isFailure
+    }
+}
+
+private const val DEFAULT_ASPECT = 16f / 9f

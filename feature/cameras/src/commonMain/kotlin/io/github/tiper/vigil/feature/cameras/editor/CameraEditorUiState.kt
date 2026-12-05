@@ -1,0 +1,122 @@
+package io.github.tiper.vigil.feature.cameras.editor
+
+import io.github.tiper.vigil.domain.model.BackgroundRecording
+import io.github.tiper.vigil.domain.model.Camera
+import io.github.tiper.vigil.domain.model.DetectedStream
+import io.github.tiper.vigil.domain.model.Detection
+import io.github.tiper.vigil.domain.model.MotionSettings
+import io.github.tiper.vigil.domain.model.OnvifBinding
+import io.github.tiper.vigil.domain.model.PictureOrientation
+import io.github.tiper.vigil.domain.model.RecordingMode
+import io.github.tiper.vigil.domain.model.StreamDetection
+import io.github.tiper.vigil.domain.model.StreamSource
+import io.github.tiper.vigil.domain.model.TalkLoudness
+import io.github.tiper.vigil.domain.model.WebPtz
+import io.github.tiper.vigil.domain.model.canSpotMotion
+import io.github.tiper.vigil.domain.model.isDeviceCameraAddress
+import io.github.tiper.vigil.domain.usecase.SaveCameraUseCase.ValidationError
+
+data class CameraEditorUiState(
+    val isNew: Boolean = true,
+    val form: CameraForm = CameraForm(),
+    /** The form as it opened, to tell whether there's anything to lose by leaving. */
+    val savedForm: CameraForm = form,
+    /** Whether motion can be spotted in a camera that sends only video. */
+    val spotsMotionInVideo: Boolean = false,
+    /** The alert settings cameras used to share, which the camera keeps as they were: this device's go apart. */
+    val sharedAlerts: MotionSettings = MotionSettings(),
+    /** Whether this device can listen to a camera's sound for alerts. */
+    val hearsSound: Boolean = false,
+    val savesClips: Boolean = false,
+    /** When this device can record cameras by itself; `null` if it can't. */
+    val recordsBy: BackgroundRecording? = null,
+    /** Waiting for a stored camera to fill the form. */
+    val isLoading: Boolean = false,
+    val errors: Set<ValidationError> = emptySet(),
+    val isSaving: Boolean = false,
+    val isSaved: Boolean = false,
+    /** New cameras start from their IP address; existing ones, and anyone who asks, edit the full stream URL. */
+    val isAdvanced: Boolean = !isNew,
+    val isDetecting: Boolean = false,
+    val detection: StreamDetection? = null,
+    val selectedStream: DetectedStream? = null,
+    /** The camera's ONVIF device, kept from the stored camera so editing the form doesn't unlink it. */
+    val onvif: OnvifBinding? = null,
+    /** What the camera can tell apart from plain motion, to choose what alerts from. */
+    val detectionKinds: List<Detection> = emptyList(),
+    /** Looking for the camera's web controls, or found none. */
+    val webPtzSearch: WebPtzSearch? = null,
+) {
+    val hasChanges: Boolean get() = form != savedForm
+
+    /** Whether there's a camera to save: a new one has to be found first. */
+    val isConnected: Boolean get() = isAdvanced || selectedStream != null
+
+    /** Whether motion can be spotted on the camera as the form has it. */
+    val canSpotMotion: Boolean
+        get() = canSpotMotion(hasEvents = onvif != null, isVideo = form.protocol == Protocol.Rtsp, decodesVideo = spotsMotionInVideo)
+
+    /** Whether it's a phone running Vigil as a camera, which has no rotation or web controls to set up. */
+    val isVigilCamera: Boolean
+        get() = form.protocol == Protocol.Rtsp && isDeviceCameraAddress(form.url)
+
+    /** Whether the camera as the form has it can be listened to: only RTSP streams carry sound. */
+    val canHearSound: Boolean
+        get() = hearsSound && form.protocol == Protocol.Rtsp
+}
+
+enum class WebPtzSearch { Searching, NotFound }
+
+enum class Protocol(val label: String, val urlHint: String) {
+    Mjpeg("MJPEG", "http://192.168.1.20/video.cgi"),
+    Snapshot("JPEG", "http://192.168.1.20/snapshot.jpg"),
+    Rtsp("RTSP", "rtsp://192.168.1.20:554/stream1"),
+}
+
+data class CameraForm(
+    val name: String = "",
+    val protocol: Protocol = Protocol.Mjpeg,
+    val url: String = "",
+    /** A lighter stream for grids, such as the camera's sub-stream; blank for none. */
+    val previewUrl: String = "",
+    /** The camera's IP address or host name, for finding its stream. */
+    val address: String = "",
+    val port: String = "",
+    val username: String = "",
+    val password: String = "",
+    val group: String = "",
+    /** This device's alert settings for the camera: never shared, each device asks for its own. */
+    val motion: MotionSettings = MotionSettings(),
+    /** Whether this device records the camera by itself. Kept on this device, apart from the camera. */
+    val recording: RecordingMode = RecordingMode.Off,
+    val orientation: PictureOrientation = PictureOrientation(),
+    val talkLoudness: TalkLoudness = TalkLoudness.Normal,
+    val webPtz: WebPtz? = null,
+    val certificate: String? = null,
+    val refreshSeconds: String = StreamSource.Snapshot.DEFAULT_REFRESH_INTERVAL.inWholeSeconds.toString(),
+)
+
+internal val StreamSource.protocol: Protocol
+    get() = when (this) {
+        is StreamSource.Mjpeg -> Protocol.Mjpeg
+        is StreamSource.Snapshot -> Protocol.Snapshot
+        is StreamSource.Rtsp -> Protocol.Rtsp
+    }
+
+internal fun Camera.toForm(recording: RecordingMode, alerts: MotionSettings = motion) = CameraForm(
+    recording = recording,
+    name = name,
+    protocol = source.protocol,
+    url = source.url,
+    previewUrl = preview?.url.orEmpty(),
+    username = credentials?.username.orEmpty(),
+    password = credentials?.password.orEmpty(),
+    group = group.orEmpty(),
+    motion = alerts,
+    orientation = orientation,
+    talkLoudness = talkLoudness,
+    webPtz = webPtz,
+    certificate = certificate,
+    refreshSeconds = ((source as? StreamSource.Snapshot)?.refreshInterval ?: StreamSource.Snapshot.DEFAULT_REFRESH_INTERVAL)
+        .inWholeSeconds.toString(),
+)

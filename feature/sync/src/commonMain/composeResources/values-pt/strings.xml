@@ -1,0 +1,27 @@
+<resources>
+    <string name="sync_title">Sincronizar</string>
+    <string name="sync_unavailable">A sincronização não está disponível no navegador. Use o Vigil no Android, iOS, num computador ou numa TV LG.</string>
+    <string name="sync_intro">Dispositivos emparelhados na mesma rede Wi-Fi partilham as câmaras: adicione ou altere uma em qualquer um deles e os outros acompanham. As disposições e grupos no ecrã ficam por dispositivo.</string>
+    <string name="this_device">Este dispositivo</string>
+    <string name="rename">Mudar o nome</string>
+    <string name="device_name">Nome do dispositivo</string>
+    <string name="synced_with">A sincronizar com</string>
+    <string name="none_online">Nenhum outro dispositivo emparelhado está nesta rede agora. As alterações passam quando estiver.</string>
+    <string name="stop_syncing">Parar de sincronizar</string>
+    <string name="stop_syncing_confirm">Este dispositivo deixa de sincronizar. As câmaras ficam aqui e os outros dispositivos continuam sem ele.</string>
+    <string name="add_device">Adicionar um dispositivo</string>
+    <string name="add_device_hint">No outro dispositivo, abra Sincronizar e escolha "Emparelhar este dispositivo". Ele aparece aqui.</string>
+    <string name="seen_not_syncing">%1$s — nesta rede, ainda sem sincronizar</string>
+    <string name="seen_nearby">Também nesta rede, mas sem estar à espera de emparelhar:</string>
+    <string name="pair">Emparelhar</string>
+    <string name="pair_with">Emparelhar com %1$s</string>
+    <string name="enter_code">Escreva o código que %1$s mostra</string>
+    <string name="code">Código</string>
+    <string name="pair_this_device">Emparelhar este dispositivo</string>
+    <string name="pair_this_device_hint">Mostra um código para escrever num dispositivo já configurado.</string>
+    <string name="your_code">No outro dispositivo, abra Sincronizar, escolha %1$s e escreva:</string>
+    <string name="wrong_code">Esse código não está certo. Verifique e tente de novo.</string>
+    <string name="invalid_code">Um código tem 8 letras e números.</string>
+    <string name="unreachable">Não foi possível contactar esse dispositivo. Ainda está a mostrar o código?</string>
+    <string name="paired">Emparelhado. As câmaras estão a sincronizar.</string>
+</resources>

@@ -1,0 +1,55 @@
+package io.github.tiper.vigil
+
+import androidx.compose.ui.window.ComposeUIViewController
+import io.github.tiper.vigil.di.createAppGraph
+import io.github.tiper.vigil.notifications.CAMERA_ID_KEY
+import io.github.tiper.vigil.notifications.startMotionNotifications
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.receiveAsFlow
+import platform.Foundation.NSApplicationSupportDirectory
+import platform.Foundation.NSSearchPathForDirectoriesInDomains
+import platform.Foundation.NSUserDomainMask
+import platform.UIKit.UIViewController
+import platform.UserNotifications.UNNotification
+import platform.UserNotifications.UNNotificationPresentationOptions
+import platform.UserNotifications.UNNotificationResponse
+import platform.UserNotifications.UNUserNotificationCenter
+import platform.UserNotifications.UNUserNotificationCenterDelegateProtocol
+import platform.darwin.NSObject
+
+/** Cameras to open, from tapped motion notifications and widgets. */
+internal val cameraRequests = Channel<String>(Channel.CONFLATED)
+
+private class NotificationDelegate : NSObject(), UNUserNotificationCenterDelegateProtocol {
+    override fun userNotificationCenter(
+        center: UNUserNotificationCenter,
+        didReceiveNotificationResponse: UNNotificationResponse,
+        withCompletionHandler: () -> Unit,
+    ) {
+        (didReceiveNotificationResponse.notification.request.content.userInfo[CAMERA_ID_KEY] as? String)
+            ?.let(cameraRequests::trySend)
+        withCompletionHandler()
+    }
+
+    // Vigil shows its own banner while in front, so stay quiet then.
+    override fun userNotificationCenter(
+        center: UNUserNotificationCenter,
+        willPresentNotification: UNNotification,
+        withCompletionHandler: (UNNotificationPresentationOptions) -> Unit,
+    ) = withCompletionHandler(0u)
+}
+
+/** The notification centre only holds its delegate weakly. */
+private val notificationDelegate = NotificationDelegate()
+
+internal val graph by lazy {
+    val supportDirectory = NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, true)
+        .first() as String
+    createAppGraph("$supportDirectory/Vigil").also {
+        UNUserNotificationCenter.currentNotificationCenter().delegate = notificationDelegate
+        it.startMotionNotifications()
+    }
+}
+
+@Suppress("FunctionName", "unused") // Called from Swift.
+fun MainViewController(): UIViewController = ComposeUIViewController { App(graph, cameraRequests.receiveAsFlow()) }

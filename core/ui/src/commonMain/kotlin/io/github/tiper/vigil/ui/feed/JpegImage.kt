@@ -1,0 +1,95 @@
+package io.github.tiper.vigil.ui.feed
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import io.github.tiper.vigil.domain.model.PictureOrientation
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/** A still JPEG, decoded off the main thread. Black until it's ready, or if there's none or it can't be decoded. */
+@Composable
+fun JpegImage(
+    jpeg: ByteArray?,
+    contentDescription: String?,
+    modifier: Modifier = Modifier,
+    contentScale: ContentScale = ContentScale.Crop,
+    orientation: PictureOrientation = PictureOrientation(),
+    zoom: Zoom = Zoom.None,
+) {
+    // Either side, since the picture may be turned.
+    var longestSide by remember { mutableIntStateOf(0) }
+    val bitmap by produceState<ImageBitmap?>(null, jpeg, longestSide > 0) {
+        val side = longestSide
+        if (side > 0) value = withContext(Dispatchers.Default) { jpeg?.let { runCatching { decodeJpeg(it, side) }.getOrNull() } }
+    }
+    val current = bitmap
+    Box(modifier.onSizeChanged { longestSide = maxOf(it.width, it.height) }.background(Color.Black)) {
+        if (current != null) {
+            Image(current, contentDescription, Modifier.matchParentSize().zoomed(zoom).oriented(orientation), contentScale = contentScale)
+        }
+    }
+}
+
+/** [jpeg] in full if [longestSide] is 0, not knowing yet what it's needed for. */
+internal fun decodeFrame(jpeg: ByteArray, longestSide: Int, ring: FrameRing<ImageBitmap>? = null): ImageBitmap =
+    decodeJpeg(jpeg, longestSide, ring)
+
+/**
+ * [jpeg] with its longest side at least [longestSide], if decoding less of it saves anything here;
+ * all of it for `0`.
+ *
+ * @param ring bitmaps to decode into again. Only Android does: Skia copies a bitmap that can still
+ * change each time it's drawn, so elsewhere a new one a picture costs less than reusing one.
+ */
+internal expect fun decodeJpeg(jpeg: ByteArray, longestSide: Int, ring: FrameRing<ImageBitmap>? = null): ImageBitmap
+
+/**
+ * The fewest eighths of a [width] by [height] JPEG that still cover [longestSide], as Skia's decoder
+ * can scale while decoding; `null` where all of it is needed, or for `0`.
+ */
+internal fun jpegEighths(width: Int, height: Int, longestSide: Int): Int? {
+    if (longestSide <= 0) return null
+    return (1 until 8).firstOrNull { maxOf(eighths(width, it), eighths(height, it)) >= longestSide }
+}
+
+/** [size] scaled by [eighths] / 8, rounded up as the JPEG decoder rounds it. */
+internal fun eighths(size: Int, eighths: Int): Int = (size * eighths + 7) / 8
+
+/** The largest power of two to divide a [longest]-pixel side by that still covers [longestSide]; 1 for `0`. */
+internal fun sampleSize(longest: Int, longestSide: Int): Int {
+    if (longestSide <= 0) return 1
+    var scale = 1
+    while (longest / (scale * 2) >= longestSide) scale *= 2
+    return scale
+}
+
+/**
+ * A picture decoded [into] a free bitmap of this ring that [fits] it, or else a [new] one, which
+ * the ring keeps for later.
+ *
+ * @param into throws [IllegalArgumentException] when the bitmap won't do after all. That one stays
+ * given out until a newer picture is shown.
+ */
+internal fun <T : Any> FrameRing<T>?.decodeReusing(fits: (T) -> Boolean, into: (T) -> Unit, new: () -> T): T {
+    this?.take(fits)?.let { reused ->
+        try {
+            into(reused)
+            return reused
+        } catch (_: IllegalArgumentException) {
+            // A new one does instead.
+        }
+    }
+    return new().also { this?.add(it) }
+}

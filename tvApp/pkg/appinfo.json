@@ -1,0 +1,14 @@
+{
+  "id": "io.github.tiper.vigil",
+  "version": "0.1.0",
+  "vendor": "tiper",
+  "type": "native",
+  "main": "vigil",
+  "title": "Vigil",
+  "icon": "icon.png",
+  "largeIcon": "largeIcon.png",
+  "iconColor": "#111111",
+  "nativeLifeCycleInterfaceVersion": 2,
+  "splashBackground": "splash.png",
+  "requiredMemory": 200
+}

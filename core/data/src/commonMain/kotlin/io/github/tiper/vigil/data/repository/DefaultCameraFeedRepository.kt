@@ -1,0 +1,313 @@
+package io.github.tiper.vigil.data.repository
+
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.ContributesBinding
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
+import io.github.tiper.vigil.data.media.Jpeg
+import io.github.tiper.vigil.data.network.connectFailure
+import io.github.tiper.vigil.data.network.deviceAddresses
+import io.github.tiper.vigil.data.network.otherNetwork
+import io.github.tiper.vigil.data.platform.IoDispatcher
+import io.github.tiper.vigil.data.remote.CameraHttpDataSource
+import io.github.tiper.vigil.data.remote.CameraHttpException
+import io.github.tiper.vigil.data.rtsp.rtspConnector
+import io.github.tiper.vigil.data.rtsp.rtspPlaybackUrl
+import io.github.tiper.vigil.domain.diagnostics.Diagnostics
+import io.github.tiper.vigil.domain.model.AudioChunk
+import io.github.tiper.vigil.domain.model.Camera
+import io.github.tiper.vigil.domain.model.CameraFeed
+import io.github.tiper.vigil.domain.model.CameraStream
+import io.github.tiper.vigil.domain.model.FeedFailure
+import io.github.tiper.vigil.domain.model.StreamSource
+import io.github.tiper.vigil.domain.model.StreamStats
+import io.github.tiper.vigil.domain.model.stream
+import io.github.tiper.vigil.domain.repository.CameraFeedRepository
+import io.github.tiper.vigil.rtsp.AudioFrame
+import io.github.tiper.vigil.rtsp.MediaTracks
+import io.github.tiper.vigil.rtsp.RtspClient
+import io.github.tiper.vigil.rtsp.RtspConnector
+import io.github.tiper.vigil.rtsp.RtspException
+import io.github.tiper.vigil.rtsp.RtspLog
+import io.github.tiper.vigil.rtsp.VideoMedia
+import io.github.tiper.vigil.video.AudioFormat
+import io.github.tiper.vigil.video.VideoCodec
+import io.github.tiper.vigil.video.pictureSize
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.buffer
+import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onCompletion
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
+import kotlinx.coroutines.withTimeoutOrNull
+
+@Inject
+@SingleIn(AppScope::class)
+@ContributesBinding(AppScope::class)
+internal class DefaultCameraFeedRepository(
+    private val http: CameraHttpDataSource,
+    private val rtspConnector: RtspConnector?,
+    @param:IoDispatcher private val ioDispatcher: CoroutineDispatcher,
+) : CameraFeedRepository {
+
+    init {
+        RtspLog.sink = { Diagnostics.note("rtsp", it) }
+    }
+
+    private val scope = CoroutineScope(SupervisorJob() + ioDispatcher)
+    private val shared = MutableStateFlow<Map<CameraStream, SharedFlow<CameraFeed>>>(emptyMap())
+    private val refused = MutableStateFlow<Map<CameraStream, TimeMark>>(emptyMap())
+    private val stats = MutableStateFlow<Map<CameraStream, StreamStats>>(emptyMap())
+
+    private val retries = MutableSharedFlow<CameraStream>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
+    /** Sound from every connection; nobody listening drops it. A late chunk is worth less than a lost one. */
+    private val sound = MutableSharedFlow<Pair<CameraStream, AudioChunk>>(extraBufferCapacity = 64, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
+    /**
+     * One connection per camera however many screens (and the motion monitor) watch it. It stays
+     * open briefly after the last collector leaves, so moving between screens or briefly leaving
+     * the app doesn't reconnect, and new collectors get a picture straight away: the latest JPEG,
+     * or the H.264 frames since the latest keyframe.
+     */
+    override fun frames(camera: Camera): Flow<CameraFeed> {
+        val source = camera.source
+        if (source is StreamSource.Rtsp && rtspConnector == null) {
+            return flowOf(CameraFeed.PlatformPlayback(rtspPlaybackUrl(source.url, camera.credentials), camera.certificate))
+        }
+        return sharedFeed(camera)
+    }
+
+    override fun encodedFrames(camera: Camera): Flow<CameraFeed> =
+        if (camera.source is StreamSource.Rtsp && rtspConnector == null) emptyFlow() else sharedFeed(camera)
+
+    private fun sharedFeed(camera: Camera): Flow<CameraFeed> {
+        val source = camera.source
+        val stream = camera.stream
+        val feed = shared.value[stream] ?: shared.updateAndGet { feeds ->
+            // A retried update builds a SharedFlow that's never collected, so never connects.
+            val replay = if (source is StreamSource.Rtsp) VIDEO_REPLAY else 1
+            if (stream in feeds) feeds else feeds + (stream to connect(stream).shareSinceKeyframe(scope, replay))
+        }.getValue(stream)
+        // Each collector drops frames it's too slow for, without holding up the others. A JPEG
+        // stands alone, so only the newest one matters.
+        return if (source is StreamSource.Rtsp) {
+            feed.withVideoBacklog(capacity = VIDEO_REPLAY + 30)
+        } else {
+            feed.buffer(1, BufferOverflow.DROP_OLDEST)
+        }
+    }
+
+    override fun retry(camera: Camera) {
+        retries.tryEmit(camera.stream)
+    }
+
+    override fun stats(camera: Camera): Flow<StreamStats?> = camera.stream.let { stream -> stats.map { it[stream] }.distinctUntilChanged() }
+
+    override fun audio(camera: Camera): Flow<AudioChunk> = camera.stream.let { stream -> sound.filter { it.first == stream }.map { it.second } }
+
+    /**
+     * A channel, as a stream that fails while a frame is on its way cancels that frame, and a plain
+     * flow can't emit again after that, not even the failure.
+     */
+    private fun connect(stream: CameraStream): Flow<CameraFeed> = channelFlow {
+        send(CameraFeed.Connecting)
+        val reconnection = Reconnection(INITIAL_BACKOFF, MAX_BACKOFF)
+        // One client for every attempt, so a reconnect signs in at once the way the camera last accepted.
+        val rtsp by lazy { (stream.source as StreamSource.Rtsp).let { rtspClient(it, stream, checkNotNull(rtspConnector)) } }
+        while (true) {
+            // Watching again doesn't make the camera forgive the last refused sign-in.
+            refused.value[stream]?.takeIf { it.hasNotPassedNow() }?.let { until ->
+                send(CameraFeed.Failed(FeedFailure.WrongPassword))
+                withTimeoutOrNull(-until.elapsedNow()) { retries.first { it == stream } }
+                refused.update { it - stream }
+                send(CameraFeed.Connecting)
+            }
+            val meter = StreamMeter(stream.source.codec)
+            // When the first picture came: the time it took to connect says nothing of how long it lasted.
+            var playing: TimeMark? = null
+            var failure = FeedFailure.Dropped
+            var certificate: String? = null
+            var network: String? = null
+            val emitMeasured: suspend (CameraFeed) -> Unit = { item ->
+                val since = playing ?: TimeSource.Monotonic.markNow().also { playing = it }
+                // A camera that sends a frame and drops isn't back yet.
+                if (since.elapsedNow() >= STEADY) reconnection.lasted()
+                meter.measure(item)?.let { measured -> stats.update { it + (stream to measured) } }
+                send(item)
+            }
+            try {
+                when (val source = stream.source) {
+                    is StreamSource.Mjpeg -> http.mjpegFrames(source.url, stream.credentials).collect { emitMeasured(CameraFeed.Frame(it)) }
+                    is StreamSource.Snapshot -> pollSnapshots(source, stream, emitMeasured)
+                    is StreamSource.Rtsp -> rtsp.media().collect { media ->
+                        when (media) {
+                            is VideoMedia -> emitMeasured(CameraFeed.Video(media.frame))
+                            is AudioFrame -> sound.emit(stream to AudioChunk(media.format, media.data))
+                            is MediaTracks -> Unit
+                        }
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                failure = e.toFeedFailure(stream)
+                certificate = (e as? RtspException)?.certificate
+                network = failure.otherNetwork(stream.source.url)
+                Diagnostics.note(
+                    "stream",
+                    "${stream.source::class.simpleName} ${stream.source.codec}: $failure, ${e::class.simpleName}: ${e.message}" +
+                        (e.cause?.let { " (cause ${it::class.simpleName}: ${it.message})" } ?: "") +
+                        (network?.let { "; the camera is on $it, this device on ${deviceAddresses()}" } ?: ""),
+                )
+                // Every other failure is the camera's or the network's; this one may be Vigil's.
+                if (failure == FeedFailure.Unsupported) Diagnostics.problem(e, "stream")
+            }
+            // Stream ended or failed: reconnect with backoff, or sooner if asked to.
+            stats.update { it - stream }
+            send(CameraFeed.Failed(failure, certificate, network))
+            // Each refused sign-in counts towards locking the camera's account.
+            val wait = if (failure == FeedFailure.WrongPassword) WRONG_PASSWORD_BACKOFF else reconnection.next()
+            if (failure == FeedFailure.WrongPassword) {
+                refused.update { it + (stream to TimeSource.Monotonic.markNow() + wait) }
+                // However long it played before, what fails after this wait isn't tried again at once.
+                reconnection.startOver()
+            }
+            val retried = withTimeoutOrNull(wait) { retries.first { it == stream } } != null
+            refused.update { it - stream }
+            if (retried) reconnection.startOver()
+            send(CameraFeed.Connecting)
+        }
+    }
+        .buffer(Channel.RENDEZVOUS)
+        .onCompletion { stats.update { it - stream } }
+        .flowOn(ioDispatcher)
+
+    /** Counts [item], reading the picture size from the first frame that has it. */
+    private fun StreamMeter.measure(item: CameraFeed): StreamStats? = when (item) {
+        is CameraFeed.Frame -> {
+            if (width == null) Jpeg.dimensions(item.jpeg)?.let { (w, h) -> setResolution(w, h) }
+            add(item.jpeg.size)
+        }
+        is CameraFeed.Video -> {
+            val frame = item.frame
+            if (frame.codec == VideoCodec.H265) codec = "H.265"
+            if (width == null && frame.isKeyframe) {
+                frame.sps
+                    ?.let { runCatching { pictureSize(frame.codec, it) }.getOrNull() }
+                    ?.let { (width, height) -> setResolution(width, height) }
+            }
+            add(frame.nals.sumOf { it.size })
+        }
+        else -> null
+    }
+
+    private val StreamSource.codec: String
+        get() = when (this) {
+            is StreamSource.Mjpeg -> "MJPEG"
+            is StreamSource.Snapshot -> "JPEG"
+            is StreamSource.Rtsp -> "H.264"
+        }
+
+    /** Gives the video, and the sound for whoever listens: the viewer's sound button needs no new connection. */
+    private fun rtspClient(source: StreamSource.Rtsp, stream: CameraStream, connector: RtspConnector): RtspClient =
+        RtspClient(
+            url = source.url,
+            username = stream.credentials?.username,
+            password = stream.credentials?.password,
+            connector = connector,
+            certificate = stream.certificate,
+        )
+
+    private fun Exception.toFeedFailure(stream: CameraStream): FeedFailure = when (this) {
+        is RtspException -> when (reason) {
+            RtspException.Reason.Unreachable -> FeedFailure.Unreachable
+            RtspException.Reason.Refused -> FeedFailure.Refused
+            RtspException.Reason.UnknownHost -> FeedFailure.UnknownHost
+            RtspException.Reason.Unauthorized -> FeedFailure.WrongPassword
+            RtspException.Reason.NotFound -> FeedFailure.NotFound
+            RtspException.Reason.Unsupported -> FeedFailure.Unsupported
+            RtspException.Reason.Dropped -> FeedFailure.Dropped
+            RtspException.Reason.Untrusted -> if (stream.certificate == null) FeedFailure.NewCertificate else FeedFailure.ChangedCertificate
+        }
+        is CameraHttpException -> when (status) {
+            401, 403 -> FeedFailure.WrongPassword
+            404 -> FeedFailure.NotFound
+            else -> FeedFailure.Dropped
+        }
+        // An address the client won't take.
+        is IllegalArgumentException -> FeedFailure.Unsupported
+        // Each platform's own connection errors: refused, timed out, no route.
+        else -> connectFailure() ?: FeedFailure.Unreachable
+    }
+
+    private suspend fun pollSnapshots(source: StreamSource.Snapshot, stream: CameraStream, emit: suspend (CameraFeed) -> Unit): Nothing {
+        while (true) {
+            emit(CameraFeed.Frame(http.snapshot(source.url, stream.credentials)))
+            delay(source.refreshInterval)
+        }
+    }
+
+    private companion object {
+        val INITIAL_BACKOFF: Duration = 1.seconds
+        /** How long a connection has to last before a drop counts as a new problem. */
+        val STEADY: Duration = 10.seconds
+        val MAX_BACKOFF: Duration = 5.seconds
+        val WRONG_PASSWORD_BACKOFF: Duration = 5.minutes
+        /** Four seconds of video at 30 frames a second, eight at 15: covers the keyframe interval of most cameras. */
+        const val VIDEO_REPLAY = 120
+    }
+}
+
+/**
+ * How long a feed waits before connecting again. At once after a connection that lasted: the
+ * camera was fine until just now, as when a Vigil camera changes lens. Then [first], twice that
+ * each time it fails again, up to [most], so a camera that's away isn't asked too often.
+ */
+internal class Reconnection(private val first: Duration, private val most: Duration) {
+    private var backoff = first
+    private var lasted = false
+
+    /** The connection has lasted long enough that losing it is a new problem. */
+    fun lasted() {
+        lasted = true
+    }
+
+    /** How long to wait now that the connection is lost. */
+    fun next(): Duration {
+        if (lasted) {
+            lasted = false
+            backoff = first
+            return Duration.ZERO
+        }
+        return backoff.also { backoff = (it * 2).coerceAtMost(most) }
+    }
+
+    /** Asked to connect again, or made to wait for another reason: the next failure waits [first] again. */
+    fun startOver() {
+        lasted = false
+        backoff = first
+    }
+}

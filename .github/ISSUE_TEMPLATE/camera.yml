@@ -1,0 +1,55 @@
+name: A camera or recorder
+description: A camera Vigil won't show, or a recorder that won't accept a phone being one.
+title: "Camera: "
+labels: [camera]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Most of what Vigil speaks was written against documentation and a handful of cameras, so
+        the ones nobody has tried are where it breaks. Saying what yours does is useful even when
+        it works — especially for Hikvision panels and ONVIF recorders, which no one has confirmed.
+
+        **This issue is public.** Don't paste addresses, user names or passwords: `rtsp://user:pass@…`
+        gives away your camera's sign-in. Replace them with `rtsp://user:pass@camera/…`.
+  - type: input
+    id: camera
+    attributes:
+      label: The camera or recorder
+      description: Make, model and firmware, as far as you know it.
+      placeholder: Reolink RLC-810A, firmware 3.1.0.956
+    validations:
+      required: true
+  - type: dropdown
+    id: doing
+    attributes:
+      label: What were you doing?
+      options:
+        - Adding the camera
+        - Watching it live
+        - Moving it (pan, tilt, zoom)
+        - Talking to its speaker
+        - Recording or motion detection
+        - Adding a phone running Vigil to a recorder
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened, and what you expected instead
+    validations:
+      required: true
+  - type: input
+    id: vigil
+    attributes:
+      label: Vigil version and platform
+      placeholder: 0.3.0, Android 14 on a Pixel 6
+    validations:
+      required: true
+  - type: textarea
+    id: onvif
+    attributes:
+      label: For a recorder that won't accept a phone, the output of tools/check-onvif.sh
+      description: It reports what a recorder would find. It never saves a picture, but read what you paste.
+      render: text

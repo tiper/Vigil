@@ -1,0 +1,49 @@
+package io.github.tiper.vigil.domain.model
+
+/** The host and any port from what the user typed, e.g. `http://192.168.1.20:8000/`. */
+fun hostAndPort(address: String): Pair<String, Int?> {
+    val authority = address.trim().substringAfter("://").substringBefore('/').substringAfter('@')
+    if (authority.startsWith('[')) { // IPv6
+        val host = authority.substringBefore(']').removePrefix("[")
+        return host to authority.substringAfter("]:", "").toIntOrNull()
+    }
+    val port = authority.substringAfter(':', "").toIntOrNull()
+    return authority.substringBefore(':') to port
+}
+
+/** The user name and password in a pasted address like `rtsp://admin:pass@10.0.0.5/live`, if it has them. */
+fun signIn(address: String): Credentials? {
+    val authority = address.trim().substringAfter("://", "").substringBefore('/')
+    val userInfo = authority.substringBeforeLast('@', "").takeIf { it.isNotEmpty() } ?: return null
+    return Credentials(userInfo.substringBefore(':').percentDecoded(), userInfo.substringAfter(':', "").percentDecoded())
+}
+
+/** The path in a pasted RTSP address, like `/Streaming/Channels/101`; `null` for a bare address. */
+fun rtspPath(address: String): String? {
+    val trimmed = address.trim()
+    if (!trimmed.startsWith("rtsp://", ignoreCase = true) && !trimmed.startsWith("rtsps://", ignoreCase = true)) return null
+    val rest = trimmed.substringAfter("://")
+    return rest.indexOf('/').takeIf { it >= 0 }?.let { rest.substring(it) }?.takeIf { it.length > 1 }
+}
+
+private fun String.percentDecoded(): String = runCatching {
+    if ('%' !in this) return this
+    val bytes = ArrayList<Byte>(length)
+    var i = 0
+    while (i < length) {
+        if (this[i] == '%' && i + 2 <= lastIndex) {
+            bytes += substring(i + 1, i + 3).toInt(16).toByte()
+            i += 3
+        } else {
+            this[i].toString().encodeToByteArray().forEach { bytes += it }
+            i++
+        }
+    }
+    bytes.toByteArray().decodeToString()
+}.getOrDefault(this)
+
+/** [host] as it goes in a URL: IPv6 addresses in brackets. */
+fun urlHost(host: String): String = if (':' in host && !host.startsWith('[')) "[$host]" else host
+
+/** A camera's web interface at [host] and [port], leaving out HTTP's usual port. */
+fun webUrl(host: String, port: Int): String = if (port == 80) "http://${urlHost(host)}" else "http://${urlHost(host)}:$port"

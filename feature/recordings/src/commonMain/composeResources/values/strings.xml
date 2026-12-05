@@ -1,0 +1,27 @@
+<resources>
+    <string name="recordings_empty_title">Nothing recorded yet</string>
+    <string name="recordings_empty_body">Set this camera to record on motion or all the time, and what it sees shows up here. Recordings stay on this device.</string>
+    <string name="camera_settings">Camera settings</string>
+    <string name="nothing_recorded_here">Nothing was recorded at this time</string>
+    <string name="play">Play</string>
+    <string name="pause">Pause</string>
+    <string name="previous_event">Previous event</string>
+    <string name="next_event">Next event</string>
+    <string name="back_10">Back 10 seconds</string>
+    <string name="forward_10">Forward 10 seconds</string>
+    <string name="zoom_in">Show less time</string>
+    <string name="zoom_out">Show more time</string>
+    <string name="speed">Speed: %1$d times</string>
+    <string name="speed_value">%1$d×</string>
+    <string name="timeline">Timeline</string>
+    <string name="save_clip">Save a clip</string>
+    <string name="save_clip_body">From the moment on screen, as a video other apps can play and share.</string>
+    <string name="clip_30_seconds">30 seconds</string>
+    <string name="clip_1_minute">1 minute</string>
+    <string name="clip_5_minutes">5 minutes</string>
+    <string name="clip_15_minutes">15 minutes</string>
+    <string name="saving_clip">Saving the clip</string>
+    <string name="delete_recordings">Delete recordings</string>
+    <string name="delete_recordings_title">Delete this camera's recordings?</string>
+    <string name="delete_recordings_body">Everything Vigil recorded of it by itself on this device is deleted. Videos you saved stay.</string>
+</resources>

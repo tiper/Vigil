@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The eye alone, which themed icons (Android 13+) tint to match the wallpaper. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group android:scaleX="1.25" android:scaleY="1.25" android:translateX="24" android:translateY="24">
+        <path android:fillColor="#FFFFFFFF" android:pathData="M24,14C15,14 8,24 8,24s7,10 16,10 16,-10 16,-10 -7,-10 -16,-10zM24,30a6,6 0 1,1 0,-12 6,6 0 0,1 0,12z" />
+        <path android:fillColor="#FFFFFFFF" android:pathData="M24,21a3,3 0 1,0 0,6 3,3 0 0,0 0,-6z" />
+    </group>
+</vector>

@@ -1,0 +1,213 @@
+package io.github.tiper.vigil.data.repository
+
+import io.github.tiper.vigil.data.platform.KeyValueStore
+import io.github.tiper.vigil.data.platform.PictureStore
+import io.github.tiper.vigil.domain.model.CameraId
+import io.github.tiper.vigil.domain.model.MotionEvent
+import io.github.tiper.vigil.domain.model.PictureOrientation
+import io.github.tiper.vigil.domain.repository.MediaRepository
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.time.ExperimentalTime
+import kotlin.time.Instant
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+
+@OptIn(ExperimentalTime::class, ExperimentalCoroutinesApi::class)
+class DefaultMotionEventRepositoryTest {
+    private val store = MapStore()
+    private val pictures = MapPictures()
+    private val media = Media()
+
+    private fun repository() = DefaultMotionEventRepository(store, pictures, media, Json, UnconfinedTestDispatcher())
+
+    private fun event(id: String, at: Long, jpeg: ByteArray? = byteArrayOf(1, 2)) =
+        MotionEvent(id, CameraId("c"), "Camera", Instant.fromEpochMilliseconds(at), jpeg)
+
+    @Test
+    fun eventsAndPicturesOutliveTheApp() = runTest {
+        repository().add(event("a", 1_000))
+
+        val next = repository()
+        val event = next.observeEvents().first().single()
+
+        assertEquals("a", event.id)
+        assertEquals(true, event.hasPicture)
+        assertNull(event.jpeg)
+        assertContentEquals(byteArrayOf(1, 2), next.picture("a"))
+    }
+
+    @Test
+    fun aClipStaysWithItsEvent() = runTest {
+        repository().apply {
+            add(event("a", 1_000))
+            attachClip("a", "Front.mov")
+        }
+        val next = repository().observeEvents().first().single()
+        assertEquals("Front.mov", next.clip)
+        assertEquals(2, repository().picture("a")?.size)
+    }
+
+    @Test
+    fun aClipForAnEventThatIsGoneIsRefused() = runTest {
+        val repository = repository()
+        repository.add(event("a", 1_000))
+        repository.remove("a")
+
+        assertEquals(false, repository.attachClip("a", "Front.mov"))
+        assertEquals(emptyList(), repository.observeEvents().first())
+    }
+
+    @Test
+    fun theOldestEventsGoWithTheirPictures() = runTest {
+        val repository = repository()
+        repeat(201) { repository.add(event("e$it", it.toLong())) }
+
+        assertEquals(200, repository.observeEvents().first().size)
+        assertEquals("e200", repository.observeEvents().first().first().id)
+        assertNull(repository.picture("e0"))
+        assertEquals(200, pictures.names().size)
+    }
+
+    @Test
+    fun aClipGoesWhenItsEventRollsOff() = runTest {
+        val repository = repository()
+        repository.add(event("old", 0))
+        repository.attachClip("old", "clip.mov")
+        repeat(200) { repository.add(event("e$it", it + 1L)) }
+
+        assertEquals(listOf("clip.mov"), media.deleted)
+    }
+
+    @Test
+    fun removingSomeEventsLeavesTheOthers() = runTest {
+        val repository = repository()
+        repository.add(event("a", 1_000))
+        repository.add(event("b", 2_000))
+
+        val removed = repository.remove(setOf("a"))
+
+        assertEquals(listOf("a"), removed.map { it.id })
+        assertEquals(listOf("b"), repository.observeEvents().first().map { it.id })
+        assertNull(repository.picture("a"))
+        assertContentEquals(byteArrayOf(1, 2), repository.picture("b"))
+    }
+
+    @Test
+    fun clearedEventsComeBackWithTheirPictures() = runTest {
+        val repository = repository()
+        repository.add(event("a", 1_000))
+        repository.add(event("b", 2_000))
+
+        val removed = repository.remove(setOf("a", "b"))
+        assertEquals(emptyList(), repository.observeEvents().first())
+        assertEquals(emptyList(), pictures.names())
+
+        repository.add(event("c", 3_000))
+        repository.restore(removed)
+
+        assertEquals(listOf("c", "b", "a"), repository.observeEvents().first().map { it.id })
+        assertContentEquals(byteArrayOf(1, 2), repository.picture("a"))
+    }
+
+    @Test
+    fun anEventPutBackIntoAFullLogTakesTheOldestWithItsPictureAndClip() = runTest {
+        val repository = repository()
+        repository.add(event("old", 0))
+        repository.attachClip("old", "old.mov")
+        repository.add(event("undone", 1))
+        val removed = repository.remove(setOf("undone"))
+        repeat(199) { repository.add(event("e$it", it + 2L)) }
+
+        repository.restore(removed)
+
+        assertEquals(200, repository.observeEvents().first().size)
+        assertEquals("undone", repository.observeEvents().first().last().id)
+        assertEquals(listOf("old.mov"), media.deleted)
+        assertNull(repository.picture("old"))
+        assertEquals(200, pictures.names().size)
+    }
+
+    @Test
+    fun countsWhatHappenedSinceTheLastLook() = runTest {
+        val repository = repository()
+        repository.add(event("a", 1_000))
+        repository.add(event("b", 2_000))
+        assertEquals(2, repository.observeUnseenCount().first())
+
+        repository.markSeen()
+        assertEquals(0, repository()
+            .observeUnseenCount().first())
+
+        repository.add(event("c", 3_000, jpeg = null))
+        assertEquals(1, repository.observeUnseenCount().first())
+    }
+
+    @Test
+    fun theUnseenCountIsToldOnlyWhenItChanges() = runTest {
+        val repository = repository()
+        repository.add(event("a", 1_000))
+        val counts = mutableListOf<Int>()
+        backgroundScope.launch { repository.observeUnseenCount().toList(counts) }
+        runCurrent()
+
+        repository.attachClip("a", "a.mp4")
+        runCurrent()
+        repository.add(event("b", 2_000))
+        runCurrent()
+
+        assertEquals(listOf(1, 2), counts)
+    }
+
+    @Test
+    fun picturesWithoutAnEventAreThrownAway() = runTest {
+        pictures.write("left-behind.jpg", byteArrayOf(9))
+
+        repository().observeEvents().first()
+
+        assertEquals(emptyList(), pictures.names())
+    }
+
+    private class MapStore : KeyValueStore {
+        val values = HashMap<String, String>()
+        override suspend fun read(key: String) = values[key]
+        override suspend fun write(key: String, value: String) {
+            values[key] = value
+        }
+
+        override suspend fun delete(key: String) {
+            values.remove(key)
+        }
+    }
+
+    private class MapPictures : PictureStore {
+        val files = HashMap<String, ByteArray>()
+        override fun read(name: String) = files[name]
+        override fun write(name: String, jpeg: ByteArray) {
+            files[name] = jpeg
+        }
+
+        override fun delete(name: String) {
+            files.remove(name)
+        }
+
+        override fun names() = files.keys.toList()
+    }
+
+    private class Media : MediaRepository {
+        val deleted = mutableListOf<String>()
+        override val isRecordingSupported = true
+        override suspend fun saveSnapshot(cameraName: String, jpeg: ByteArray, orientation: PictureOrientation) = error("unused")
+        override suspend fun startRecording(cameraName: String, orientation: PictureOrientation, at: kotlin.time.Instant?) = error("unused")
+        override suspend fun playVideo(fileName: String) = false
+        override suspend fun deleteVideo(fileName: String) { deleted += fileName }
+    }
+}

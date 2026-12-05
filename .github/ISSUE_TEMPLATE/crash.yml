@@ -1,0 +1,24 @@
+name: Crash report
+description: Vigil opens this after a crash, with its report filled in.
+title: "Crash: "
+labels: [crash]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Vigil filled in the report below. Camera addresses, names and passwords were taken out on your device, but please read it before you submit: this issue is public.
+
+        Crash reports may be handed to an AI agent, which can open a pull request with a fix. A
+        person decides which ones are, and reviews and merges any fix.
+  - type: textarea
+    id: report
+    attributes:
+      label: Report
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: doing
+    attributes:
+      label: What were you doing?
+      description: Optional. Leave out anything private.

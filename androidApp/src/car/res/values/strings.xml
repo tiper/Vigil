@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="car_cameras">Cameras</string>
+    <string name="car_no_cameras">No cameras yet. Add them on your phone when you\'re parked.</string>
+    <string name="car_locked">Pictures stay on your phone while the app lock is on.</string>
+    <string name="car_no_picture">This camera can\'t send a picture right now.</string>
+    <string name="car_taken_at">Taken at %1$s</string>
+    <string name="car_refresh">Refresh</string>
+    <string name="car_retry">Try again</string>
+    <string name="car_allow">Allow</string>
+    <string name="car_speed_needed">Allow location so pictures close when the car moves. Use your phone only when it\'s safe.</string>
+</resources>

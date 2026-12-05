@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lock_title">O Vigil está bloqueado</string>
+    <string name="lock_pin">PIN</string>
+    <string name="lock_unlock">Desbloquear</string>
+    <string name="lock_use_device">Usar impressão digital, rosto ou bloqueio de ecrã</string>
+    <plurals name="lock_wrong_pin">
+        <item quantity="one">PIN errado. Resta %1$d tentativa antes de uma pequena espera.</item>
+        <item quantity="other">PIN errado. Restam %1$d tentativas antes de uma pequena espera.</item>
+    </plurals>
+    <plurals name="lock_wait">
+        <item quantity="one">Demasiadas tentativas. Tente de novo dentro de %1$d segundo.</item>
+        <item quantity="other">Demasiadas tentativas. Tente de novo dentro de %1$d segundos.</item>
+    </plurals>
+    <string name="lock_settings_title">Bloqueio da app</string>
+    <string name="lock_off_body">Pedir um PIN quando o Vigil abre, e quando volta depois de 30 segundos fora. Onde o dispositivo o permitir, a impressão digital, o rosto ou o bloqueio de ecrã também abrem o Vigil. Com o bloqueio ativo, as notificações de movimento não mostram imagens.</string>
+    <string name="lock_on_body">O Vigil pede o seu PIN quando abre, e quando volta depois de 30 segundos fora. Um PIN esquecido só se apaga limpando os dados do Vigil, o que remove também as câmaras. As notificações de movimento não mostram imagens.</string>
+    <string name="lock_new_pin">Novo PIN (4 a 8 dígitos)</string>
+    <string name="lock_repeat_pin">Repita o PIN</string>
+    <string name="lock_current_pin">PIN atual</string>
+    <string name="lock_pin_too_short">O PIN precisa de 4 a 8 dígitos.</string>
+    <string name="lock_pin_mismatch">Os dois PINs não coincidem.</string>
+    <string name="lock_pin_saved">PIN guardado.</string>
+    <string name="lock_wrong_pin_plain">PIN errado.</string>
+    <string name="lock_not_saved">O Vigil não conseguiu guardar. Tente de novo.</string>
+    <string name="lock_turn_on">Ativar bloqueio da app</string>
+    <string name="lock_change_pin">Alterar PIN</string>
+    <string name="lock_save_pin">Guardar PIN</string>
+    <string name="lock_turn_off">Desativar bloqueio da app</string>
+</resources>

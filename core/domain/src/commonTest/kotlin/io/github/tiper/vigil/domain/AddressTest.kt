@@ -1,0 +1,41 @@
+package io.github.tiper.vigil.domain
+
+import io.github.tiper.vigil.domain.model.DiscoveredDevice
+import io.github.tiper.vigil.domain.model.hostAndPort
+import io.github.tiper.vigil.domain.model.urlHost
+import io.github.tiper.vigil.domain.model.webUrl
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+class AddressTest {
+    @Test
+    fun readsHostAndPort() {
+        assertEquals("192.168.1.20" to null, hostAndPort(" 192.168.1.20 "))
+        assertEquals("192.168.1.20" to 8000, hostAndPort("http://192.168.1.20:8000/onvif"))
+        assertEquals("cam.local" to 554, hostAndPort("rtsp://u:p@cam.local:554/x"))
+        assertEquals("fe80::1" to 554, hostAndPort("[fe80::1]:554"))
+    }
+
+    @Test
+    fun bracketsIpv6Once() {
+        assertEquals("192.168.1.20", urlHost("192.168.1.20"))
+        assertEquals("[fe80::1]", urlHost("fe80::1"))
+        assertEquals("[fe80::1]", urlHost("[fe80::1]"))
+    }
+
+    @Test
+    fun webControlsLeaveOutTheUsualPort() {
+        assertEquals("http://192.168.1.20", webUrl("192.168.1.20", 80))
+        assertEquals("http://192.168.1.20:8080", webUrl("192.168.1.20", 8080))
+        assertEquals("http://[fe80::1]:88", webUrl("fe80::1", 88))
+    }
+
+    @Test
+    fun aDeviceFoundIsTheCameraAlreadyAdded() {
+        val device = DiscoveredDevice("http://[fe80::1]:8080/onvif/device_service")
+        assertEquals(hostAndPort("rtsp://admin:secret@[fe80::1]:554/live").first, device.host)
+        assertEquals("cam.local", DiscoveredDevice("rtsp://cam.local:554").host)
+        assertEquals("RTSP", DiscoveredDevice("rtsp://cam.local:554").protocol)
+        assertEquals("ONVIF", DiscoveredDevice("http://192.0.2.220:8556/onvif/device_service").protocol)
+    }
+}

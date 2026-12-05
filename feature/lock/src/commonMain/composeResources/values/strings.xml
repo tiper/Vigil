@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lock_title">Vigil is locked</string>
+    <string name="lock_pin">PIN</string>
+    <string name="lock_unlock">Unlock</string>
+    <string name="lock_use_device">Use fingerprint, face or screen lock</string>
+    <plurals name="lock_wrong_pin">
+        <item quantity="one">Wrong PIN. %1$d try left before a short wait.</item>
+        <item quantity="other">Wrong PIN. %1$d tries left before a short wait.</item>
+    </plurals>
+    <plurals name="lock_wait">
+        <item quantity="one">Too many tries. Try again in %1$d second.</item>
+        <item quantity="other">Too many tries. Try again in %1$d seconds.</item>
+    </plurals>
+    <string name="lock_settings_title">App lock</string>
+    <string name="lock_off_body">Ask for a PIN when Vigil opens, and when it comes back after 30 seconds away. Where the device offers it, a fingerprint, face or its own screen lock opens Vigil too. While the lock is on, motion notifications don't show pictures.</string>
+    <string name="lock_on_body">Vigil asks for your PIN when it opens, and when it comes back after 30 seconds away. A forgotten PIN can only be cleared by clearing Vigil's data, which removes your cameras too. Motion notifications don't show pictures.</string>
+    <string name="lock_new_pin">New PIN (4 to 8 digits)</string>
+    <string name="lock_repeat_pin">Repeat the PIN</string>
+    <string name="lock_current_pin">Current PIN</string>
+    <string name="lock_pin_too_short">The PIN needs 4 to 8 digits.</string>
+    <string name="lock_pin_mismatch">The two PINs don't match.</string>
+    <string name="lock_pin_saved">PIN saved.</string>
+    <string name="lock_wrong_pin_plain">Wrong PIN.</string>
+    <string name="lock_not_saved">Vigil couldn\'t save that. Try again.</string>
+    <string name="lock_turn_on">Turn on app lock</string>
+    <string name="lock_change_pin">Change PIN</string>
+    <string name="lock_save_pin">Save PIN</string>
+    <string name="lock_turn_off">Turn off app lock</string>
+</resources>

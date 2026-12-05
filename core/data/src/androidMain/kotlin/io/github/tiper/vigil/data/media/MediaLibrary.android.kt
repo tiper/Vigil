@@ -1,0 +1,115 @@
+package io.github.tiper.vigil.data.media
+
+import android.content.ActivityNotFoundException
+import android.content.ContentUris
+import android.content.ContentValues
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import io.github.tiper.vigil.data.PlatformContext
+import io.github.tiper.vigil.domain.model.BackgroundRecording
+import io.github.tiper.vigil.domain.model.MediaLocation
+import java.io.File
+import java.io.IOException
+import java.io.OutputStream
+import kotlinx.io.RawSink
+import kotlinx.io.asSink
+import kotlinx.io.files.Path
+
+internal actual fun createMediaLibrary(context: PlatformContext): MediaLibrary = AndroidMediaLibrary(context.applicationContext)
+
+/**
+ * Pictures/Vigil and Movies/Vigil in shared storage via MediaStore, so they show up in the
+ * gallery. Before Android 10 that needs a storage permission, so older versions use the
+ * app's own folder in external storage instead.
+ */
+private class AndroidMediaLibrary(private val context: Context) : MediaLibrary {
+    override val supportsRecording = true
+
+    override val backgroundRecording = BackgroundRecording.WhenAllowed
+
+    override suspend fun savePicture(fileName: String, jpeg: ByteArray): MediaLocation =
+        save(fileName, "image/jpeg", Environment.DIRECTORY_PICTURES, Collection.Images) { it.write(jpeg) }
+
+    override suspend fun saveVideo(fileName: String, mimeType: String, write: (RawSink) -> Unit): MediaLocation =
+        save(fileName, mimeType, Environment.DIRECTORY_MOVIES, Collection.Video) { stream -> write(stream.asSink()) }
+
+    override fun playVideo(fileName: String): Boolean {
+        // Files in the app's own folder, before Android 10, have no address to hand to another app.
+        val video = videoUri(fileName) ?: return false
+        val intent = Intent(Intent.ACTION_VIEW)
+            .setDataAndType(video, context.contentResolver.getType(video))
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        return try {
+            context.startActivity(intent)
+            true
+        } catch (_: ActivityNotFoundException) {
+            false
+        }
+    }
+
+    override fun deleteVideo(fileName: String) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            File(File(context.getExternalFilesDir(Environment.DIRECTORY_MOVIES), "Vigil"), fileName).delete()
+            return
+        }
+        // After a reinstall the file belongs to the old install, and stays in the gallery.
+        videoUri(fileName)?.let { runCatching { context.contentResolver.delete(it, null, null) } }
+    }
+
+    private fun videoUri(fileName: String): Uri? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
+        val videos = MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        val query = "${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND ${MediaStore.MediaColumns.RELATIVE_PATH} = ?"
+        val where = arrayOf(fileName, "${Environment.DIRECTORY_MOVIES}/Vigil/")
+        return context.contentResolver.query(videos, arrayOf(MediaStore.MediaColumns._ID), query, where, null)?.use {
+            if (it.moveToFirst()) ContentUris.withAppendedId(videos, it.getLong(0)) else null
+        }
+    }
+
+    override fun createScratch(): Scratch {
+        // Whatever a process that died mid-recording left behind. A live recording is still being written.
+        val abandoned = System.currentTimeMillis() - ABANDONED_AFTER_MS
+        context.cacheDir.listFiles { file -> file.name.startsWith("recording") && file.lastModified() < abandoned }?.forEach(File::delete)
+        return FileScratch(Path(File.createTempFile("recording", ".tmp", context.cacheDir).path))
+    }
+
+    override fun freeSpace(): Long = context.cacheDir.usableSpace
+
+    private enum class Collection { Images, Video }
+
+    private companion object {
+        const val ABANDONED_AFTER_MS = 60 * 60 * 1000L
+    }
+
+    private fun save(fileName: String, mimeType: String, directory: String, collection: Collection, write: (OutputStream) -> Unit): MediaLocation {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            val dir = File(context.getExternalFilesDir(directory), "Vigil").apply { mkdirs() }
+            File(dir, fileName).outputStream().use(write)
+            return MediaLocation.Folder(dir.path)
+        }
+        val resolver = context.contentResolver
+        val uri: Uri = when (collection) {
+            Collection.Images -> MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            Collection.Video -> MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        }
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+            put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
+            put(MediaStore.MediaColumns.RELATIVE_PATH, "$directory/Vigil")
+            put(MediaStore.MediaColumns.IS_PENDING, 1)
+        }
+        val item = resolver.insert(uri, values) ?: throw IOException("MediaStore refused $fileName")
+        try {
+            (resolver.openOutputStream(item) ?: throw IOException("Can't write $fileName")).use(write)
+            resolver.update(item, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+        } catch (e: Exception) {
+            resolver.delete(item, null, null)
+            throw e
+        }
+        return MediaLocation.Folder("$directory/Vigil")
+    }
+}

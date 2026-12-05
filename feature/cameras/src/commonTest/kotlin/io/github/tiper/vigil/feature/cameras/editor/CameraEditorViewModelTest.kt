@@ -1,0 +1,377 @@
+package io.github.tiper.vigil.feature.cameras.editor
+
+import io.github.tiper.vigil.domain.model.Camera
+import io.github.tiper.vigil.domain.model.CameraBrand
+import io.github.tiper.vigil.domain.model.CameraId
+import io.github.tiper.vigil.domain.model.OnvifBinding
+import io.github.tiper.vigil.domain.model.OnvifDevice
+import io.github.tiper.vigil.domain.model.OnvifProfile
+import io.github.tiper.vigil.domain.model.RecordingMode
+import io.github.tiper.vigil.domain.model.StreamDetection
+import io.github.tiper.vigil.domain.model.StreamSource
+import io.github.tiper.vigil.domain.model.SoundSensitivity
+import io.github.tiper.vigil.domain.model.MotionSettings
+import io.github.tiper.vigil.domain.model.WebPtz
+import io.github.tiper.vigil.domain.model.WebPtzBrand
+import io.github.tiper.vigil.domain.usecase.AddCameraChannelsUseCase
+import io.github.tiper.vigil.domain.usecase.DeleteCameraUseCase
+import io.github.tiper.vigil.domain.usecase.DetectCameraStreamsUseCase
+import io.github.tiper.vigil.domain.usecase.FindWebPtzUseCase
+import io.github.tiper.vigil.domain.usecase.GetDetectionKindsUseCase
+import io.github.tiper.vigil.domain.usecase.HearsSoundUseCase
+import io.github.tiper.vigil.domain.usecase.ObserveCameraUseCase
+import io.github.tiper.vigil.domain.usecase.ObserveOwnAlertsUseCase
+import io.github.tiper.vigil.domain.usecase.ObserveRecordingModeUseCase
+import io.github.tiper.vigil.domain.usecase.RecordCameraUseCase
+import io.github.tiper.vigil.domain.usecase.RecordingResults
+import io.github.tiper.vigil.domain.usecase.RecordingSupportUseCase
+import io.github.tiper.vigil.domain.usecase.SaveCameraUseCase
+import io.github.tiper.vigil.domain.usecase.SetOwnAlertsUseCase
+import io.github.tiper.vigil.domain.usecase.SetWatchInBackgroundUseCase
+import io.github.tiper.vigil.domain.usecase.SetRecordingModeUseCase
+import io.github.tiper.vigil.domain.usecase.SpotsMotionInVideoUseCase
+import io.github.tiper.vigil.domain.usecase.TakeCameraPictureUseCase
+import io.github.tiper.vigil.testing.FakeCameras
+import io.github.tiper.vigil.testing.FakeFeeds
+import io.github.tiper.vigil.testing.FakeFootage
+import io.github.tiper.vigil.testing.FakeKeyframes
+import io.github.tiper.vigil.testing.FakeMedia
+import io.github.tiper.vigil.testing.FakeOnvif
+import io.github.tiper.vigil.testing.FakeRtspProbe
+import io.github.tiper.vigil.testing.FakeSettings
+import io.github.tiper.vigil.testing.FakeSound
+import io.github.tiper.vigil.testing.FakeWebPtz
+import io.github.tiper.vigil.testing.camera
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class CameraEditorViewModelTest {
+    private val cameras = FakeCameras()
+    private val settings = FakeSettings()
+    private val onvif = FakeOnvif()
+    private val web = FakeWebPtz()
+    private var decodesVideo = false
+
+    @BeforeTest
+    fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
+
+    @AfterTest
+    fun tearDown() = Dispatchers.resetMain()
+
+    private fun editor(cameraId: CameraId? = null) = CameraEditorViewModel(
+        cameraId = cameraId,
+        found = null,
+        observeCamera = ObserveCameraUseCase(cameras),
+        saveCamera = SaveCameraUseCase(cameras),
+        deleteCamera = DeleteCameraUseCase(cameras),
+        detectStreams = DetectCameraStreamsUseCase(onvif, FakeRtspProbe()),
+        addChannels = AddCameraChannelsUseCase(SaveCameraUseCase(cameras), FakeRtspProbe()),
+        findWebPtz = FindWebPtzUseCase(web),
+        getDetectionKinds = GetDetectionKindsUseCase(onvif),
+        spotsMotionInVideo = SpotsMotionInVideoUseCase(FakeKeyframes(decodesVideo)),
+        hearsSound = HearsSoundUseCase(FakeSound(isAvailable = true)),
+        recordCamera = RecordCameraUseCase(FakeMedia(), FakeFeeds(ending = true), RecordingResults()),
+        recordingSupport = RecordingSupportUseCase(FakeFootage()),
+        observeRecordingMode = ObserveRecordingModeUseCase(settings),
+        setRecordingMode = SetRecordingModeUseCase(settings),
+        observeOwnAlerts = ObserveOwnAlertsUseCase(settings),
+        setOwnAlerts = SetOwnAlertsUseCase(settings),
+        setWatchInBackground = SetWatchInBackgroundUseCase(settings),
+        takePicture = TakeCameraPictureUseCase(FakeFeeds(ending = true), onvif, FakeKeyframes(decodesVideo)),
+    )
+
+    /** A camera with a main stream and a smaller one for grids. */
+    private val device = OnvifDevice(
+        deviceServiceUrl = "http://192.168.1.20/onvif/device_service",
+        manufacturer = "Acme",
+        model = "Dome",
+        profiles = listOf(
+            OnvifProfile("sub", "Sub", 640, 360, "rtsp://192.168.1.20/sub", null, supportsPtz = false),
+            OnvifProfile("main", "Main", 1920, 1080, "rtsp://192.168.1.20/main", null, supportsPtz = false),
+        ),
+    )
+
+    private fun found(editor: CameraEditorViewModel) = (editor.state.value.detection as StreamDetection.Found).streams
+
+    @Test
+    fun findingAStreamPicksTheMainOneWithItsSubForGrids() = runTest {
+        onvif.device = device
+        val editor = editor()
+        editor.updateForm { it.copy(address = "192.168.1.20") }
+        editor.detect()
+        advanceUntilIdle()
+
+        val form = editor.state.value.form
+        assertEquals("rtsp://192.168.1.20/main", form.url)
+        assertEquals("rtsp://192.168.1.20/sub", form.previewUrl)
+        assertEquals("Acme Dome", form.name)
+        assertEquals(Protocol.Rtsp, form.protocol)
+        assertEquals(found(editor).first(), editor.state.value.selectedStream)
+        assertEquals("main", editor.state.value.onvif?.profileToken)
+    }
+
+    @Test
+    fun theSubStreamHasNoSmallerOneToPairWith() = runTest {
+        onvif.device = device
+        val editor = editor()
+        editor.updateForm { it.copy(address = "192.168.1.20") }
+        editor.detect()
+        advanceUntilIdle()
+
+        editor.selectStream(found(editor).single { it.isSubStream })
+        assertEquals("rtsp://192.168.1.20/sub", editor.state.value.form.url)
+        assertEquals("", editor.state.value.form.previewUrl)
+    }
+
+    @Test
+    fun anotherAddressOrSignInForgetsWhatWasFound() = runTest {
+        onvif.device = device
+        val editor = editor()
+        editor.updateForm { it.copy(address = "192.168.1.20") }
+        editor.detect()
+        advanceUntilIdle()
+
+        editor.updateForm { it.copy(name = "Porch") }
+        assertEquals("rtsp://192.168.1.20/main", editor.state.value.form.url)
+
+        editor.updateForm { it.copy(password = "other") }
+        val state = editor.state.value
+        assertEquals("", state.form.url)
+        assertEquals("", state.form.previewUrl)
+        assertNull(state.detection)
+        assertNull(state.selectedStream)
+        assertNull(state.onvif)
+        assertFalse(state.isConnected)
+    }
+
+    @Test
+    fun aBrandFillsInItsUsualAddresses() = runTest {
+        val editor = editor()
+        editor.updateForm { it.copy(address = "192.168.1.20") }
+        editor.chooseBrand(CameraBrand.all.first { it.name.startsWith("Hikvision") })
+
+        val state = editor.state.value
+        assertEquals(Protocol.Rtsp, state.form.protocol)
+        assertEquals("rtsp://192.168.1.20:554/Streaming/Channels/101", state.form.url)
+        assertEquals("rtsp://192.168.1.20:554/Streaming/Channels/102", state.form.previewUrl)
+        assertTrue(state.isAdvanced)
+    }
+
+    @Test
+    fun anUnlistedBrandGetsTheCameraAlone() = runTest {
+        val editor = editor()
+        editor.updateForm { it.copy(address = "[fe80::1]", port = "8554") }
+        editor.chooseBrand(null)
+
+        assertEquals("rtsp://[fe80::1]:8554/", editor.state.value.form.url)
+        assertEquals("", editor.state.value.form.previewUrl)
+    }
+
+    @Test
+    fun motionOffStopsRecordingOnMotion() = runTest {
+        val editor = editor()
+        editor.updateForm { it.copy(motion = it.motion.copy(enabled = true), recording = RecordingMode.Motion) }
+        editor.updateForm { it.copy(motion = it.motion.copy(enabled = false)) }
+        assertEquals(RecordingMode.Off, editor.state.value.form.recording)
+    }
+
+    @Test
+    fun recordingOnMotionTurnsMotionOn() = runTest {
+        val editor = editor()
+        editor.updateForm { it.copy(recording = RecordingMode.Motion) }
+        assertTrue(editor.state.value.form.motion.enabled)
+    }
+
+    @Test
+    fun recordingAlwaysLeavesMotionAsItWas() = runTest {
+        val editor = editor()
+        editor.updateForm { it.copy(recording = RecordingMode.Always) }
+        assertFalse(editor.state.value.form.motion.enabled)
+    }
+
+    @Test
+    fun videoThatCantBeWatchedStopsRecordingOnMotion() = runTest {
+        val editor = editor()
+        editor.setAdvanced(true)
+        editor.updateForm { it.copy(protocol = Protocol.Mjpeg, recording = RecordingMode.Motion) }
+        editor.updateForm { it.copy(protocol = Protocol.Rtsp) }
+        assertEquals(RecordingMode.Off, editor.state.value.form.recording)
+    }
+
+    @Test
+    fun aBrandWhoseVideoCantBeWatchedStopsRecordingOnMotion() = runTest {
+        val editor = editor()
+        editor.updateForm { it.copy(address = "192.168.1.20", protocol = Protocol.Mjpeg, recording = RecordingMode.Motion) }
+        editor.chooseBrand(CameraBrand.all.first())
+        assertEquals(RecordingMode.Off, editor.state.value.form.recording)
+    }
+
+    @Test
+    fun motionIsSpottedInPicturesOrByTheCamera() = runTest {
+        val editor = editor()
+        editor.setAdvanced(true)
+        editor.updateForm { it.copy(protocol = Protocol.Mjpeg) }
+        assertTrue(editor.state.value.canSpotMotion)
+        editor.updateForm { it.copy(protocol = Protocol.Rtsp) }
+        assertFalse(editor.state.value.canSpotMotion)
+    }
+
+    @Test
+    fun videoIsWatchedWhereItCanBeDecoded() = runTest {
+        decodesVideo = true
+        val editor = editor()
+        editor.updateForm { it.copy(protocol = Protocol.Rtsp) }
+        assertTrue(editor.state.value.canSpotMotion)
+    }
+
+    @Test
+    fun aCameraWithItsOwnEventsSpotsMotion() = runTest {
+        cameras.cameras.value = listOf(
+            Camera(CameraId("a"), "Door", StreamSource.Rtsp("rtsp://door"), onvif = OnvifBinding("http://door/onvif", "main", supportsPtz = false)),
+        )
+        val editor = editor(CameraId("a"))
+        advanceUntilIdle()
+        assertTrue(editor.state.value.canSpotMotion)
+    }
+
+    @Test
+    fun alertsSetHereReachNoOtherDevice() = runTest {
+        // What paired devices used to share stays on the camera, as it was, for nobody.
+        val shared = MotionSettings(enabled = true)
+        cameras.cameras.value = listOf(Camera(CameraId("a"), "Nursery", StreamSource.Rtsp("rtsp://nursery"), motion = shared))
+        settings.state.value = settings.state.value.copy(alertsTakenOver = true)
+        val editor = editor(CameraId("a"))
+        advanceUntilIdle()
+        assertEquals(MotionSettings(), editor.state.value.form.motion, "this device asked for nothing yet")
+
+        editor.updateForm { it.copy(motion = it.motion.copy(sound = SoundSensitivity.High)) }
+        editor.save()
+        advanceUntilIdle()
+
+        assertEquals(shared, cameras.cameras.value.single().motion)
+        assertEquals(MotionSettings(sound = SoundSensitivity.High), settings.state.value.ownAlerts[CameraId("a")])
+    }
+
+    @Test
+    fun whatAlertedBeforeAlertsWereEachDevicesStillShows() = runTest {
+        val shared = MotionSettings(enabled = true)
+        cameras.cameras.value = listOf(Camera(CameraId("a"), "Nursery", StreamSource.Rtsp("rtsp://nursery"), motion = shared))
+        val editor = editor(CameraId("a"))
+        advanceUntilIdle()
+
+        assertEquals(shared, editor.state.value.form.motion)
+    }
+
+    @Test
+    fun turningAlertsOnKeepsThemComingWithVigilClosed() = runTest {
+        cameras.cameras.value = listOf(Camera(CameraId("a"), "Nursery", StreamSource.Rtsp("rtsp://nursery")))
+        val editor = editor(CameraId("a"))
+        advanceUntilIdle()
+
+        editor.updateForm { it.copy(motion = it.motion.copy(sound = SoundSensitivity.Medium)) }
+        editor.save()
+        advanceUntilIdle()
+
+        assertTrue(settings.state.value.watchInBackground)
+    }
+
+    @Test
+    fun alertsAlreadyOnLeaveWatchingWithVigilClosedAsTheUserSetIt() = runTest {
+        // Turned off on purpose, say: saving the camera's name mustn't turn it back on.
+        cameras.cameras.value = listOf(Camera(CameraId("a"), "Nursery", StreamSource.Rtsp("rtsp://nursery"), motion = MotionSettings(enabled = true)))
+        val editor = editor(CameraId("a"))
+        advanceUntilIdle()
+
+        editor.updateForm { it.copy(name = "Baby") }
+        editor.save()
+        advanceUntilIdle()
+
+        assertFalse(settings.state.value.watchInBackground)
+    }
+
+    @Test
+    fun aSaveThatFailsCanBeTriedAgain() = runTest {
+        cameras.failing = true
+        val editor = editor()
+        editor.setAdvanced(true)
+        editor.updateForm { it.copy(name = "Door", url = "http://door/video") }
+        editor.save()
+        advanceUntilIdle()
+        assertFalse(editor.state.value.isSaving)
+        assertFalse(editor.state.value.isSaved)
+
+        cameras.failing = false
+        editor.save()
+        advanceUntilIdle()
+        assertTrue(editor.state.value.isSaved)
+    }
+
+    @Test
+    fun aDeleteThatFailsLeavesTheEditorOpen() = runTest {
+        cameras.cameras.value = listOf(Camera(CameraId("a"), "Door", StreamSource.Mjpeg("http://door")))
+        cameras.failing = true
+        val editor = editor(CameraId("a"))
+        advanceUntilIdle()
+        editor.delete()
+        advanceUntilIdle()
+        assertFalse(editor.state.value.isSaved)
+    }
+
+    @Test
+    fun addingEveryChannelThatFailsCanBeTriedAgain() = runTest {
+        onvif.device = device
+        cameras.failing = true
+        val editor = editor()
+        editor.updateForm { it.copy(address = "192.168.1.20") }
+        editor.detect()
+        advanceUntilIdle()
+        editor.saveAllChannels()
+        advanceUntilIdle()
+        assertFalse(editor.state.value.isSaving)
+        assertFalse(editor.state.value.isSaved)
+    }
+
+    @Test
+    fun webControlsThatCantBeAskedAreNotFound() = runTest {
+        web.failing = true
+        val editor = editor()
+        editor.updateForm { it.copy(address = "192.168.1.20") }
+        editor.findWebControls()
+        advanceUntilIdle()
+        assertEquals(WebPtzSearch.NotFound, editor.state.value.webPtzSearch)
+    }
+
+    @Test
+    fun webControlsFoundAreKept() = runTest {
+        web.found = WebPtz(WebPtzBrand.Hikvision, "http://192.168.1.20")
+        val editor = editor()
+        editor.updateForm { it.copy(address = "192.168.1.20") }
+        editor.findWebControls()
+        advanceUntilIdle()
+        assertNull(editor.state.value.webPtzSearch)
+        assertEquals(web.found, editor.state.value.form.webPtz)
+    }
+
+    @Test
+    fun aBrandsWebControlsLeaveOutTheUsualPort() = runTest {
+        val editor = editor()
+        editor.updateForm { it.copy(address = "192.168.1.20") }
+        editor.chooseWebPtz(WebPtzBrand.Hikvision)
+        assertEquals(WebPtz(WebPtzBrand.Hikvision, webAt(WebPtzBrand.Hikvision.port)), editor.state.value.form.webPtz)
+    }
+
+    private fun webAt(port: Int) = if (port == 80) "http://192.168.1.20" else "http://192.168.1.20:$port"
+}

@@ -1,0 +1,40 @@
+package io.github.tiper.vigil.domain.motion
+
+import io.github.tiper.vigil.video.VideoFrame
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.time.Duration.Companion.seconds
+
+class PreRollTest {
+    private fun frame(seconds: Int, keyframe: Boolean = false) = VideoFrame(emptyList(), seconds * 90_000L, keyframe)
+
+    private val PreRoll.seconds get() = frames.map { (it.timestamp / 90_000).toInt() }
+
+    @Test
+    fun startsAtAKeyframe() {
+        val roll = PreRoll(5.seconds)
+        roll.add(frame(0))
+        roll.add(frame(1, keyframe = true))
+        roll.add(frame(2))
+        assertEquals(listOf(1, 2), roll.seconds)
+    }
+
+    @Test
+    fun keepsTheNewestKeyframeThatCoversTheSpan() {
+        val roll = PreRoll(5.seconds)
+        (0..12).forEach { roll.add(frame(it, keyframe = it % 4 == 0)) }
+        // The keyframe at 4 is the latest one at least 5 seconds behind the one at 12.
+        assertEquals((4..12).toList(), roll.seconds)
+    }
+
+    @Test
+    fun aNewConnectionStartsAgain() {
+        val roll = PreRoll(5.seconds)
+        roll.add(frame(10, keyframe = true))
+        roll.add(frame(11))
+        roll.add(frame(1))
+        assertEquals(emptyList(), roll.seconds)
+        roll.add(frame(2, keyframe = true))
+        assertEquals(listOf(2), roll.seconds)
+    }
+}

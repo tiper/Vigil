@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="car_cameras">Câmaras</string>
+    <string name="car_no_cameras">Ainda não há câmaras. Adicione-as no telemóvel quando estiver parado.</string>
+    <string name="car_locked">As imagens ficam no telemóvel enquanto o bloqueio da app estiver ativo.</string>
+    <string name="car_no_picture">Esta câmara não consegue enviar uma imagem agora.</string>
+    <string name="car_taken_at">Tirada às %1$s</string>
+    <string name="car_refresh">Atualizar</string>
+    <string name="car_retry">Tentar de novo</string>
+    <string name="car_allow">Permitir</string>
+    <string name="car_speed_needed">Permita a localização: a imagem fecha quando o carro anda. Use o telemóvel só se for seguro.</string>
+</resources>

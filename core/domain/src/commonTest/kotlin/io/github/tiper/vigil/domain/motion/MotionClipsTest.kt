@@ -1,0 +1,157 @@
+package io.github.tiper.vigil.domain.motion
+
+import io.github.tiper.vigil.domain.model.AudioChunk
+import io.github.tiper.vigil.domain.model.Camera
+import io.github.tiper.vigil.domain.model.CameraFeed
+import io.github.tiper.vigil.domain.model.CameraId
+import io.github.tiper.vigil.domain.model.MediaLocation
+import io.github.tiper.vigil.domain.model.MotionEvent
+import io.github.tiper.vigil.domain.model.PictureOrientation
+import io.github.tiper.vigil.domain.model.SavedMedia
+import io.github.tiper.vigil.domain.model.StreamSource
+import io.github.tiper.vigil.domain.model.StreamStats
+import io.github.tiper.vigil.domain.repository.CameraFeedRepository
+import io.github.tiper.vigil.domain.repository.MediaRepository
+import io.github.tiper.vigil.domain.repository.MotionEventRepository
+import io.github.tiper.vigil.domain.repository.Recording
+import io.github.tiper.vigil.video.VideoFrame
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+import kotlin.time.Duration
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runTest
+
+@OptIn(ExperimentalCoroutinesApi::class, kotlin.time.ExperimentalTime::class)
+class MotionClipsTest {
+    private val camera = Camera(CameraId("a"), "Front", StreamSource.Rtsp("rtsp://cam/x"))
+    private val feed = MutableSharedFlow<CameraFeed>()
+    private val recording = FakeRecording()
+    private val events = FakeEvents()
+
+    private val media = FakeMedia(recording, isRecordingSupported = true)
+
+    private fun clips(supported: Boolean = true) = MotionClips(FakeFeeds(feed), if (supported) media else FakeMedia(recording, false), events)
+
+    private suspend fun send(second: Int) = feed.emit(CameraFeed.Video(VideoFrame(emptyList(), second * 90_000L, second % 2 == 0)))
+
+    @Test
+    fun aClipStartsBeforeTheEventAndEndsAfterIt() = runTest(UnconfinedTestDispatcher()) {
+        val wanted = Channel<String>(Channel.CONFLATED)
+        val keeping = launch { clips().keep(camera, wanted) }
+        (0..10).forEach { send(it) }
+        wanted.send("event")
+        (11..24).forEach { send(it) }
+        assertEquals(emptyList(), events.attached, "still within the 15 seconds after the event")
+        send(26)
+        assertEquals(listOf("event" to "clip.mov"), events.attached)
+        assertEquals((4..24).toList() + 26, recording.seconds)
+        keeping.cancelAndJoin()
+    }
+
+    @Test
+    fun aReconnectionEndsTheClip() = runTest(UnconfinedTestDispatcher()) {
+        val wanted = Channel<String>(Channel.CONFLATED)
+        val keeping = launch { clips().keep(camera, wanted) }
+        (100..110).forEach { send(it) }
+        wanted.send("event")
+        send(112)
+        send(0) // The connection dropped, and the new one's clock starts again.
+        assertEquals(listOf("event" to "clip.mov"), events.attached)
+        keeping.cancelAndJoin()
+    }
+
+    @Test
+    fun aClipCutShortIsStillSaved() = runTest(UnconfinedTestDispatcher()) {
+        val wanted = Channel<String>(Channel.CONFLATED)
+        val keeping = launch { clips().keep(camera, wanted) }
+        send(0)
+        wanted.send("event")
+        send(1)
+        keeping.cancelAndJoin()
+        assertEquals(listOf("event" to "clip.mov"), events.attached)
+    }
+
+    @Test
+    fun aClipOfAnEventRemovedMeanwhileIsDeleted() = runTest(UnconfinedTestDispatcher()) {
+        val wanted = Channel<String>(Channel.CONFLATED)
+        val keeping = launch { clips().keep(camera, wanted) }
+        send(0)
+        wanted.send("event")
+        send(1)
+        events.gone = true
+        keeping.cancelAndJoin()
+        assertEquals(listOf("clip.mov"), media.deleted)
+    }
+
+    @Test
+    fun noEventNoClip() = runTest(UnconfinedTestDispatcher()) {
+        val keeping = launch { clips().keep(camera, Channel(Channel.CONFLATED)) }
+        (0..30).forEach { send(it) }
+        keeping.cancelAndJoin()
+        assertTrue(recording.seconds.isEmpty())
+    }
+
+    @Test
+    fun onlyWhereRecordingWorksAndVideoReachesVigil() {
+        assertTrue(clips().canKeep(camera))
+        assertFalse(clips(supported = false).canKeep(camera))
+        assertFalse(clips().canKeep(camera.copy(source = StreamSource.Mjpeg("http://cam/x"))))
+    }
+
+    private class FakeRecording : Recording {
+        val seconds = mutableListOf<Int>()
+        override suspend fun addFrame(jpeg: ByteArray, timestamp: Duration) = Unit
+        override suspend fun addVideo(frame: VideoFrame): Boolean {
+            seconds += (frame.timestamp / 90_000).toInt()
+            return true
+        }
+        override suspend fun addSound(chunk: AudioChunk) = Unit
+        override val hasContent get() = seconds.isNotEmpty()
+        override val isFull = false
+        override suspend fun finish() = SavedMedia("clip.mov", MediaLocation.Downloads)
+        override suspend fun discard() = Unit
+    }
+
+    private class FakeMedia(private val recording: Recording, override val isRecordingSupported: Boolean) : MediaRepository {
+        override suspend fun saveSnapshot(cameraName: String, jpeg: ByteArray, orientation: PictureOrientation) = error("unused")
+        override suspend fun startRecording(cameraName: String, orientation: PictureOrientation, at: kotlin.time.Instant?) = recording
+        override suspend fun playVideo(fileName: String) = false
+        val deleted = mutableListOf<String>()
+        override suspend fun deleteVideo(fileName: String) { deleted += fileName }
+    }
+
+    private class FakeFeeds(private val feed: Flow<CameraFeed>) : CameraFeedRepository {
+        override fun frames(camera: Camera): Flow<CameraFeed> = emptyFlow()
+        override fun encodedFrames(camera: Camera) = feed
+        override fun retry(camera: Camera) = Unit
+        override fun stats(camera: Camera): Flow<StreamStats?> = emptyFlow()
+        override fun audio(camera: Camera): Flow<AudioChunk> = emptyFlow()
+    }
+
+    private class FakeEvents : MotionEventRepository {
+        val attached = mutableListOf<Pair<String, String>>()
+        override fun observeEvents(): Flow<List<MotionEvent>> = emptyFlow()
+        override fun observeUnseenCount(): Flow<Int> = emptyFlow()
+        override suspend fun picture(id: String): ByteArray? = null
+        override suspend fun add(event: MotionEvent) = Unit
+        var gone = false
+        override suspend fun attachClip(id: String, fileName: String): Boolean {
+            if (gone) return false
+            attached += id to fileName
+            return true
+        }
+        override suspend fun remove(id: String): MotionEvent? = null
+        override suspend fun remove(ids: Set<String>): List<MotionEvent> = emptyList()
+        override suspend fun restore(events: List<MotionEvent>) = Unit
+        override suspend fun markSeen() = Unit
+    }
+}

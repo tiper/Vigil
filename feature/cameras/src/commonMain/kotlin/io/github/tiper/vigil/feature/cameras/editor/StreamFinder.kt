@@ -1,0 +1,216 @@
+package io.github.tiper.vigil.feature.cameras.editor
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import io.github.tiper.vigil.domain.model.CameraBrand
+import io.github.tiper.vigil.domain.model.DetectedStream
+import io.github.tiper.vigil.domain.model.FeedFailure
+import io.github.tiper.vigil.domain.model.StreamDetection
+import io.github.tiper.vigil.domain.model.byChannel
+import io.github.tiper.vigil.feature.cameras.resources.Res
+import io.github.tiper.vigil.feature.cameras.resources.add_all_channels
+import io.github.tiper.vigil.feature.cameras.resources.add_all_channels_body
+import io.github.tiper.vigil.feature.cameras.resources.advanced_address
+import io.github.tiper.vigil.feature.cameras.resources.brand_other
+import io.github.tiper.vigil.feature.cameras.resources.channel_number
+import io.github.tiper.vigil.feature.cameras.resources.detect_not_found
+import io.github.tiper.vigil.feature.cameras.resources.detect_other_network
+import io.github.tiper.vigil.feature.cameras.resources.detect_refused
+import io.github.tiper.vigil.feature.cameras.resources.detect_unknown_host
+import io.github.tiper.vigil.feature.cameras.resources.detect_unreachable
+import io.github.tiper.vigil.feature.cameras.resources.detect_unsupported
+import io.github.tiper.vigil.feature.cameras.resources.detect_wrong_credentials
+import io.github.tiper.vigil.feature.cameras.resources.field_address
+import io.github.tiper.vigil.feature.cameras.resources.field_address_hint
+import io.github.tiper.vigil.feature.cameras.resources.field_port
+import io.github.tiper.vigil.feature.cameras.resources.field_port_hint
+import io.github.tiper.vigil.feature.cameras.resources.find_streams
+import io.github.tiper.vigil.feature.cameras.resources.finding_streams
+import io.github.tiper.vigil.feature.cameras.resources.pick_brand
+import io.github.tiper.vigil.feature.cameras.resources.preview_in_grids
+import io.github.tiper.vigil.feature.cameras.resources.search_brand
+import io.github.tiper.vigil.feature.cameras.resources.stream_main
+import io.github.tiper.vigil.feature.cameras.resources.stream_sub
+import io.github.tiper.vigil.feature.cameras.resources.stream_sub_body
+import io.github.tiper.vigil.feature.cameras.resources.streams_found
+import io.github.tiper.vigil.ui.components.ProblemText
+import org.jetbrains.compose.resources.stringResource
+
+/** The camera's IP address and, if it isn't a usual one, its port. */
+@Composable
+internal fun AddressFields(form: CameraForm, onChange: FormChange) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(
+            value = form.address,
+            onValueChange = { address -> onChange { it.copy(address = address.trim()) } },
+            label = { Text(stringResource(Res.string.field_address)) },
+            placeholder = { Text(stringResource(Res.string.field_address_hint)) },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false, imeAction = ImeAction.Next),
+            modifier = Modifier.weight(1f),
+        )
+        OutlinedTextField(
+            value = form.port,
+            onValueChange = { port -> onChange { it.copy(port = port.filter(Char::isDigit).take(5)) } },
+            label = { Text(stringResource(Res.string.field_port)) },
+            placeholder = { Text(stringResource(Res.string.field_port_hint)) },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
+            modifier = Modifier.width(112.dp),
+        )
+    }
+}
+
+/** Finds the camera's streams from its address and sign-in, and lets the user pick one. */
+@Composable
+internal fun StreamFinder(state: CameraEditorUiState, viewModel: CameraEditorViewModel) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        Button(onClick = viewModel::detect, enabled = state.form.address.isNotBlank() && !state.isDetecting) {
+            Text(stringResource(Res.string.find_streams))
+        }
+        if (state.isDetecting) {
+            CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 3.dp)
+            Text(stringResource(Res.string.finding_streams), style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+    when (val detection = state.detection) {
+        null -> Unit
+        is StreamDetection.Found -> {
+            val channels = detection.streams.byChannel()
+            if (channels.size > 1) {
+                FilledTonalButton(onClick = viewModel::saveAllChannels, enabled = !state.isSaving) {
+                    Text(stringResource(Res.string.add_all_channels, channels.size))
+                }
+                Text(stringResource(Res.string.add_all_channels_body), style = MaterialTheme.typography.bodySmall)
+            }
+            StreamChoice(channels, state.selectedStream, viewModel::selectStream)
+            if (state.form.previewUrl.isNotBlank()) Text(stringResource(Res.string.preview_in_grids), style = MaterialTheme.typography.bodySmall)
+        }
+        StreamDetection.WrongCredentials -> ProblemText(stringResource(Res.string.detect_wrong_credentials))
+        is StreamDetection.Unreachable -> {
+            val otherNetwork = detection.network?.let { stringResource(Res.string.detect_other_network, it) }
+            when (detection.failure) {
+                FeedFailure.UnknownHost -> ProblemText(stringResource(Res.string.detect_unknown_host))
+                // Whatever refused may not be the camera, on a network this device isn't on.
+                FeedFailure.Refused -> {
+                    ProblemText(stringResource(Res.string.detect_refused))
+                    otherNetwork?.let { ProblemText(it) }
+                }
+                else -> ProblemText(otherNetwork ?: stringResource(Res.string.detect_unreachable))
+            }
+        }
+        is StreamDetection.UnsupportedCodec -> ProblemText(stringResource(Res.string.detect_unsupported, detection.codec))
+        StreamDetection.NotFound -> {
+            Text(stringResource(Res.string.detect_not_found), style = MaterialTheme.typography.bodyMedium)
+            BrandPicker(viewModel::chooseBrand)
+        }
+    }
+    TextButton(onClick = { viewModel.setAdvanced(true) }) { Text(stringResource(Res.string.advanced_address)) }
+}
+
+@Composable
+private fun StreamChoice(channels: List<List<DetectedStream>>, selected: DetectedStream?, onSelect: (DetectedStream) -> Unit) {
+    Text(stringResource(Res.string.streams_found), style = MaterialTheme.typography.labelLarge)
+    Column(Modifier.selectableGroup()) {
+        channels.forEachIndexed { index, streams ->
+            if (channels.size > 1) {
+                Text(
+                    stringResource(Res.string.channel_number, index + 1),
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            }
+            streams.forEach { stream -> StreamRow(stream, selected = stream == selected, onSelect = { onSelect(stream) }) }
+        }
+    }
+}
+
+@Composable
+private fun StreamRow(stream: DetectedStream, selected: Boolean, onSelect: () -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onSelect),
+    ) {
+        RadioButton(selected = selected, onClick = null)
+        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+            val title = stringResource(if (stream.isSubStream) Res.string.stream_sub else Res.string.stream_main)
+            val size = if (stream.width != null && stream.height != null) " · ${stream.width} × ${stream.height}" else ""
+            Text(title + size)
+            val details = listOfNotNull(
+                stream.name,
+                stringResource(Res.string.stream_sub_body).takeIf { stream.isSubStream },
+            ).joinToString(" · ")
+            if (details.isNotEmpty()) Text(details, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+/** A search box over the known brands, plus a way out for the rest. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun BrandPicker(onChoose: (CameraBrand?) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+    val brands = remember(query) {
+        CameraBrand.all.filter { it.name.contains(query.trim(), ignoreCase = true) }.sortedBy { it.name.lowercase() }
+    }
+    val choose = { brand: CameraBrand? ->
+        expanded = false
+        onChoose(brand)
+    }
+    ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
+        OutlinedTextField(
+            value = query,
+            onValueChange = {
+                query = it
+                expanded = true
+            },
+            label = { Text(stringResource(Res.string.pick_brand)) },
+            placeholder = { Text(stringResource(Res.string.search_brand)) },
+            singleLine = true,
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
+            keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
+            modifier = Modifier.fillMaxWidth().menuAnchor(ExposedDropdownMenuAnchorType.PrimaryEditable),
+        )
+        ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            brands.forEach { brand ->
+                DropdownMenuItem(text = { Text(brand.name) }, onClick = { choose(brand) })
+            }
+            DropdownMenuItem(text = { Text(stringResource(Res.string.brand_other)) }, onClick = { choose(null) })
+        }
+    }
+}
