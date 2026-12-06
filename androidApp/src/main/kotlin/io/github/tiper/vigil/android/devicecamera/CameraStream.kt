@@ -341,17 +341,34 @@ private suspend fun CameraManager.open(id: String, handler: Handler, broken: Com
         )
     }
 
+/**
+ * The session [create] answers with, or `null` where the camera turned its surfaces down.
+ *
+ * Most cameras only answer that they can't draw on a set of surfaces. Some fail as well: once the
+ * Mi 11's has turned down the grid's surface beside a 4K one, every later set with that surface
+ * fails with [CameraAccessException.CAMERA_ERROR]. A smaller set may still do, so that isn't the
+ * end of the camera; any other reason, such as the camera being disabled, is. The failure is caught
+ * out here because Android may answer as well, and resuming twice would throw.
+ */
+internal suspend fun <S : Any> awaitSession(
+    reasonOf: (CameraAccessException) -> Int = CameraAccessException::getReason,
+    create: (answer: (S?) -> Unit) -> Unit,
+): S? =
+    try {
+        suspendCancellableCoroutine { continuation ->
+            create { if (continuation.isActive) continuation.resume(it) }
+        }
+    } catch (e: CameraAccessException) {
+        if (reasonOf(e) == CameraAccessException.CAMERA_ERROR) null else throw e
+    }
+
 /** A session drawing on [surfaces], or null if the camera can't draw on them all at once. */
 private suspend fun CameraDevice.session(surfaces: List<Surface>, handler: Handler): CameraCaptureSession? =
-    suspendCancellableCoroutine { continuation ->
+    awaitSession { answer ->
         val callback = object : CameraCaptureSession.StateCallback() {
-            override fun onConfigured(session: CameraCaptureSession) {
-                if (continuation.isActive) continuation.resume(session)
-            }
+            override fun onConfigured(session: CameraCaptureSession) = answer(session)
 
-            override fun onConfigureFailed(session: CameraCaptureSession) {
-                if (continuation.isActive) continuation.resume(null)
-            }
+            override fun onConfigureFailed(session: CameraCaptureSession) = answer(null)
         }
         @Suppress("DEPRECATION") // Its replacement needs Android 9.
         createCaptureSession(surfaces, callback, handler)
