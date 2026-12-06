@@ -365,10 +365,13 @@ class DeviceCameraService : Service() {
 
     /** Runs [stream] until cancelled, through another app taking the camera and giving it back. */
     private suspend fun runCamera(stream: CameraStream, streaming: MutableStateFlow<DeviceCameraMode?>): Nothing {
+        var logged: String? = null
         while (true) {
             try {
                 stream.run()
             } catch (e: CameraUnavailableException) {
+                // A camera that streamed in between has failed afresh, so that's worth logging again.
+                if (streaming.value != null) logged = null
                 streaming.value = null
                 val allowed = checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
                 val reason = when {
@@ -376,6 +379,11 @@ class DeviceCameraService : Service() {
                     e.needsOpening -> DeviceCameraFailure.NeedsOpening
                     else -> DeviceCameraFailure.CameraUnavailable
                 }
+                // The app shows only which of a few it was; the log keeps what Android said, once
+                // rather than at every retry.
+                val failure = "$reason $e ${e.cause}"
+                if (failure != logged) Log.w("VigilCamera", "The camera can't be used ($reason)", e)
+                logged = failure
                 graph.reportDeviceCamera(DeviceCameraStatus.Failed(reason))
                 // Nobody sees the app say so with the screen off: the notification asks to open it.
                 if (reason == DeviceCameraFailure.NeedsOpening) {
@@ -389,10 +397,14 @@ class DeviceCameraService : Service() {
 
     /** Listens for viewers, as soon as nothing else on the device has the port. */
     private suspend fun listenWhenFree(port: Int = DEVICE_CAMERA_PORT): ServerSocket {
+        var logged = false
         while (true) {
             try {
                 return listenForViewers(port)
-            } catch (_: IOException) {
+            } catch (e: IOException) {
+                // Once, rather than at every retry.
+                if (!logged) Log.w("VigilCamera", "Port $port is taken", e)
+                logged = true
                 graph.reportDeviceCamera(DeviceCameraStatus.Failed(DeviceCameraFailure.PortInUse))
                 delay(RETRY)
             }
