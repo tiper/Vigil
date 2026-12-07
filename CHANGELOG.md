@@ -15,6 +15,6 @@ Nothing has been released yet. This is what Vigil does today.
 - Motion and sound alerts, each device's own, with areas to ignore and quiet hours.
 - Home-screen widgets on Android and iOS, and a camera list with stills in Android Auto.
 - Sync between your devices on the same network, encrypted, with no server.
-- An old Android phone or tablet as a camera, over RTSP and ONVIF.
+- An old Android phone or tablet as a camera, over RTSP and ONVIF, with a smaller stream for grids where its camera will draw both at once.
 - An app lock, and crash reports that stay on the device unless you file them.
 - English and European Portuguese.
