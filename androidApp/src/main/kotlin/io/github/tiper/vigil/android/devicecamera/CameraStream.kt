@@ -41,6 +41,30 @@ internal class CameraUnavailableException(
     val needsOpening: Boolean = false,
 ) : Exception(message, cause)
 
+/** A surface the camera was given had gone before it could draw on it. */
+internal class SurfaceLostException(cause: IllegalArgumentException) : Exception("A surface went away before the camera drew on it", cause)
+
+/**
+ * Runs [start], and once more if it lost a surface. With every hardware codec in use, an encoder's
+ * start makes Android take one from another app and make the encoder again under the same object,
+ * which abandons the surface it had already given out. By then the other app's codec is Vigil's,
+ * so a second start, with new encoders and surfaces, should get the hardware.
+ *
+ * @param onLost told of the first loss; a parameter since the unit tests' Android can't log.
+ */
+internal suspend fun <T> againIfSurfaceLost(onLost: (SurfaceLostException) -> Unit = {}, start: suspend () -> T): T {
+    try {
+        return start()
+    } catch (e: SurfaceLostException) {
+        onLost(e)
+    }
+    try {
+        return start()
+    } catch (e: SurfaceLostException) {
+        throw CameraUnavailableException("The camera's surfaces went away", e)
+    }
+}
+
 /**
  * The device's camera, encoded as H.264 by its own encoder and handed to [server]. The camera
  * draws straight onto the encoder's surface, so no picture passes through the app.
@@ -127,11 +151,16 @@ internal class CameraStream(
     }
 
     /**
-     * Streams until cancelled.
+     * Streams until cancelled, starting once more if a surface went away as it started, as the
+     * Mi 11's 4K encoder's did while another app was playing video.
      *
      * @throws CameraUnavailableException when the camera can't be used, at the start or later.
      */
-    suspend fun run(): Nothing {
+    suspend fun run(): Nothing = againIfSurfaceLost(
+        onLost = { Log.i(TAG, "A surface went away before the camera drew on it: starting again", it) },
+    ) { stream() }
+
+    private suspend fun stream(): Nothing {
         val thread = HandlerThread("vigil-camera").apply { start() }
         val handler = Handler(thread.looper)
         val broken = CompletableDeferred<Nothing>()
@@ -347,8 +376,10 @@ private suspend fun CameraManager.open(id: String, handler: Handler, broken: Com
  * Most cameras only answer that they can't draw on a set of surfaces. Some fail as well: once the
  * Mi 11's has turned down the grid's surface beside a 4K one, every later set with that surface
  * fails with [CameraAccessException.CAMERA_ERROR]. A smaller set may still do, so that isn't the
- * end of the camera; any other reason, such as the camera being disabled, is. The failure is caught
- * out here because Android may answer as well, and resuming twice would throw.
+ * end of the camera; any other reason, such as the camera being disabled, is. A surface that had
+ * gone already is a [SurfaceLostException] rather than a set turned down: the encoder behind it
+ * has to be made again, which only a new start does. The failure is caught out here because
+ * Android may answer as well, and resuming twice would throw.
  */
 internal suspend fun <S : Any> awaitSession(
     reasonOf: (CameraAccessException) -> Int = CameraAccessException::getReason,
@@ -360,6 +391,8 @@ internal suspend fun <S : Any> awaitSession(
         }
     } catch (e: CameraAccessException) {
         if (reasonOf(e) == CameraAccessException.CAMERA_ERROR) null else throw e
+    } catch (e: IllegalArgumentException) {
+        throw SurfaceLostException(e)
     }
 
 /** A session drawing on [surfaces], or null if the camera can't draw on them all at once. */
