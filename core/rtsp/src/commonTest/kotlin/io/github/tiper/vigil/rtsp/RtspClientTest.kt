@@ -223,6 +223,19 @@ class RtspClientTest {
     }
 
     @Test
+    fun optionsAnsweredWithAnEarlierConnectionsSignInDoNotMakeItRight() = runTest {
+        // Vigil's own phone cameras answer OPTIONS without looking at the sign-in, and give each
+        // connection a nonce of its own.
+        val camera = FakeCamera("secret", optionsFirst = OptionsFirst.Refuses, nonces = true)
+        val client = RtspClient("rtsp://cam.local/live", "admin", "secret", connector = camera)
+        client.pictures().take(3).toList()
+
+        camera.requests.clear()
+        assertEquals(3, client.pictures().take(3).toList().size)
+        assertEquals(listOf("OPTIONS", "DESCRIBE", "DESCRIBE", "SETUP", "PLAY", "TEARDOWN"), camera.requests.map { it.method })
+    }
+
+    @Test
     fun aCameraThatHangsUpWithoutOptionsIsAskedThemOnAnotherConnection() = runTest {
         val camera = FakeCamera("secret", optionsFirst = OptionsFirst.HangsUp)
         assertEquals(3, RtspClient("rtsp://cam.local/live", "admin", "secret", connector = camera).pictures().take(3).toList().size)

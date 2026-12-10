@@ -460,7 +460,9 @@ class RtspClient(
                 signedInHere = true
                 response = exchange(method, uri, headers, body)
             }
-            if (authenticator != null && response.status < 400) signedInHere = true
+            // Cameras, Vigil's own among them, answer OPTIONS whatever the sign-in, so that says
+            // nothing about whether an earlier connection's will do.
+            if (authenticator != null && response.status < 400 && method != "OPTIONS") signedInHere = true
             signIn = authenticator.takeIf { response.status != 401 && keepSignIn }
             return response
         }
