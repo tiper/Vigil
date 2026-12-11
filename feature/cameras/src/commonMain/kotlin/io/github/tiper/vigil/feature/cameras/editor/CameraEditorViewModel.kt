@@ -16,6 +16,7 @@ import io.github.tiper.vigil.domain.model.CameraId
 import io.github.tiper.vigil.domain.model.Credentials
 import io.github.tiper.vigil.domain.model.DetectedStream
 import io.github.tiper.vigil.domain.model.DiscoveredDevice
+import io.github.tiper.vigil.domain.model.FeedFailure
 import io.github.tiper.vigil.domain.model.RecordingMode
 import io.github.tiper.vigil.domain.model.StreamDetection
 import io.github.tiper.vigil.domain.model.StreamSource
@@ -29,6 +30,7 @@ import io.github.tiper.vigil.domain.model.withoutProtectTls
 import io.github.tiper.vigil.domain.usecase.AddCameraChannelsUseCase
 import io.github.tiper.vigil.domain.usecase.DeleteCameraUseCase
 import io.github.tiper.vigil.domain.usecase.DetectCameraStreamsUseCase
+import io.github.tiper.vigil.domain.usecase.FindStreamProblemUseCase
 import io.github.tiper.vigil.domain.usecase.FindWebPtzUseCase
 import io.github.tiper.vigil.domain.usecase.GetDetectionKindsUseCase
 import io.github.tiper.vigil.domain.usecase.HearsSoundUseCase
@@ -80,6 +82,7 @@ class CameraEditorViewModel(
     private val setOwnAlerts: SetOwnAlertsUseCase,
     private val setWatchInBackground: SetWatchInBackgroundUseCase,
     private val takePicture: TakeCameraPictureUseCase,
+    private val findStreamProblem: FindStreamProblemUseCase,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(
@@ -194,12 +197,16 @@ class CameraEditorViewModel(
                 ?.firstOrNull { other -> other.isSubStream && other.channel == stream.channel && other.source.protocol == stream.source.protocol }
                 ?.takeIf { !stream.isSubStream }
             val camera = (it.detection as? StreamDetection.Found)?.camera
+            // Found without a sign-in, yet given one for the stream, which won't play without it.
+            val signIn = stream.credentials?.takeIf { _ -> it.form.username.isBlank() }
             it.copy(
                 form = it.form.copy(
                     name = it.form.name.ifBlank { camera ?: stream.name?.takeIf { stream.onvif == null } ?: it.form.address },
                     protocol = stream.source.protocol,
                     url = stream.source.url,
                     previewUrl = sub?.source?.url.orEmpty(),
+                    username = signIn?.username ?: it.form.username,
+                    password = signIn?.password ?: it.form.password,
                 ),
                 selectedStream = stream,
                 onvif = stream.onvif,
@@ -329,9 +336,14 @@ class CameraEditorViewModel(
     }
 
     /** A picture of the camera as the form has it, which may not be saved yet. */
-    suspend fun picture(): ByteArray? {
+    suspend fun picture(): ByteArray? = takePicture(camera())
+
+    /** Why the camera's video won't play, as the form has it; `null` if it does. [picture] may be a still it gives apart from it. */
+    suspend fun streamProblem(): FeedFailure? = findStreamProblem(camera())
+
+    private fun camera(): Camera {
         val (form, onvif) = _state.value.let { it.form to it.onvif }
-        return takePicture(Camera(cameraId ?: CameraId("preview"), form.name, form.toStreamSource().withoutProtectTls(), credentials = form.credentials, onvif = onvif))
+        return Camera(cameraId ?: CameraId("preview"), form.name, form.toStreamSource().withoutProtectTls(), credentials = form.credentials, onvif = onvif, certificate = form.certificate)
     }
 
     private val CameraForm.credentials: Credentials? get() = username.trim().takeIf { it.isNotEmpty() }?.let { Credentials(it, password) }

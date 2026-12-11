@@ -9,7 +9,7 @@ Nothing has been released yet. This is what Vigil does today.
 ### Added
 
 - Live pictures from MJPEG, JPEG-snapshot and RTSP (H.264, H.265) cameras on Android phones, tablets and TVs, iOS, desktop, the web and LG webOS TVs.
-- Adding a camera by its address and sign-in: Vigil asks it over ONVIF, then tries the RTSP addresses of about thirty brands.
+- Adding a camera by its address and sign-in: Vigil asks it over ONVIF, then tries the RTSP addresses of about thirty brands. Before you save it, it says what's wrong if the camera's video doesn't play, even when its still picture shows.
 - A grid, a full-screen wall and a single-camera viewer, with zoom, pan and tilt, saved positions, camera sound and hold to talk.
 - Snapshots and recordings from the viewer, and continuous or on-motion recording with a timeline, kept on the device.
 - Motion and sound alerts, each device's own, with areas to ignore and quiet hours.

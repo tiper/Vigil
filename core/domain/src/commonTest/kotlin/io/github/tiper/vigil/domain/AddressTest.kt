@@ -1,7 +1,9 @@
 package io.github.tiper.vigil.domain
 
+import io.github.tiper.vigil.domain.model.Credentials
 import io.github.tiper.vigil.domain.model.DiscoveredDevice
 import io.github.tiper.vigil.domain.model.hostAndPort
+import io.github.tiper.vigil.domain.model.signIn
 import io.github.tiper.vigil.domain.model.urlHost
 import io.github.tiper.vigil.domain.model.webUrl
 import kotlin.test.Test
@@ -14,6 +16,12 @@ class AddressTest {
         assertEquals("192.168.1.20" to 8000, hostAndPort("http://192.168.1.20:8000/onvif"))
         assertEquals("cam.local" to 554, hostAndPort("rtsp://u:p@cam.local:554/x"))
         assertEquals("fe80::1" to 554, hostAndPort("[fe80::1]:554"))
+    }
+
+    @Test
+    fun aPasswordPastedWithAnAtSignIsNotTheHost() {
+        assertEquals("192.0.2.20" to 554, hostAndPort("rtsp://admin:p@ss@192.0.2.20:554/live"))
+        assertEquals(Credentials("admin", "p@ss"), signIn("rtsp://admin:p@ss@192.0.2.20:554/live"))
     }
 
     @Test

@@ -74,20 +74,25 @@ internal class OnvifClient(private val soap: OnvifSoapClient) {
 
     private suspend fun profile(profile: XmlElement, services: Endpoints, deviceUrl: String, credentials: Credentials?, ptzUnlinked: Boolean): OnvifProfile? = coroutineScope {
         val token = profile.attributes["token"] ?: return@coroutineScope null
-        val resolution = (profile.child("VideoEncoderConfiguration") ?: profile.path("Configurations", "VideoEncoder"))?.child("Resolution")
+        val encoder = profile.child("VideoEncoderConfiguration") ?: profile.path("Configurations", "VideoEncoder")
+        val resolution = encoder?.child("Resolution")
         val stream = async { mediaUri(services, UriKind.STREAM, token, credentials) }
         val snapshot = async { mediaUri(services, UriKind.SNAPSHOT, token, credentials) }
+        val rtsp = stream.await()?.let(::splitCredentials)
+        val still = snapshot.await()?.let(::splitCredentials)
         OnvifProfile(
             token = token,
             name = profile.child("Name")?.text?.ifEmpty { null } ?: token,
             // Some servers (Dafang Hacks') say 0 × 0 for a size they don't know.
             width = resolution?.child("Width")?.text?.toIntOrNull()?.takeIf { it > 0 },
             height = resolution?.child("Height")?.text?.toIntOrNull()?.takeIf { it > 0 },
-            rtspUrl = stream.await()?.let { withHostOf(splitCredentials(it).first, deviceUrl, keepPort = true) },
-            snapshotUrl = snapshot.await()?.let { withHostOf(splitCredentials(it).first, deviceUrl, keepPort = true) },
+            rtspUrl = rtsp?.let { withHostOf(it.first, deviceUrl, keepPort = true) },
+            snapshotUrl = still?.let { withHostOf(it.first, deviceUrl, keepPort = true) },
             supportsPtz = services.ptz != null && (ptzUnlinked || profile.ptzConfiguration != null),
             videoSource = (profile.child("VideoSourceConfiguration") ?: profile.path("Configurations", "VideoSource"))
                 ?.child("SourceToken")?.text?.ifEmpty { null },
+            encoding = encoder?.child("Encoding")?.text?.ifEmpty { null },
+            credentials = rtsp?.second ?: still?.second,
         )
     }
 

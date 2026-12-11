@@ -11,6 +11,8 @@ data class DetectedStream(
     val onvif: OnvifBinding? = null,
     /** Which of a recorder's channels it shows; `null` for a camera with only one. */
     val channel: String? = null,
+    /** The sign-in the camera gave with the stream's address, for a user who typed none. */
+    val credentials: Credentials? = null,
 )
 
 /** [this] split by channel, each main stream first; a camera's streams make one channel. */
@@ -18,14 +20,17 @@ fun List<DetectedStream>.byChannel(): List<List<DetectedStream>> = groupBy { it.
 
 /**
  * The streams of [this] device's profiles, channel by channel, each channel's biggest first:
- * over RTSP, or as snapshots where it [playsRtsp] not.
+ * over RTSP, or as snapshots where it [playsRtsp] not. Profiles whose video Vigil can't play, such
+ * as Motion JPEG over RTSP, are left out of a channel that has one it can, and are snapshots otherwise.
  */
 fun OnvifDevice.streams(playsRtsp: Boolean): List<DetectedStream> {
-    val channels = profiles.map { it.videoSource }.distinct()
-    val streams = profiles
+    val playable = profiles.filter { it.rtspUrl != null && it.isVideoPlayable }.map { it.videoSource }.toSet()
+    val usable = profiles.filter { it.isVideoPlayable || !playsRtsp || it.videoSource !in playable }
+    val channels = usable.map { it.videoSource }.distinct()
+    val streams = usable
         .sortedWith(compareBy({ channels.indexOf(it.videoSource) }, { -(it.width ?: 0) * (it.height ?: 0) }))
         .mapNotNull { profile ->
-            val rtspUrl = profile.rtspUrl?.takeIf { playsRtsp || profile.snapshotUrl == null }
+            val rtspUrl = profile.rtspUrl?.takeIf { profile.isVideoPlayable && (playsRtsp || profile.snapshotUrl == null) }
             val source = rtspUrl?.let(StreamSource::Rtsp) ?: profile.snapshotUrl?.let(StreamSource::Snapshot) ?: return@mapNotNull null
             DetectedStream(
                 source = source,
@@ -34,6 +39,7 @@ fun OnvifDevice.streams(playsRtsp: Boolean): List<DetectedStream> {
                 height = profile.height,
                 onvif = OnvifBinding(deviceServiceUrl, profile.token, profile.supportsPtz),
                 channel = profile.videoSource.takeIf { channels.size > 1 },
+                credentials = profile.credentials,
             )
         }
     // Every stream after the first of its channel is a smaller one.

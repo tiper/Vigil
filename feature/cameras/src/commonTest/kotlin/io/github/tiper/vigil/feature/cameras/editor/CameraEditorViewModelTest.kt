@@ -2,7 +2,10 @@ package io.github.tiper.vigil.feature.cameras.editor
 
 import io.github.tiper.vigil.domain.model.Camera
 import io.github.tiper.vigil.domain.model.CameraBrand
+import io.github.tiper.vigil.domain.model.CameraFeed
 import io.github.tiper.vigil.domain.model.CameraId
+import io.github.tiper.vigil.domain.model.Credentials
+import io.github.tiper.vigil.domain.model.FeedFailure
 import io.github.tiper.vigil.domain.model.OnvifBinding
 import io.github.tiper.vigil.domain.model.OnvifDevice
 import io.github.tiper.vigil.domain.model.OnvifProfile
@@ -16,6 +19,7 @@ import io.github.tiper.vigil.domain.model.WebPtzBrand
 import io.github.tiper.vigil.domain.usecase.AddCameraChannelsUseCase
 import io.github.tiper.vigil.domain.usecase.DeleteCameraUseCase
 import io.github.tiper.vigil.domain.usecase.DetectCameraStreamsUseCase
+import io.github.tiper.vigil.domain.usecase.FindStreamProblemUseCase
 import io.github.tiper.vigil.domain.usecase.FindWebPtzUseCase
 import io.github.tiper.vigil.domain.usecase.GetDetectionKindsUseCase
 import io.github.tiper.vigil.domain.usecase.HearsSoundUseCase
@@ -51,6 +55,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -63,6 +68,7 @@ class CameraEditorViewModelTest {
     private val settings = FakeSettings()
     private val onvif = FakeOnvif()
     private val web = FakeWebPtz()
+    private val feeds = FakeFeeds()
     private var decodesVideo = false
 
     @BeforeTest
@@ -91,6 +97,7 @@ class CameraEditorViewModelTest {
         setOwnAlerts = SetOwnAlertsUseCase(settings),
         setWatchInBackground = SetWatchInBackgroundUseCase(settings),
         takePicture = TakeCameraPictureUseCase(FakeFeeds(ending = true), onvif, FakeKeyframes(decodesVideo)),
+        findStreamProblem = FindStreamProblemUseCase(feeds),
     )
 
     /** A camera with a main stream and a smaller one for grids. */
@@ -121,6 +128,30 @@ class CameraEditorViewModelTest {
         assertEquals(Protocol.Rtsp, form.protocol)
         assertEquals(found(editor).first(), editor.state.value.selectedStream)
         assertEquals("main", editor.state.value.onvif?.profileToken)
+    }
+
+    @Test
+    fun aSignInTheCameraGivesWithItsStreamIsKeptUnlessTheUserTypedOne() = runTest {
+        onvif.device = device.copy(profiles = device.profiles.map { it.copy(credentials = Credentials("viewer", "given")) })
+        suspend fun signInAfter(username: String, password: String): Pair<String, String> {
+            val editor = editor()
+            editor.updateForm { it.copy(address = "192.168.1.20", username = username, password = password) }
+            editor.detect()
+            return editor.state.value.form.let { it.username to it.password }
+        }
+        assertEquals("viewer" to "given", signInAfter("", ""))
+        assertEquals("admin" to "typed", signInAfter("admin", "typed"))
+    }
+
+    @Test
+    fun aStreamThatRefusesTheSignInIsSaidBeforeItsSaved() = runTest {
+        onvif.device = device
+        feeds.feed = flowOf(CameraFeed.Connecting, CameraFeed.Failed(FeedFailure.WrongPassword))
+        val editor = editor()
+        editor.updateForm { it.copy(address = "192.168.1.20") }
+        editor.detect()
+        advanceUntilIdle()
+        assertEquals(FeedFailure.WrongPassword, editor.streamProblem())
     }
 
     @Test

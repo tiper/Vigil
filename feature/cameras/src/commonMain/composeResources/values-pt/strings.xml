@@ -113,6 +113,7 @@
     <string name="previous_page">Página anterior</string>
     <string name="camera_preview">O que a câmara vê</string>
     <string name="camera_preview_none">Ainda sem imagem. Pode guardá-la na mesma.</string>
+    <string name="camera_preview_no_video">O vídeo não foi reproduzido: %1$s.</string>
     <string name="motion_clips">Guardar um vídeo de cada evento</string>
     <string name="motion_clips_body">Cerca de 20 segundos, com as tuas gravações, a começar pouco antes do movimento ou do som. Mantém o Vigil ligado à câmara.</string>
     <string name="sound_alerts">Alertas de som</string>

@@ -2,6 +2,7 @@ package io.github.tiper.vigil.data.onvif
 
 import io.github.tiper.vigil.data.remote.AuthenticatedHttpClients
 import io.github.tiper.vigil.data.remote.CameraHttpDataSource
+import io.github.tiper.vigil.domain.model.Credentials
 import io.github.tiper.vigil.domain.model.Detection
 import io.github.tiper.vigil.domain.model.PtzVelocity
 import io.ktor.client.HttpClient
@@ -15,6 +16,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertFails
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
@@ -89,6 +91,52 @@ class OnvifClientTest {
         assertEquals(tokens, profiles.map { it.token })
         assertEquals("rtsp://10.0.0.5/live", profiles.first().rtspUrl)
         assertEquals("http://10.0.0.5/still", profiles.last().snapshotUrl)
+    }
+
+    /** What [uri], as the camera words it, comes out as, with the sign-in found in it. */
+    private suspend fun streamAt(uri: String) = client(
+        answers = arrayOf(
+            "GetProfiles" to "<GetProfilesResponse>${profile("main")}</GetProfilesResponse>",
+            "GetStreamUri" to "<GetStreamUriResponse><MediaUri><Uri>${uri.xmlEscaped()}</Uri></MediaUri></GetStreamUriResponse>",
+        ),
+    ).inspect(device, null).profiles.single()
+
+    @Test
+    fun aStreamsAddressIsKeptToTheLetterButForItsHost() = runTest {
+        val addresses = listOf(
+            ":554/cam/realmonitor?channel=1&subtype=0&unicast=true&proto=Onvif",
+            ":554/Streaming/Channels/101?transportmode=unicast&profile=Profile_1",
+            ":554/user=admin_password=tlJwpbo6_channel=1_stream=0.sdp?real_stream",
+            "/onvif-media/media.amp?profile=profile_1_h264&sessiontimeout=60&streamtype=unicast",
+            ":8554//live//ch0",
+            ":554/?inst=1",
+            "/live?",
+            "/live/",
+            "/media/video1?x=a%2Fb+c&y=",
+            "/ch:1/@main;tcp?list=1|2&path=/x/y",
+            "",
+        )
+        assertEquals(addresses.map { "rtsp://10.0.0.5$it" }, addresses.map { streamAt("rtsp://192.168.1.10$it").rtspUrl })
+    }
+
+    @Test
+    fun theSignInInAStreamsAddressIsKeptApartFromIt() = runTest {
+        val stream = streamAt("rtsp://viewer:p%40ss@192.168.1.10:554/live")
+        assertEquals("rtsp://10.0.0.5:554/live", stream.rtspUrl)
+        assertEquals(Credentials("viewer", "p@ss"), stream.credentials)
+        assertNull(streamAt("rtsp://192.168.1.10:554/live").credentials)
+    }
+
+    @Test
+    fun aProfileSaysHowItsVideoIsEncoded() = runTest {
+        fun encoder(encoding: String) = """<Profiles token="$encoding"><VideoEncoderConfiguration><Encoding>$encoding</Encoding></VideoEncoderConfiguration></Profiles>"""
+        val client = client(
+            answers = arrayOf(
+                "GetProfiles" to "<GetProfilesResponse>${encoder("JPEG")}${encoder("H264")}${profile("unsaid")}</GetProfilesResponse>",
+                "GetStreamUri" to "<GetStreamUriResponse><MediaUri><Uri>rtsp://10.0.0.5/live</Uri></MediaUri></GetStreamUriResponse>",
+            ),
+        )
+        assertEquals(listOf("JPEG", "H264", null), client.inspect(device, null).profiles.map { it.encoding })
     }
 
     @Test
