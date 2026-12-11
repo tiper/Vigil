@@ -1,6 +1,9 @@
 package io.github.tiper.vigil.data.rtsp
 
+import io.github.tiper.vigil.data.repository.DefaultRtspProbeRepository
+import io.github.tiper.vigil.domain.model.Credentials
 import io.github.tiper.vigil.domain.model.LumaFrame
+import io.github.tiper.vigil.domain.model.RtspProbeResult
 import io.github.tiper.vigil.domain.model.StreamTrial
 import io.github.tiper.vigil.domain.service.KeyframeDecoder
 import io.github.tiper.vigil.rtsp.RtspClient
@@ -17,6 +20,7 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.Channel
@@ -94,6 +98,25 @@ class StreamWatchTest {
         assertEquals(StreamTrial.NotFound, tryOut(FakeCamera(backgroundScope, refusing = "DESCRIBE" to "404 Not Found")))
         assertEquals(StreamTrial.Unauthorized, tryOut(FakeCamera(backgroundScope, refusing = "DESCRIBE" to "401 Unauthorized")))
         assertEquals(StreamTrial.Refused, tryOut(FakeCamera(backgroundScope, refusing = "SETUP" to "453 Not Enough Bandwidth")))
+        assertEquals(StreamTrial.Refused, tryOut(FakeCamera(backgroundScope, refusing = "DESCRIBE" to "503 Service Unavailable")))
+    }
+
+    @Test
+    fun aUserTheCameraForbidsIsTakenForARefusedSignIn() = runTest {
+        val camera = FakeCamera(backgroundScope, refusing = "DESCRIBE" to "403 Forbidden")
+        assertEquals(StreamTrial.Unauthorized, tryOut(camera))
+        assertEquals(1, camera.requests.count { it == "DESCRIBE" })
+    }
+
+    @Test
+    fun describingSaysWhenTheCameraForbidsOrIsFull() = runTest {
+        suspend fun described(status: String) =
+            DefaultRtspProbeRepository(FakeCamera(backgroundScope, refusing = "DESCRIBE" to status), Dispatchers.Unconfined, Decoder(null))
+                .probe("rtsp://192.0.2.5/live", Credentials("admin", "secret"))
+        assertEquals(RtspProbeResult.Forbidden, described("403 Forbidden"))
+        assertEquals(RtspProbeResult.Busy, described("453 Not Enough Bandwidth"))
+        assertEquals(RtspProbeResult.Busy, described("503 Service Unavailable"))
+        assertEquals(RtspProbeResult.NotFound, described("404 Not Found"))
     }
 
     @Test

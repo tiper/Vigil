@@ -210,6 +210,22 @@ class CameraEditorViewModelTest {
     }
 
     @Test
+    fun aStreamDetectionJustTriedIsNotOpenedAgainForItsProblem() = runTest {
+        onvif.device = device
+        rtsp = Playing { played(1920, 1080) }
+        feeds.feed = flowOf(CameraFeed.Connecting, CameraFeed.Failed(FeedFailure.WrongPassword))
+        val editor = editor()
+        editor.updateForm { it.copy(address = "192.168.1.20") }
+        editor.detect()
+        advanceUntilIdle()
+        assertNull(editor.streamProblem())
+
+        // An address typed over it is the user's, never tried.
+        editor.updateForm { it.copy(url = "rtsp://192.168.1.20/other") }
+        assertEquals(FeedFailure.WrongPassword, editor.streamProblem())
+    }
+
+    @Test
     fun theSearchSaysWhichStreamItTriesAndStopsWhenAsked() = runTest {
         onvif.device = device
         var letGo = false

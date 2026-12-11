@@ -142,6 +142,7 @@ class DetectCameraStreamsUseCase(private val onvif: OnvifRepository, private val
                 when (val typed = describe(base + path)) {
                     is RtspProbeResult.Unreachable -> return null
                     RtspProbeResult.Unauthorized -> return StreamDetection.WrongCredentials
+                    RtspProbeResult.Forbidden, RtspProbeResult.Busy -> return turnedAway(typed)
                     is RtspProbeResult.Video -> if (typed.isPlayable) settle(listOf(stream(base + path, typed)))?.let { return it }
                     RtspProbeResult.NotFound -> Unit
                 }
@@ -151,6 +152,7 @@ class DetectCameraStreamsUseCase(private val onvif: OnvifRepository, private val
             when (val any = describe("$base/vigil-probe")) {
                 is RtspProbeResult.Unreachable -> return null
                 RtspProbeResult.Unauthorized -> return StreamDetection.WrongCredentials
+                RtspProbeResult.Forbidden, RtspProbeResult.Busy -> return turnedAway(any)
                 is RtspProbeResult.Video -> {
                     if (!any.isPlayable) return StreamDetection.UnsupportedCodec(any.codec)
                     settle(listOf(stream("$base/", any)))?.let { return it }
@@ -172,6 +174,8 @@ class DetectCameraStreamsUseCase(private val onvif: OnvifRepository, private val
                     if (path != likely && (answers.isEmpty() || !asked.add(path))) continue
                     when (val answer = describe(base + path)) {
                         RtspProbeResult.Unauthorized -> return StreamDetection.WrongCredentials
+                        // Each further path would be one more refusal, which may lock the account, or would wait for a place too.
+                        RtspProbeResult.Forbidden, RtspProbeResult.Busy -> return turnedAway(answer)
                         // A camera that stopped answering is left alone.
                         is RtspProbeResult.Unreachable -> if (++silent == MAX_SILENCES) return null
                         RtspProbeResult.NotFound -> silent = 0
@@ -189,6 +193,9 @@ class DetectCameraStreamsUseCase(private val onvif: OnvifRepository, private val
             }
             return null
         }
+
+        private fun turnedAway(answer: RtspProbeResult) =
+            StreamDetection.TurnedAway(if (answer == RtspProbeResult.Busy) FeedFailure.Busy else FeedFailure.NotAllowed)
 
         private fun stream(url: String, video: RtspProbeResult.Video, brand: String? = null, isSubStream: Boolean = false) =
             DetectedStream(StreamSource.Rtsp(url), brand, isSubStream, video.width, video.height)
@@ -210,20 +217,23 @@ class DetectCameraStreamsUseCase(private val onvif: OnvifRepository, private val
 
         /** Plays each of [streams] in turn; returns the end of the search if the camera turns the sign-in down. */
         private suspend fun tryOut(streams: List<DetectedStream>): StreamDetection? {
-            val playable = streams.filter { it.source is StreamSource.Rtsp }.map { it.source.url }.distinct().filter { it !in trials }
+            val playable = streams.filter { it.source is StreamSource.Rtsp }.distinctBy { it.source.url }.filter { it.source.url !in trials }
             val gone = HashSet<String>()
-            playable.forEachIndexed { index, url ->
+            playable.forEachIndexed { index, stream ->
+                val url = stream.source.url
+                // The camera's own sign-in for the stream, given with its address, where the user typed none.
+                val signIn = credentials ?: stream.credentials
                 val server = url.substringAfter("://").substringBefore('/')
                 if (server in gone) {
                     trials[url] = StreamTrial.Unreachable
                     return@forEachIndexed
                 }
                 onTrial(index + 1, playable.size)
-                var trial = rtsp.tryOut(url, credentials)
+                var trial = rtsp.tryOut(url, signIn)
                 if (trial == StreamTrial.Refused) {
                     // The camera may not have let go of the last connection yet.
                     delay(SESSION_REST)
-                    trial = rtsp.tryOut(url, credentials)
+                    trial = rtsp.tryOut(url, signIn)
                 }
                 when (trial) {
                     StreamTrial.Unauthorized -> return StreamDetection.WrongCredentials

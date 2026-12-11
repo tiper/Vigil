@@ -354,7 +354,9 @@ class CameraEditorViewModel(
     /** Why the camera's video won't play, as the form has it; `null` if it does. [picture] may be a still it gives apart from it. */
     suspend fun streamProblem(): FeedFailure? {
         signInSettled()
-        return findStreamProblem(camera())
+        // A stream detection just played was tested then, and the list says how it did: once is enough for the camera.
+        val tested = _state.value.selectedStream?.takeIf { it.trial != null && it.source.url == _state.value.form.url.trim() }
+        return if (tested != null) null else findStreamProblem(camera())
     }
 
     /** Whether the camera has been looked at yet, and with which sign-in last. */

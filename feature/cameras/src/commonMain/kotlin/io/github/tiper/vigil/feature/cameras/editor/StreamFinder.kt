@@ -78,7 +78,9 @@ import io.github.tiper.vigil.feature.cameras.resources.trial_unsteady
 import io.github.tiper.vigil.feature.cameras.resources.trial_unsupported
 import io.github.tiper.vigil.feature.cameras.resources.trying_stream
 import io.github.tiper.vigil.ui.components.ProblemText
+import io.github.tiper.vigil.ui.feed.hint
 import io.github.tiper.vigil.ui.feed.summary
+import io.github.tiper.vigil.ui.feed.title
 import org.jetbrains.compose.resources.stringResource
 
 /** The camera's IP address and, if it isn't a usual one, its port. */
@@ -148,6 +150,10 @@ internal fun StreamFinder(state: CameraEditorUiState, viewModel: CameraEditorVie
                 }
                 else -> ProblemText(otherNetwork ?: stringResource(Res.string.detect_unreachable))
             }
+        }
+        is StreamDetection.TurnedAway -> {
+            ProblemText(detection.failure.title())
+            Text(detection.failure.hint(), style = MaterialTheme.typography.bodySmall)
         }
         is StreamDetection.UnsupportedCodec -> ProblemText(stringResource(Res.string.detect_unsupported, detection.codec))
         StreamDetection.NotFound -> {

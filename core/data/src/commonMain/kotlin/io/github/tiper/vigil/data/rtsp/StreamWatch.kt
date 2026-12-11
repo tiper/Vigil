@@ -97,7 +97,9 @@ internal suspend fun RtspClient.tryOut(keyframes: KeyframeDecoder, clock: TimeSo
         throw e
     } catch (e: Exception) {
         return when ((e as? RtspException)?.reason) {
-            RtspException.Reason.Unauthorized -> StreamTrial.Unauthorized
+            // A refusal that may be a lockout: no other stream is asked for after it.
+            RtspException.Reason.Unauthorized, RtspException.Reason.Forbidden -> StreamTrial.Unauthorized
+            RtspException.Reason.Busy -> StreamTrial.Refused
             RtspException.Reason.NotFound -> StreamTrial.NotFound
             RtspException.Reason.Untrusted -> null
             RtspException.Reason.Refused, RtspException.Reason.UnknownHost -> StreamTrial.Unreachable

@@ -2,6 +2,7 @@ package io.github.tiper.vigil.domain
 
 import io.github.tiper.vigil.domain.model.Credentials
 import io.github.tiper.vigil.domain.model.DetectedStream
+import io.github.tiper.vigil.domain.model.FeedFailure
 import io.github.tiper.vigil.domain.model.OnvifDevice
 import io.github.tiper.vigil.domain.model.OnvifProfile
 import io.github.tiper.vigil.domain.model.RtspProbeResult
@@ -72,6 +73,47 @@ class StreamTrialsTest {
 
         assertEquals(StreamDetection.WrongCredentials, detect(camera))
         assertEquals(1, refusals)
+    }
+
+    @Test
+    fun aCameraThatForbidsTheUserIsNotAskedForAnotherPath() = runTest {
+        var asked = 0
+        val camera = object : FakeCamera() {
+            override suspend fun probe(url: String, credentials: Credentials?): RtspProbeResult =
+                if ("vigil-probe" in url) RtspProbeResult.NotFound else RtspProbeResult.Forbidden.also { asked++ }
+        }
+
+        assertEquals(StreamDetection.TurnedAway(FeedFailure.NotAllowed), detect(camera))
+        assertEquals(1, asked)
+    }
+
+    @Test
+    fun aCameraWithNoRoomToDescribeIsNotAskedForEveryPath() = runTest {
+        var asked = 0
+        val camera = object : FakeCamera() {
+            override suspend fun probe(url: String, credentials: Credentials?): RtspProbeResult = RtspProbeResult.Busy.also { asked++ }
+        }
+
+        assertEquals(StreamDetection.TurnedAway(FeedFailure.Busy), detect(camera))
+        assertEquals(1, asked)
+    }
+
+    @Test
+    fun theSignInACameraGivesWithItsStreamIsUsedToTryIt() = runTest {
+        val given = Credentials("viewer", "given")
+        val signIns = mutableListOf<Credentials?>()
+        val camera = object : FakeCamera("/main" to played(1920, 1080)) {
+            override suspend fun tryOut(url: String, credentials: Credentials?): StreamTrial? = super.tryOut(url, credentials).also { signIns += credentials }
+        }
+        val onvif = FakeOnvif { url ->
+            if (":80/" !in url) error("Connection refused")
+            OnvifDevice(url, "Acme", "X1", listOf(OnvifProfile("main", "Main", 1920, 1080, "rtsp://192.0.2.5:554/main", null, supportsPtz = false, credentials = given)))
+        }
+
+        DetectCameraStreamsUseCase(onvif, camera)("192.0.2.5", null, Credentials("", ""))
+        DetectCameraStreamsUseCase(onvif, camera)("192.0.2.5", null, admin)
+
+        assertEquals(listOf<Credentials?>(given, admin), signIns)
     }
 
     @Test

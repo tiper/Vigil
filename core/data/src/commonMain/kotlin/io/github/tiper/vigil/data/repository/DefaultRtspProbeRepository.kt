@@ -44,7 +44,11 @@ internal class DefaultRtspProbeRepository(
             when (val probe = withContext(ioDispatcher) { client.probe() }) {
                 is RtspProbe.Video -> RtspProbeResult.Video(probe.codec, probe.width, probe.height)
                 RtspProbe.Unauthorized -> RtspProbeResult.Unauthorized
-                is RtspProbe.NotFound -> RtspProbeResult.NotFound
+                is RtspProbe.NotFound -> when (probe.status) {
+                    403 -> RtspProbeResult.Forbidden
+                    453, 503 -> RtspProbeResult.Busy
+                    else -> RtspProbeResult.NotFound
+                }
             }
         } catch (e: TimeoutCancellationException) {
             unreachable(url, "The camera didn't answer", FeedFailure.Unreachable)

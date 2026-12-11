@@ -68,6 +68,12 @@ sealed interface StreamDetection {
     /** The camera streams video Vigil can't play yet, such as H.265. */
     data class UnsupportedCodec(val codec: String) : StreamDetection
 
+    /**
+     * The camera answered and turned Vigil away, so nothing else was asked of it: [failure] is
+     * [FeedFailure.NotAllowed] or [FeedFailure.Busy].
+     */
+    data class TurnedAway(val failure: FeedFailure) : StreamDetection
+
     /** The camera answered, but not at any address Vigil knows. */
     data object NotFound : StreamDetection
 }
@@ -80,6 +86,12 @@ sealed interface RtspProbeResult {
     }
 
     data object Unauthorized : RtspProbeResult
+
+    /** The camera knows the user but won't let them watch, or has locked them out for a while. */
+    data object Forbidden : RtspProbeResult
+
+    /** The camera can't take another viewer now. */
+    data object Busy : RtspProbeResult
 
     data object NotFound : RtspProbeResult
 
