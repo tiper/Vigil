@@ -33,6 +33,12 @@ class RtspException(message: String, val reason: Reason = Reason.Dropped, val ce
         /** The camera's name couldn't be looked up. */
         UnknownHost,
         Unauthorized,
+
+        /** The camera knows the user, but won't let them, or anyone for a while: 403. */
+        Forbidden,
+
+        /** The camera can't serve another viewer now: 453 and 503. */
+        Busy,
         NotFound,
         Unsupported,
         Dropped,

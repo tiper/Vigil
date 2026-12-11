@@ -31,4 +31,54 @@ class AuthenticationTest {
         assertEquals("Basic dTpw", Authenticator.forChallenges(listOf("""Basic realm="cam""""), "u", "p")!!.authorization("DESCRIBE", "rtsp://x/"))
         assertNull(Authenticator.forChallenges(listOf("Negotiate"), "u", "p"))
     }
+
+    /** The example RFC 7616 gives for both algorithms, whose challenges differ in nothing else. */
+    private fun rfc7616(algorithm: String) = """Digest realm="http-auth@example.org", qop="auth, auth-int", algorithm=$algorithm, """ +
+        """nonce="7ypf/xlj9XXwfDPEoM4URrv/xwf94BcCAzFZH4GiTo0v", opaque="FQhe/qaU925kfnzjCev0ciny7QMkPqMAFRtzCUYo5tdS""""
+
+    private fun signed(vararg challenges: String) =
+        Authenticator.forChallenges(challenges.toList(), "Mufasa", "Circle of Life") { "f2/wE4q74E6zIJEtWaHKaf5wv/H5QzzpXusqGemxURZJ" }
+            ?.authorization("GET", "/dir/index.html")
+
+    @Test
+    fun digestMatchesTheRfc7616ExampleInEitherAlgorithm() {
+        val md5 = signed(rfc7616("MD5"))!!
+        assertTrue("""response="8ca523f5e9506fed4657c9700eebdbec"""" in md5, md5)
+        val sha256 = signed(rfc7616("SHA-256"))!!
+        assertTrue("""response="753927fa0e85d155564e2e272a28d1802ca10daf4496794697cf8db5856cb6c1"""" in sha256, sha256)
+        assertTrue("algorithm=SHA-256" in sha256, sha256)
+    }
+
+    @Test
+    fun signsWithAnAlgorithmItKnowsWhicheverComesFirst() {
+        val unknown = rfc7616("SHA-512-256")
+        assertEquals(signed(rfc7616("MD5")), signed(unknown, rfc7616("MD5")))
+        assertNull(signed(unknown))
+        assertEquals("Basic TXVmYXNhOkNpcmNsZSBvZiBMaWZl", signed(unknown, """Basic realm="cam""""))
+    }
+
+    @Test
+    fun readsChallengesThatShareAHeader() {
+        assertEquals(signed(rfc7616("MD5")), signed("""Basic realm="cam", """ + rfc7616("MD5")))
+        assertEquals(signed(rfc7616("MD5")), signed(rfc7616("MD5") + """, Basic realm="cam""""))
+        assertEquals(signed(rfc7616("SHA-256")), signed(rfc7616("SHA-256") + ", " + rfc7616("MD5")))
+    }
+
+    @Test
+    fun aSessionAlgorithmMixesInTheNonces() {
+        // RFC 7616's A1 for "-sess": H(user:realm:password):nonce:cnonce.
+        val cnonce = "f2/wE4q74E6zIJEtWaHKaf5wv/H5QzzpXusqGemxURZJ"
+        val nonce = "7ypf/xlj9XXwfDPEoM4URrv/xwf94BcCAzFZH4GiTo0v"
+        val ha1 = Md5.hex(Md5.hex("Mufasa:http-auth@example.org:Circle of Life") + ":$nonce:$cnonce")
+        val response = Md5.hex("$ha1:$nonce:00000001:$cnonce:auth:${Md5.hex("GET:/dir/index.html")}")
+        val header = signed(rfc7616("MD5-sess"))!!
+        assertTrue("""response="$response"""" in header, header)
+    }
+
+    @Test
+    fun aUserNameWithQuotesStaysOneValue() {
+        val header = Authenticator.forChallenges(listOf("""Digest realm="cam", nonce="n""""), """a"b\c""", "p")!!.authorization("DESCRIBE", "rtsp://x/")
+        assertTrue("""username="a\"b\\c", realm="cam"""" in header, header)
+        assertTrue(Md5.hex("""${Md5.hex("""a"b\c:cam:p""")}:n:${Md5.hex("DESCRIBE:rtsp://x/")}""") in header, header)
+    }
 }

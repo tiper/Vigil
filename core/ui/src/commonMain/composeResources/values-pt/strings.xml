@@ -12,6 +12,10 @@
     <string name="feed_untrusted_hint">Este dispositivo não confia no certificado HTTPS da câmara. Use o endereço http:// ou o stream RTSP.</string>
     <string name="feed_wrong_password">Nome de utilizador ou palavra-passe errados</string>
     <string name="feed_wrong_password_hint">O Vigil volta a tentar dentro de alguns minutos, para a câmara não bloquear a conta.</string>
+    <string name="feed_not_allowed">A câmara não deixa este utilizador ver</string>
+    <string name="feed_not_allowed_hint">Confirme na câmara o que este utilizador pode fazer. Depois de várias palavras-passe erradas, também pode bloqueá-lo durante algum tempo. O Vigil volta a tentar dentro de alguns minutos.</string>
+    <string name="feed_busy">A câmara não aceita mais ninguém a ver agora</string>
+    <string name="feed_busy_hint">Feche-a noutras aplicações ou dispositivos que a estejam a ver. O Vigil continua a tentar.</string>
     <string name="feed_not_found">Este stream não existe na câmara</string>
     <string name="feed_not_found_hint">Confirme o endereço da câmara nas definições.</string>
     <string name="feed_unsupported">Não é possível reproduzir o vídeo desta câmara</string>

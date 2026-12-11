@@ -301,6 +301,41 @@ class RtspClientTest {
         assertEquals(3, client.pictures().take(3).toList().size)
     }
 
+    @Test
+    fun aCameraThatWantsANewNonceForEveryRequestIsGivenIt() = runTest {
+        val camera = FakeCamera("secret", audio = true, oneTimeNonces = true)
+        assertEquals(4, RtspClient("rtsp://cam.local/live", "admin", "secret", connector = camera).media().take(5).toList().count { it !is MediaTracks })
+        assertEquals(listOf("DESCRIBE", "DESCRIBE", "SETUP", "SETUP", "SETUP", "SETUP", "PLAY", "PLAY", "TEARDOWN"), camera.requests.map { it.method })
+    }
+
+    @Test
+    fun aKeepAliveRefusedForItsNonceIsSentAgainWithTheNewOne() = runTest {
+        val camera = FakeCamera("secret", streaming = backgroundScope, oneTimeNonces = true)
+        val sent = keepAlives(camera).filter { it != "PLAY" }
+        assertEquals(listOf("OPTIONS", "GET_PARAMETER", "GET_PARAMETER", "GET_PARAMETER", "GET_PARAMETER"), sent)
+    }
+
+    @Test
+    fun aWrongPasswordIsTriedOnceEvenWhereEveryRefusalHasItsOwnNonce() = runTest {
+        val camera = FakeCamera("secret", oneTimeNonces = true)
+        val error = assertFailsWith<RtspException> { RtspClient("rtsp://cam.local/live", "admin", "nope", connector = camera).pictures().toList() }
+        assertEquals(RtspException.Reason.Unauthorized, error.reason)
+        assertEquals(listOf(false, true), camera.requests.map { "authorization" in it.headers })
+    }
+
+    @Test
+    fun refusalsThatAreNotAboutThePasswordSayWhatTheyAre() = runTest {
+        suspend fun reason(setup: String) = assertFailsWith<RtspException> {
+            RtspClient("rtsp://cam.local/live", "admin", "secret", connector = FakeCamera("secret", setup = setup)).pictures().toList()
+        }.reason
+        assertEquals(RtspException.Reason.Busy, reason("453 Not Enough Bandwidth"))
+        assertEquals(RtspException.Reason.Busy, reason("503 Service Unavailable"))
+        assertEquals(RtspException.Reason.Forbidden, reason("403 Forbidden"))
+        assertEquals(RtspException.Reason.NotFound, reason("404 Not Found"))
+        assertEquals(RtspException.Reason.Unsupported, reason("461 Unsupported Transport"))
+        assertEquals(RtspException.Reason.Dropped, reason("500 Internal Server Error"))
+    }
+
     private enum class OptionsFirst { Refuses, HangsUp, SaysNothing, AnswersLate }
 
     /**
@@ -310,6 +345,8 @@ class RtspClientTest {
      * @param nonces whether each connection has its own nonce, which earlier ones' sign-ins don't take.
      * @param hangsUpOnStaleSignIn whether it hangs up on such a sign-in instead of asking again.
      * @param numbersGetParameter whether its answer to GET_PARAMETER has the request's CSeq.
+     * @param oneTimeNonces whether a nonce is good for one request only.
+     * @param setup what it answers SETUP with.
      * @param silentConnections how many connections, the first ones, get no answer to DESCRIBE.
      */
     private class FakeCamera(
@@ -324,6 +361,8 @@ class RtspClientTest {
         private val nonces: Boolean = false,
         private val hangsUpOnStaleSignIn: Boolean = false,
         private val silentConnections: Int = 0,
+        private val oneTimeNonces: Boolean = false,
+        private val setup: String = "200 OK",
     ) : RtspConnector {
         val requests = ArrayList<Request>()
         val sound = ArrayList<ByteArray>()
@@ -335,7 +374,7 @@ class RtspClientTest {
             return Connection(if (nonces) "abc${connections++}" else "abc".also { connections++ }, silent = connections <= silentConnections)
         }
 
-        private inner class Connection(private val nonce: String, private val silent: Boolean) : RtspTransport {
+        private inner class Connection(private var nonce: String, private val silent: Boolean) : RtspTransport {
             private val incoming = Channel<ByteArray>(Channel.UNLIMITED)
             private var pending = ByteArray(0)
             private var asked = false
@@ -362,6 +401,13 @@ class RtspClientTest {
                 val headers = lines.drop(1).associate { it.substringBefore(':').lowercase() to it.substringAfter(':').trim() }
                 requests += Request(method, uri, headers)
                 val cseq = headers.getValue("cseq")
+                if (oneTimeNonces && method in SIGNED) {
+                    val expected = Md5.hex("${Md5.hex("admin:cam:$password")}:$nonce:${Md5.hex("$method:$uri")}")
+                    nonce = "once${requests.size}"
+                    if ("response=\"$expected\"" !in headers["authorization"].orEmpty()) {
+                        return respond(cseq, "401 Unauthorized", "WWW-Authenticate: Digest realm=\"cam\", nonce=\"$nonce\"")
+                    }
+                }
                 when (method) {
                     "OPTIONS" -> if (!silent) {
                         late?.let { respond(it, "401 Unauthorized", "WWW-Authenticate: Digest realm=\"cam\", nonce=\"$nonce\"") }
@@ -379,14 +425,14 @@ class RtspClientTest {
                             optionsFirst == OptionsFirst.AnswersLate && !asked -> late = cseq
                             optionsFirst == OptionsFirst.Refuses && !asked -> respond(cseq, "455 Method Not Valid in This State")
                             optionsFirst == OptionsFirst.HangsUp && !asked -> close()
-                            headers["authorization"]?.contains("response=\"$expected\"") == true ->
+                            oneTimeNonces || headers["authorization"]?.contains("response=\"$expected\"") == true ->
                                 respond(cseq, "200 OK", "Content-Base: rtsp://cam.local/live/", body = sdp("require" in headers))
                             else -> respond(cseq, "401 Unauthorized", "WWW-Authenticate: Digest realm=\"cam\", nonce=\"$nonce\"")
                         }
                     }
                     "SETUP" -> {
                         val channels = if (uri.endsWith("track2")) "2-3" else "0-1"
-                        respond(cseq, "200 OK", "Transport: RTP/AVP/TCP;unicast;interleaved=$channels", "Session: 1234;timeout=60")
+                        respond(cseq, setup, "Transport: RTP/AVP/TCP;unicast;interleaved=$channels", "Session: 1234;timeout=60")
                     }
                     "PLAY" -> {
                         respond(cseq, "200 OK", "Session: 1234")
@@ -437,6 +483,7 @@ class RtspClientTest {
         }
 
         private companion object {
+            val SIGNED = setOf("DESCRIBE", "SETUP", "PLAY", "GET_PARAMETER")
             val SPEAKER_SDP = "m=audio 0 RTP/AVP 0\r\na=control:speaker\r\na=rtpmap:0 PCMU/8000\r\na=sendonly\r\n"
             val SDP = listOf(
                 "v=0", "s=Camera", "t=0 0", "m=video 0 RTP/AVP 96", "a=rtpmap:96 H264/90000",

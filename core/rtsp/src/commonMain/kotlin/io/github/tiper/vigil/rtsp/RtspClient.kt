@@ -190,10 +190,16 @@ class RtspClient(
         private val writing = Mutex()
         private var cseq = 0
         private var sessionId: String? = null
+
+        @Volatile
         private var authenticator: Authenticator? = signIn.takeIf { keepSignIn }
 
         /** Whether the camera took [authenticator] on this connection, or asked for it here. */
         private var signedInHere = false
+
+        /** Whether the camera took [authenticator] on this connection, so a refusal isn't about the password. */
+        @Volatile
+        private var acceptedHere = false
         private var base = address.toString()
 
         /** What keeps the session going; until the camera says what it takes, OPTIONS, which they all do. */
@@ -203,6 +209,9 @@ class RtspClient(
         /** The last keep-alive's CSeq and method, to know its answer by. */
         @Volatile
         private var keepAlive: Pair<Int, String>? = null
+
+        /** Whether the last keep-alive was one sent again with a new nonce. */
+        private var renewed = false
 
         suspend fun play(withAudio: Boolean, onMedia: suspend (RtspMedia) -> Unit) {
             if (optionsFirst) learnKeepAlive(request("OPTIONS", address.toString()))
@@ -291,7 +300,7 @@ class RtspClient(
                 // Only one that then answers was waiting for them.
                 signedIn("DESCRIBE", address.toString(), headers).also { optionsFirst = true }
             }
-            if (first && response.status >= 300 && response.status != 401 && response.status != 404) {
+            if (first && response.status >= 300 && response.status !in CLEAR_REFUSALS) {
                 RtspLog.log { "Asking OPTIONS first" }
                 optionsFirst = true
                 learnKeepAlive(request("OPTIONS", address.toString()))
@@ -310,12 +319,19 @@ class RtspClient(
         }
 
         /** Learns from the answer to a keep-alive what to keep the session going with next. */
-        private fun keptAlive(response: RtspMessage.Response) {
+        private suspend fun keptAlive(response: RtspMessage.Response) {
             val (cseq, method) = keepAlive ?: return
             val answered = response.header("CSeq")?.trim()?.toIntOrNull()
             // One that doesn't say what it answers is taken for this: nothing else is asked while streaming.
             if (answered != null && answered != cseq) return
             keepAlive = null
+            if (response.status == 401 && acceptedHere && !renewed && signAfresh(response)) {
+                // Only its nonce had expired; the session would too, unanswered.
+                renewed = true
+                send(method, base) { keepAlive = it to method }
+                return
+            }
+            renewed = false
             when {
                 method == "OPTIONS" && response.status < 300 -> learnKeepAlive(response)
                 // Some cameras list it and then refuse it.
@@ -425,6 +441,12 @@ class RtspClient(
         private fun checked(method: String, response: RtspMessage.Response): RtspMessage.Response {
             when {
                 response.status == 401 -> throw RtspException("Wrong user name or password", RtspException.Reason.Unauthorized)
+                response.status == 403 -> throw RtspException("$method failed: 403 ${response.reason}".trim(), RtspException.Reason.Forbidden)
+                // Too many viewers for its bandwidth, or not ready to serve one.
+                response.status == 453 || response.status == 503 ->
+                    throw RtspException("$method failed: ${response.status} ${response.reason}".trim(), RtspException.Reason.Busy)
+                // It won't send over the RTSP connection, the only way Vigil takes video.
+                response.status == 461 -> throw RtspException("$method failed: 461 ${response.reason}".trim(), RtspException.Reason.Unsupported)
                 response.status == 404 -> throw RtspException("$method failed: 404 ${response.reason}".trim(), RtspException.Reason.NotFound)
                 response.status >= 300 -> throw RtspException("$method failed: ${response.status} ${response.reason}".trim())
             }
@@ -455,16 +477,29 @@ class RtspClient(
                 if (response.status != 401) response = exchange(method, uri, headers, body)
             }
             if (response.status == 401 && authenticator == null && username != null) {
-                authenticator = Authenticator.forChallenges(response.headers("WWW-Authenticate"), username, password)
-                    ?: throw RtspException("The camera asks for an unsupported kind of sign-in", RtspException.Reason.Unsupported)
+                if (!signAfresh(response)) throw RtspException("The camera asks for an unsupported kind of sign-in", RtspException.Reason.Unsupported)
                 signedInHere = true
+                response = exchange(method, uri, headers, body)
+            }
+            // Some cameras' nonces are good for one request, or expire while in use. A password
+            // refused isn't tried again: some lock the account after a few.
+            if (response.status == 401 && signedInHere && (acceptedHere || Authenticator.isStale(response.headers("WWW-Authenticate"))) && signAfresh(response)) {
                 response = exchange(method, uri, headers, body)
             }
             // Cameras, Vigil's own among them, answer OPTIONS whatever the sign-in, so that says
             // nothing about whether an earlier connection's will do.
-            if (authenticator != null && response.status < 400 && method != "OPTIONS") signedInHere = true
+            if (authenticator != null && response.status < 400 && method != "OPTIONS") {
+                signedInHere = true
+                acceptedHere = true
+            }
             signIn = authenticator.takeIf { response.status != 401 && keepSignIn }
             return response
+        }
+
+        /** Signs what comes next as [refusal] asks; `false` if it asks for nothing Vigil can give. */
+        private fun signAfresh(refusal: RtspMessage.Response): Boolean {
+            authenticator = Authenticator.forChallenges(refusal.headers("WWW-Authenticate"), username ?: return false, password) ?: return false
+            return true
         }
 
         /**
@@ -536,6 +571,9 @@ class RtspClient(
 }
 
 private val VIDEO_TIMEOUT = 20.seconds
+
+/** Answers to DESCRIBE that OPTIONS won't change; asking again would be one more sign-in refused. */
+private val CLEAR_REFUSALS = setOf(401, 403, 404)
 private val SESSION_TIMEOUT = Regex("timeout=(\\d+)")
 private val INTERLEAVED = Regex("interleaved=(\\d+)")
 

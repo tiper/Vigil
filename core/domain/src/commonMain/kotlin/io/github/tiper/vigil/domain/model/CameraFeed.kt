@@ -36,6 +36,12 @@ enum class FeedFailure {
     /** The camera turned down the user name and password. */
     WrongPassword,
 
+    /** The camera won't show this to this user: they aren't allowed to, or it has locked them out for a while. */
+    NotAllowed,
+
+    /** The camera has as many viewers as it can serve, or isn't ready for one yet. */
+    Busy,
+
     /** The camera has no such stream. */
     NotFound,
 
@@ -57,3 +63,6 @@ enum class FeedFailure {
 
 /** Whether no connection was made at all, which is when [otherNetwork] has something to say. */
 val FeedFailure.isNoConnection: Boolean get() = this == FeedFailure.Unreachable || this == FeedFailure.Refused
+
+/** Whether the camera turned the user away. Each attempt can count towards locking the account, so these are far apart. */
+val FeedFailure.isSignInRefused: Boolean get() = this == FeedFailure.WrongPassword || this == FeedFailure.NotAllowed

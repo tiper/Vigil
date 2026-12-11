@@ -6,12 +6,11 @@ import io.ktor.client.plugins.auth.AuthProvider
 import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.http.HttpHeaders
 import io.ktor.http.auth.HttpAuthHeader
-import io.ktor.util.Digest
 
 /**
- * HTTP Digest for where ktor's own can't sign: it needs the platform's MD5, which Apple's
- * platforms don't give it, and throws there. This one signs with Vigil's own, as RTSP does. It
- * answers a challenge only, the way ktor's does, never sending a sign-in unasked.
+ * HTTP Digest signed as RTSP's is. Ktor's own signs with MD5 whatever algorithm the camera asks
+ * for, which is refused like a wrong password, and throws on Apple's platforms, which don't give
+ * it MD5. This one answers a challenge only, the way ktor's does, never sending a sign-in unasked.
  */
 internal class PortableDigestProvider(private val credentials: Credentials) : AuthProvider {
     @Deprecated("Please use sendWithoutRequest function instead", level = DeprecationLevel.ERROR)
@@ -19,17 +18,13 @@ internal class PortableDigestProvider(private val credentials: Credentials) : Au
 
     override fun sendWithoutRequest(request: HttpRequestBuilder): Boolean = false
 
-    override fun isApplicable(auth: HttpAuthHeader): Boolean = auth.authScheme.equals("Digest", ignoreCase = true)
+    /** Not for an algorithm Vigil doesn't have: the camera may offer another way in. */
+    override fun isApplicable(auth: HttpAuthHeader): Boolean = digestAuthorization(auth.render(), "", "", "GET", "/") != null
 
     override suspend fun addRequestHeaders(request: HttpRequestBuilder, authHeader: HttpAuthHeader?) {
         val challenge = authHeader?.render() ?: return
         val uri = request.url.build().encodedPathAndQuery.ifEmpty { "/" }
         val authorization = digestAuthorization(challenge, credentials.username, credentials.password, request.method.value, uri) ?: return
         request.headers[HttpHeaders.Authorization] = authorization
-    }
-
-    companion object {
-        /** Whether ktor's own Digest can sign here: it can wherever the platform has MD5. */
-        val isNeeded: Boolean by lazy { runCatching { Digest("MD5") }.isFailure }
     }
 }
