@@ -76,6 +76,16 @@ class CameraChannelsTest {
     }
 
     @Test
+    fun onlyAStreamFitForGridsIsSavedForThem() = runTest {
+        val repository = FakeCameraRepository()
+        val streams = nvr.streams(playsRtsp = true).map { if (it.name == "ch1-sub") it.copy(isSubStream = false) else it }
+
+        AddCameraChannelsUseCase(SaveCameraUseCase(repository), Rtsp)("Garage NVR", streams, null)
+
+        assertEquals(listOf(null, "rtsp://10.0.0.9/ch2-sub"), repository.cameras.value.map { it.preview?.url })
+    }
+
+    @Test
     fun needsAName() = runTest {
         val repository = FakeCameraRepository()
         assertEquals(setOf(ValidationError.BlankName), AddCameraChannelsUseCase(SaveCameraUseCase(repository), Rtsp)(" ", nvr, null))
