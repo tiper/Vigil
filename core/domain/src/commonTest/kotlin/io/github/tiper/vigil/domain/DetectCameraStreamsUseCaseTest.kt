@@ -184,7 +184,7 @@ class DetectCameraStreamsUseCaseTest {
         override suspend fun probe(url: String, credentials: Credentials?) = answer(url)
     }
 
-    private class FakeOnvif(private val answer: (String) -> OnvifDevice) : OnvifRepository {
+    internal class FakeOnvif(private val answer: (String) -> OnvifDevice) : OnvifRepository {
         override val isDiscoverySupported = false
         override suspend fun discover(timeout: Duration): List<DiscoveredDevice> = emptyList()
         override suspend fun inspect(deviceServiceUrl: String, credentials: Credentials?) = answer(deviceServiceUrl)

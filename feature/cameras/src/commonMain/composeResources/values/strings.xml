@@ -56,6 +56,16 @@
     <string name="stream_main">Main stream</string>
     <string name="stream_sub">Smaller stream</string>
     <string name="stream_sub_body">Uses less data; good for the camera grid.</string>
+    <string name="stream_other">Another stream</string>
+    <string name="trying_stream">Testing stream %1$d of %2$d…</string>
+    <string name="stop_finding">Stop</string>
+    <string name="trial_no_picture">No picture came from this one.</string>
+    <string name="trial_refused">The camera wouldn't play this one. It may already have as many viewers as it takes.</string>
+    <string name="trial_not_found">The camera says it has no such stream.</string>
+    <string name="trial_unreachable">Nothing answered at this stream's address.</string>
+    <string name="trial_unsupported">It sends %1$s video, which Vigil can't play yet.</string>
+    <string name="trial_not_decoded">This device couldn't decode its video.</string>
+    <string name="trial_unsteady">Its picture kept stopping.</string>
     <string name="detect_wrong_credentials">The camera turned down this username and password.</string>
     <string name="detect_unreachable">Couldn't reach the camera. Check the IP address, and that this device is on the same network.</string>
     <string name="detect_other_network">This camera is on another network (%1$s). If you reach it through a VPN, make sure the VPN is on and routes that network.</string>

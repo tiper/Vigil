@@ -56,6 +56,16 @@
     <string name="stream_main">Transmissão principal</string>
     <string name="stream_sub">Transmissão mais pequena</string>
     <string name="stream_sub_body">Gasta menos dados; boa para a grelha de câmaras.</string>
+    <string name="stream_other">Outra transmissão</string>
+    <string name="trying_stream">A testar a transmissão %1$d de %2$d…</string>
+    <string name="stop_finding">Parar</string>
+    <string name="trial_no_picture">Não chegou nenhuma imagem desta.</string>
+    <string name="trial_refused">A câmara não quis reproduzir esta. Pode já ter todos os espectadores que aceita.</string>
+    <string name="trial_not_found">A câmara diz que não tem esta transmissão.</string>
+    <string name="trial_unreachable">Ninguém respondeu no endereço desta transmissão.</string>
+    <string name="trial_unsupported">Envia vídeo %1$s, que o Vigil ainda não reproduz.</string>
+    <string name="trial_not_decoded">Este dispositivo não conseguiu descodificar o vídeo.</string>
+    <string name="trial_unsteady">A imagem parava constantemente.</string>
     <string name="detect_wrong_credentials">A câmara recusou este nome de utilizador e palavra-passe.</string>
     <string name="detect_unreachable">Não foi possível contactar a câmara. Verifique o endereço IP e se este dispositivo está na mesma rede.</string>
     <string name="detect_other_network">Esta câmara está noutra rede (%1$s). Se lhe acede por VPN, verifique se a VPN está ligada e encaminha essa rede.</string>

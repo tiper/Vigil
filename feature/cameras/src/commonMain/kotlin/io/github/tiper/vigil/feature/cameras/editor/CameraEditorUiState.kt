@@ -38,6 +38,8 @@ data class CameraEditorUiState(
     /** New cameras start from their IP address; existing ones, and anyone who asks, edit the full stream URL. */
     val isAdvanced: Boolean = !isNew,
     val isDetecting: Boolean = false,
+    /** While detecting, which of the streams found so far is being tried, and how many there are. */
+    val trying: Trying? = null,
     val detection: StreamDetection? = null,
     val selectedStream: DetectedStream? = null,
     /** The camera's ONVIF device, kept from the stored camera so editing the form doesn't unlink it. */
@@ -120,3 +122,6 @@ internal fun Camera.toForm(recording: RecordingMode, alerts: MotionSettings = mo
     refreshSeconds = ((source as? StreamSource.Snapshot)?.refreshInterval ?: StreamSource.Snapshot.DEFAULT_REFRESH_INTERVAL)
         .inWholeSeconds.toString(),
 )
+
+/** Stream [number], counting from 1, of [of]. */
+data class Trying(val number: Int, val of: Int)

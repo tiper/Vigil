@@ -148,6 +148,7 @@ class CameraEditorViewModel(
                     form = form.copy(url = "", previewUrl = ""),
                     errors = emptySet(),
                     isDetecting = false,
+                    trying = null,
                     detection = null,
                     selectedStream = null,
                     onvif = null,
@@ -178,17 +179,25 @@ class CameraEditorViewModel(
         val form = _state.value.form
         if (form.address.isBlank()) return
         detecting?.cancel()
-        edit { it.copy(isDetecting = true, detection = null, selectedStream = null) }
+        edit { it.copy(isDetecting = true, trying = null, detection = null, selectedStream = null) }
         detecting = viewModelScope.launch {
             val detection = catching {
-                detectStreams(form.address, form.port.toIntOrNull(), Credentials(form.username.trim(), form.password), found?.url?.takeIf { found.isOnvif })
+                detectStreams(form.address, form.port.toIntOrNull(), Credentials(form.username.trim(), form.password), found?.url?.takeIf { found.isOnvif }) { number, of ->
+                    edit { it.copy(trying = Trying(number, of)) }
+                }
             }.getOrElse {
                 // Whatever went wrong, the search ends rather than spinning on.
                 StreamDetection.Unreachable(it.message.orEmpty())
             }
-            edit { it.copy(isDetecting = false, detection = detection) }
+            edit { it.copy(isDetecting = false, trying = null, detection = detection) }
             (detection as? StreamDetection.Found)?.streams?.first()?.let(::selectStream)
         }
+    }
+
+    /** Gives up looking, and lets go of the camera. */
+    fun stopDetecting() {
+        detecting?.cancel()
+        edit { it.copy(isDetecting = false, trying = null) }
     }
 
     fun selectStream(stream: DetectedStream) {

@@ -51,6 +51,13 @@ data class CameraBrand(
 
         const val DEFAULT_RTSP_PORT = 554
 
+        /**
+         * Every path of the brands that use [path], which is first. Some share one: a camera
+         * answering `/stream1` may have its main stream there, or only its smaller one.
+         */
+        fun pathsSharing(path: String): List<String> =
+            (listOf(path) + all.filter { it.mainPath == path || it.subPath == path }.flatMap { listOfNotNull(it.mainPath, it.subPath) }).distinct()
+
         /** The camera at [url]'s smaller stream, when its path says which brand's it is; otherwise `null`. */
         fun subStreamOf(url: String): String? {
             val host = url.indexOf("://").takeIf { it >= 0 } ?: return null

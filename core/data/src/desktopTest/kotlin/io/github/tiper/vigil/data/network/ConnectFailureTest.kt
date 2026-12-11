@@ -12,7 +12,9 @@ import io.github.tiper.vigil.domain.model.CameraId
 import io.github.tiper.vigil.domain.model.FeedFailure
 import io.github.tiper.vigil.domain.model.RtspProbeResult
 import io.github.tiper.vigil.domain.model.StreamSource
+import io.github.tiper.vigil.domain.service.KeyframeDecoder
 import io.github.tiper.vigil.rtsp.RtspException
+import io.github.tiper.vigil.video.VideoFrame
 import io.ktor.client.request.get
 import java.net.ConnectException
 import java.net.NoRouteToHostException
@@ -84,9 +86,14 @@ class ConnectFailureTest {
 
     @Test
     fun aProbeSaysWhyThereIsNoConnection() = runBlocking {
-        val probes = DefaultRtspProbeRepository(connector, Dispatchers.IO)
+        val probes = DefaultRtspProbeRepository(connector, Dispatchers.IO, NoKeyframes)
         assertEquals(FeedFailure.Refused, (probes.probe("rtsp://127.0.0.1:$closedPort/live", null) as RtspProbeResult.Unreachable).failure)
         assertEquals(FeedFailure.UnknownHost, (probes.probe("rtsp://camera.invalid/live", null) as RtspProbeResult.Unreachable).failure)
+    }
+
+    private object NoKeyframes : KeyframeDecoder {
+        override val isAvailable = false
+        override suspend fun jpeg(keyframe: VideoFrame): ByteArray? = null
     }
 
     @Test

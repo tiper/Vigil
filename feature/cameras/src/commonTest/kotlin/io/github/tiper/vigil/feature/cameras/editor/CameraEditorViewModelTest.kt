@@ -11,11 +11,14 @@ import io.github.tiper.vigil.domain.model.OnvifBinding
 import io.github.tiper.vigil.domain.model.OnvifDevice
 import io.github.tiper.vigil.domain.model.OnvifProfile
 import io.github.tiper.vigil.domain.model.RecordingMode
+import io.github.tiper.vigil.domain.model.RtspProbeResult
 import io.github.tiper.vigil.domain.model.SoundSensitivity
 import io.github.tiper.vigil.domain.model.StreamDetection
 import io.github.tiper.vigil.domain.model.StreamSource
+import io.github.tiper.vigil.domain.model.StreamTrial
 import io.github.tiper.vigil.domain.model.WebPtz
 import io.github.tiper.vigil.domain.model.WebPtzBrand
+import io.github.tiper.vigil.domain.repository.RtspProbeRepository
 import io.github.tiper.vigil.domain.usecase.AddCameraChannelsUseCase
 import io.github.tiper.vigil.domain.usecase.DeleteCameraUseCase
 import io.github.tiper.vigil.domain.usecase.DetectCameraStreamsUseCase
@@ -56,11 +59,12 @@ import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.async
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -75,6 +79,7 @@ class CameraEditorViewModelTest {
     private val onvif = FakeOnvif()
     private val web = FakeWebPtz()
     private val feeds = FakeFeeds()
+    private var rtsp: RtspProbeRepository = FakeRtspProbe()
     private var decodesVideo = false
 
     @BeforeTest
@@ -89,7 +94,7 @@ class CameraEditorViewModelTest {
         observeCamera = ObserveCameraUseCase(cameras),
         saveCamera = SaveCameraUseCase(cameras),
         deleteCamera = DeleteCameraUseCase(cameras),
-        detectStreams = DetectCameraStreamsUseCase(onvif, FakeRtspProbe()),
+        detectStreams = DetectCameraStreamsUseCase(onvif, rtsp),
         addChannels = AddCameraChannelsUseCase(SaveCameraUseCase(cameras), FakeRtspProbe()),
         findWebPtz = FindWebPtzUseCase(web),
         getDetectionKinds = GetDetectionKindsUseCase(onvif),
@@ -188,6 +193,54 @@ class CameraEditorViewModelTest {
         runCurrent()
         assertEquals(3, opened)
         again.await()
+    }
+
+    @Test
+    fun aSmallerStreamThatDoesNotPlayIsKeptOutOfGrids() = runTest {
+        onvif.device = device
+        rtsp = Playing { if (it.endsWith("/main")) played(1920, 1080) else StreamTrial.NoPicture }
+        val editor = editor()
+        editor.updateForm { it.copy(address = "192.168.1.20") }
+        editor.detect()
+        advanceUntilIdle()
+
+        assertEquals("rtsp://192.168.1.20/main", editor.state.value.form.url)
+        assertEquals("", editor.state.value.form.previewUrl)
+        assertNull(editor.state.value.trying)
+    }
+
+    @Test
+    fun theSearchSaysWhichStreamItTriesAndStopsWhenAsked() = runTest {
+        onvif.device = device
+        var letGo = false
+        rtsp = Playing {
+            try {
+                awaitCancellation()
+            } finally {
+                letGo = true
+            }
+        }
+        val editor = editor()
+        editor.updateForm { it.copy(address = "192.168.1.20") }
+        editor.detect()
+        assertEquals(Trying(1, 2), editor.state.value.trying)
+
+        editor.stopDetecting()
+        assertTrue(letGo)
+        assertFalse(editor.state.value.isDetecting)
+        assertNull(editor.state.value.trying)
+        assertNull(editor.state.value.detection)
+    }
+
+    private fun played(width: Int, height: Int) =
+        StreamTrial.Played("H264", width, height, 25.0, 250_000, firstPicture = 1.seconds, watched = 4.seconds)
+
+    /** RTSP that does as [trial] says when a stream is tried. */
+    private class Playing(private val trial: suspend (String) -> StreamTrial) : RtspProbeRepository {
+        override val isSupported = true
+        override val isPlayable = true
+        override suspend fun probe(url: String, credentials: Credentials?): RtspProbeResult = RtspProbeResult.NotFound
+        override suspend fun tryOut(url: String, credentials: Credentials?): StreamTrial = trial(url)
     }
 
     @Test

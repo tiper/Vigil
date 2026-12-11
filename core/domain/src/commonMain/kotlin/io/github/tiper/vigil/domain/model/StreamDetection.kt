@@ -5,6 +5,7 @@ data class DetectedStream(
     val source: StreamSource,
     /** The ONVIF profile's name, or the brand whose address matched; `null` if the camera didn't say. */
     val name: String?,
+    /** Whether grids can show it in place of its channel's first stream: a smaller one, not known to play badly. */
     val isSubStream: Boolean = false,
     val width: Int? = null,
     val height: Int? = null,
@@ -13,6 +14,8 @@ data class DetectedStream(
     val channel: String? = null,
     /** The sign-in the camera gave with the stream's address, for a user who typed none. */
     val credentials: Credentials? = null,
+    /** How it did when tried; `null` for one nobody tried, such as one there was no time left for. */
+    val trial: StreamTrial? = null,
 )
 
 /** [this] split by channel, each main stream first; a camera's streams make one channel. */
