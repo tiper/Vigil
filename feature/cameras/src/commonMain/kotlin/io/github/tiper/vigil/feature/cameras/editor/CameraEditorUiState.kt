@@ -17,6 +17,7 @@ import io.github.tiper.vigil.domain.model.TalkLoudness
 import io.github.tiper.vigil.domain.model.WebPtz
 import io.github.tiper.vigil.domain.model.canSpotMotion
 import io.github.tiper.vigil.domain.model.isDeviceCameraAddress
+import io.github.tiper.vigil.domain.model.isWorking
 import io.github.tiper.vigil.domain.usecase.SaveCameraUseCase.ValidationError
 
 data class CameraEditorUiState(
@@ -72,14 +73,16 @@ data class CameraEditorUiState(
 
     /**
      * The camera's stream paths, to share for others with its model, once the preview saw them
-     * play: `null` until then, or when the camera didn't say what it is.
+     * play: `null` until then, for streams detection finds by itself, or when the camera didn't say what it is.
      */
     val pathsToShare: PathsToShare?
         get() {
             val model = model?.takeIf { it.isKnown } ?: return null
-            if (form.protocol != Protocol.Rtsp || form.url.isBlank() || form.url.trim() != playedUrl) return null
-            val signIn = form.username.trim().takeIf { it.isNotEmpty() }?.let { Credentials(it, form.password) }
-            return StreamPaths.of(form.url, form.previewUrl, signIn)?.let { PathsToShare(model, it) }
+            val url = form.url.trim()
+            if (form.protocol != Protocol.Rtsp || url.isEmpty() || url != playedUrl) return null
+            // What detection found, it finds again by itself.
+            if ((detection as? StreamDetection.Found)?.streams.orEmpty().any { it.source.url == url && it.isWorking }) return null
+            return StreamPaths.of(form.url, form.previewUrl, Credentials(form.username.trim(), form.password))?.let { PathsToShare(model, it) }
         }
 
     /** What detection learned the camera is, if it said. */

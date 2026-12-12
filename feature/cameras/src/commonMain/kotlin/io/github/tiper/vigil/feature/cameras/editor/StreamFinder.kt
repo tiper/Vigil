@@ -259,6 +259,7 @@ private fun StreamTrial.problem(): String? = when (this) {
     StreamTrial.NotFound -> stringResource(Res.string.trial_not_found)
     StreamTrial.Unreachable -> stringResource(Res.string.trial_unreachable)
     StreamTrial.Unauthorized -> stringResource(Res.string.detect_wrong_credentials)
+    StreamTrial.Forbidden -> FeedFailure.NotAllowed.title()
     is StreamTrial.Unsupported -> stringResource(Res.string.trial_unsupported, codec)
 }
 

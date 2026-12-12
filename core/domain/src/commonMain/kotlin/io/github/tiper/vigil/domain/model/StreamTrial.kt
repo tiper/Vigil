@@ -35,6 +35,9 @@ sealed interface StreamTrial {
     /** The camera turned the sign-in down. */
     data object Unauthorized : StreamTrial
 
+    /** The camera knows the sign-in and won't let it watch, or has locked it out for now. */
+    data object Forbidden : StreamTrial
+
     /** The camera has no such stream. */
     data object NotFound : StreamTrial
 

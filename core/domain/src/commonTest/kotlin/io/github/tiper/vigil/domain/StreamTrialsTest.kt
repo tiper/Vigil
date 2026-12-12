@@ -120,6 +120,14 @@ class StreamTrialsTest {
     }
 
     @Test
+    fun aUserForbiddenWhenPlayingEndsTheSearchWithoutBlamingThePassword() = runTest {
+        val camera = FakeCamera("/main" to StreamTrial.Forbidden, "/sub" to StreamTrial.Forbidden)
+
+        assertEquals(StreamDetection.TurnedAway(FeedFailure.NotAllowed), detect(camera, onvif("/main", "/sub")))
+        assertEquals(listOf("/main"), camera.tried)
+    }
+
+    @Test
     fun aSignInRefusedWhenPlayingEndsTheSearch() = runTest {
         val camera = FakeCamera("/main" to StreamTrial.Unauthorized, "/sub" to StreamTrial.Unauthorized)
 

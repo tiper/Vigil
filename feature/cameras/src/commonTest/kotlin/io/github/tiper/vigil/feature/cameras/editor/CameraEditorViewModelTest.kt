@@ -23,6 +23,7 @@ import io.github.tiper.vigil.domain.usecase.AddCameraChannelsUseCase
 import io.github.tiper.vigil.domain.usecase.DeleteCameraUseCase
 import io.github.tiper.vigil.domain.usecase.DetectCameraStreamsUseCase
 import io.github.tiper.vigil.domain.usecase.FindStreamProblemUseCase
+import io.github.tiper.vigil.domain.usecase.LearnStreamPathsUseCase
 import io.github.tiper.vigil.domain.usecase.FindWebPtzUseCase
 import io.github.tiper.vigil.domain.usecase.GetDetectionKindsUseCase
 import io.github.tiper.vigil.domain.usecase.HearsSoundUseCase
@@ -114,7 +115,7 @@ class CameraEditorViewModelTest {
         setWatchInBackground = SetWatchInBackgroundUseCase(settings),
         takePicture = TakeCameraPictureUseCase(FakeFeeds(ending = true), onvif, FakeKeyframes(decodesVideo)),
         findStreamProblem = FindStreamProblemUseCase(feeds),
-        learnedPaths = learned,
+        learnStreamPaths = LearnStreamPathsUseCase(learned),
     )
 
     /** A camera with a main stream and a smaller one for grids. */
@@ -401,7 +402,7 @@ class CameraEditorViewModelTest {
     }
 
     @Test
-    fun aStreamDetectionFoundIsNotLearned() = runTest {
+    fun aStreamDetectionFoundIsNeitherSharedNorLearned() = runTest {
         onvif.device = device
         rtsp = Playing { played(1920, 1080) }
         feeds.feed = flowOf(CameraFeed.PlatformPlayback("rtsp://192.168.1.20/main"))
@@ -409,12 +410,29 @@ class CameraEditorViewModelTest {
         editor.updateForm { it.copy(address = "192.168.1.20") }
         editor.detect()
         advanceUntilIdle()
-        editor.streamProblem()
+        assertNull(editor.streamProblem())
+
+        // Vigil finds it again by itself: there's nothing to tell others.
+        assertNull(editor.state.value.pathsToShare)
         editor.save()
         advanceUntilIdle()
-
         assertTrue(editor.state.value.isSaved)
         assertTrue(learned.all.isEmpty())
+    }
+
+    @Test
+    fun aStreamChosenAfterItFailedIsTestedAgainAndNeitherSharedNorLearned() = runTest {
+        onvif.device = device
+        rtsp = Playing { url -> if (url.endsWith("/main")) played(1920, 1080) else StreamTrial.NoPicture }
+        feeds.feed = flowOf(CameraFeed.Connecting, CameraFeed.Failed(FeedFailure.NotAllowed))
+        val editor = editor()
+        editor.updateForm { it.copy(address = "192.168.1.20", name = "Porch") }
+        editor.detect()
+        advanceUntilIdle()
+        editor.selectStream(found(editor).single { it.source.url.endsWith("/sub") })
+
+        assertEquals(FeedFailure.NotAllowed, editor.streamProblem())
+        assertNull(editor.state.value.pathsToShare)
     }
 
     @Test

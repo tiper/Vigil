@@ -20,6 +20,7 @@ import io.github.tiper.vigil.domain.model.FeedFailure
 import io.github.tiper.vigil.domain.model.RecordingMode
 import io.github.tiper.vigil.domain.model.StreamDetection
 import io.github.tiper.vigil.domain.model.StreamSource
+import io.github.tiper.vigil.domain.model.StreamTrial
 import io.github.tiper.vigil.domain.model.WebPtz
 import io.github.tiper.vigil.domain.model.WebPtzBrand
 import io.github.tiper.vigil.domain.model.hostAndPort
@@ -28,11 +29,11 @@ import io.github.tiper.vigil.domain.model.signIn
 import io.github.tiper.vigil.domain.model.urlHost
 import io.github.tiper.vigil.domain.model.webUrl
 import io.github.tiper.vigil.domain.model.withoutProtectTls
-import io.github.tiper.vigil.domain.repository.LearnedStreamPathsRepository
 import io.github.tiper.vigil.domain.usecase.AddCameraChannelsUseCase
 import io.github.tiper.vigil.domain.usecase.DeleteCameraUseCase
 import io.github.tiper.vigil.domain.usecase.DetectCameraStreamsUseCase
 import io.github.tiper.vigil.domain.usecase.FindStreamProblemUseCase
+import io.github.tiper.vigil.domain.usecase.LearnStreamPathsUseCase
 import io.github.tiper.vigil.domain.usecase.FindWebPtzUseCase
 import io.github.tiper.vigil.domain.usecase.GetDetectionKindsUseCase
 import io.github.tiper.vigil.domain.usecase.HearsSoundUseCase
@@ -86,7 +87,7 @@ class CameraEditorViewModel(
     private val setWatchInBackground: SetWatchInBackgroundUseCase,
     private val takePicture: TakeCameraPictureUseCase,
     private val findStreamProblem: FindStreamProblemUseCase,
-    private val learnedPaths: LearnedStreamPathsRepository,
+    private val learnStreamPaths: LearnStreamPathsUseCase,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(
@@ -353,12 +354,8 @@ class CameraEditorViewModel(
      * the preview saw it play, for the next camera of its model.
      */
     private suspend fun learn() {
-        val state = _state.value
-        val share = state.pathsToShare ?: return
-        // What detection found, it finds again.
-        val url = state.form.url.trim()
-        if ((state.detection as? StreamDetection.Found)?.streams.orEmpty().any { it.source.url == url && it.isWorking }) return
-        catching { learnedPaths.learn(share.model, share.paths) }
+        val share = _state.value.pathsToShare ?: return
+        learnStreamPaths(share.model, share.paths)
     }
 
     /** Turns the camera through [brand]'s web interface, at its usual address; `null` for none. */
@@ -425,9 +422,9 @@ class CameraEditorViewModel(
     /** Why the camera's video won't play, as the form has it; `null` if it does. [picture] may be a still it gives apart from it. */
     suspend fun streamProblem(): FeedFailure? {
         signInSettled()
-        // A stream detection just played was tested then, and the list says how it did: once is enough for the camera.
+        // A stream detection just played was tested then: once is enough for the camera. One that failed is tried again, as chosen.
         val url = _state.value.form.url.trim()
-        val tested = _state.value.selectedStream?.takeIf { it.trial != null && it.source.url == url }
+        val tested = _state.value.selectedStream?.takeIf { it.trial is StreamTrial.Played && it.source.url == url }
         val problem = if (tested != null) null else findStreamProblem(camera())
         if (problem == null && url.isNotEmpty()) edit { if (it.form.url.trim() == url) it.copy(playedUrl = url) else it }
         return problem

@@ -275,6 +275,7 @@ class DetectCameraStreamsUseCase(
                 }
                 when (trial) {
                     StreamTrial.Unauthorized -> return StreamDetection.WrongCredentials
+                    StreamTrial.Forbidden -> return StreamDetection.TurnedAway(FeedFailure.NotAllowed)
                     StreamTrial.Unreachable -> gone += server
                     else -> Unit
                 }

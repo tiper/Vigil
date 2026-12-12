@@ -1,5 +1,7 @@
 package io.github.tiper.vigil.domain.model
 
+import io.github.tiper.vigil.domain.diagnostics.Redactor
+
 /** What a camera says it is over ONVIF. */
 data class CameraModel(val manufacturer: String, val model: String?, val firmware: String? = null) {
     /** Whether it says enough to tell its kind apart from the rest of its maker's. */
@@ -40,47 +42,67 @@ data class StreamPaths(val main: String, val sub: String? = null, val port: Int?
         const val HOST = "{host}"
 
         /**
-         * The paths of a camera's RTSP [url] and [subUrl], with its address and [credentials] taken
-         * out; `null` for one that isn't RTSP.
+         * The paths of a camera's RTSP [url] and [subUrl], with its address and sign-in taken out:
+         * [credentials], and any given in either address. `null` for one that isn't RTSP, or that
+         * may still hold something of the camera's, as a password Vigil can't tell the end of.
          */
         fun of(url: String, subUrl: String?, credentials: Credentials?): StreamPaths? {
-            val main = parse(url, credentials) ?: return null
-            val sub = subUrl?.takeIf { it.isNotBlank() }?.let { parse(it, credentials) }?.takeIf { it.second == main.second }
+            val signIns = listOfNotNull(credentials, signIn(url), subUrl?.let(::signIn))
+            val main = parse(url, signIns) ?: return null
+            val sub = subUrl?.takeIf { it.isNotBlank() }?.let { sub ->
+                // A grid stream that isn't RTSP is left out; one that isn't clean leaves out both.
+                if (!sub.isRtsp()) null else parse(sub, signIns) ?: return null
+            }?.takeIf { it.second == main.second }
             return StreamPaths(main.first, sub?.first, main.second.takeIf { it != CameraBrand.DEFAULT_RTSP_PORT })
         }
 
-        /** [url]'s path and port, made general; `null` for an address that isn't RTSP. */
-        private fun parse(url: String, credentials: Credentials?): Pair<String, Int>? {
+        /** [url]'s path and port, made general; `null` for an address that isn't RTSP or isn't clean. */
+        private fun parse(url: String, signIns: List<Credentials>): Pair<String, Int>? {
             val trimmed = url.trim()
-            if (!trimmed.startsWith("rtsp://", ignoreCase = true) && !trimmed.startsWith("rtsps://", ignoreCase = true)) return null
+            if (!trimmed.isRtsp()) return null
             val (host, port) = hostAndPort(trimmed)
             if (host.isEmpty()) return null
-            return general(rtspPath(trimmed) ?: "/", host, credentials) to (port ?: CameraBrand.DEFAULT_RTSP_PORT)
+            return general(rtspPath(trimmed) ?: "/", host, signIns)?.let { it to (port ?: CameraBrand.DEFAULT_RTSP_PORT) }
         }
 
-        /** [path] with any sign-in, and the camera's own address, swapped for placeholders. */
-        private fun general(path: String, host: String, credentials: Credentials?): String {
+        /**
+         * [path] with any sign-in, and the camera's own address, swapped for placeholders; `null`
+         * unless nothing of them is left, and nothing else that points at a device.
+         */
+        private fun general(path: String, host: String, signIns: List<Credentials>): String? {
             var general = path
-            // However the camera asks for them, first, so a field below can't cut one in half. Too
-            // short a one can't be told from the rest, and the fields still catch it.
-            credentials?.password?.takeIf { it.length >= MIN_SECRET }?.let { general = general.replace(it, PASSWORD) }
-            credentials?.username?.takeIf { it.length >= MIN_SECRET }?.let { user ->
-                general = SEGMENT.replace(general) { if (it.value == user) USER else it.value }
+            // However the camera asks for them, first, so a field below can't cut one in half.
+            for (password in signIns.map { it.password }.filter { it.length >= MIN_SECRET }.sortedByDescending { it.length }) {
+                general = general.replace(password, PASSWORD)
             }
-            general = SIGN_IN_FIELD.replace(general) { match ->
-                val (name, separator) = match.destructured
-                name + separator + if (name.lowercase() in USER_FIELDS) USER else PASSWORD
-            }
-            return general.replace(host, HOST)
+            val users = signIns.map { it.username }.filter { it.length >= MIN_SECRET }.toSet()
+            general = SEGMENT.replace(general) { if (it.value in users) USER else it.value }
+            // The camera's own address, where it's the whole of a part, as some relays take it. A
+            // one-word name can't be told from a word of the path, as Dahua's `/cam/` is.
+            if (host.any { it == '.' || it == ':' }) general = Regex("(?<![^/?&=;_])${Regex.escape(host)}(?![^/?&=;_])").replace(general, HOST)
+            // A query's field ends where the next begins, and is taken out whole.
+            general = QUERY_FIELD.replace(general) { match -> match.groupValues[1] + "=" + placeholder(match.groupValues[1]) }
+            // One within the path may run on past an underscore, so only one already taken out will do.
+            if (PATH_FIELD.findAll(general).any { it.groupValues[2] !in setOf("", USER, PASSWORD) }) return null
+            val left = general.replace(USER, "").replace(PASSWORD, "").replace(HOST, "")
+            if (signIns.flatMap { listOf(it.username, it.password) }.any { it.isNotEmpty() && it in left }) return null
+            if (Redactor()(left) != left) return null
+            return general
         }
+
+        private fun String.isRtsp() = trim().let { it.startsWith("rtsp://", ignoreCase = true) || it.startsWith("rtsps://", ignoreCase = true) }
+
+        private fun placeholder(field: String) = if (field.lowercase() in USER_FIELDS) USER else PASSWORD
 
         private val USER_FIELDS = setOf("user", "usr", "username", "login", "account")
 
-        /** `user=admin`, `pwd=…` and the like, wherever in the path they are. */
-        private val SIGN_IN_FIELD = Regex(
-            "(?<=[/?&;_.])(user|usr|username|login|account|pass|password|passwd|pwd|psw|token|auth|key)(=)[^&_/;?]*",
-            RegexOption.IGNORE_CASE,
-        )
+        private const val FIELDS = "user|usr|username|login|account|pass|password|passwd|pwd|psw|token|auth|key"
+
+        /** `?user=admin&pwd=…` and the like. */
+        private val QUERY_FIELD = Regex("(?<=[?&;])($FIELDS)=[^&;#]*", RegexOption.IGNORE_CASE)
+
+        /** `/user=admin_password=…`, as some recorders take it. */
+        private val PATH_FIELD = Regex("(?<=[/_.])($FIELDS)=([^&_/;?]*)", RegexOption.IGNORE_CASE)
 
         private val SEGMENT = Regex("[^/?&=;_.]+")
 

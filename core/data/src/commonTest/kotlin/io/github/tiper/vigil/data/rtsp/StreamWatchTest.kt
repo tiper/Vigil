@@ -102,9 +102,10 @@ class StreamWatchTest {
     }
 
     @Test
-    fun aUserTheCameraForbidsIsTakenForARefusedSignIn() = runTest {
+    fun aUserTheCameraForbidsIsToldApartFromAWrongPassword() = runTest {
+        // A user without the right to watch, or one locked out for now: typing the password again won't help.
         val camera = FakeCamera(backgroundScope, refusing = "DESCRIBE" to "403 Forbidden")
-        assertEquals(StreamTrial.Unauthorized, tryOut(camera))
+        assertEquals(StreamTrial.Forbidden, tryOut(camera))
         assertEquals(1, camera.requests.count { it == "DESCRIBE" })
     }
 
