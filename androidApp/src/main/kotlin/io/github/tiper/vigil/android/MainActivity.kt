@@ -39,6 +39,14 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         WatchService.tryAgain()
+    }
+
+    /**
+     * On screen, the camera service may start, and take the microphone, as it may not from the
+     * background. On resuming rather than starting, so that comes after a permission was just granted.
+     */
+    override fun onResume() {
+        super.onResume()
         DeviceCameraService.tryAgain()
     }
 
