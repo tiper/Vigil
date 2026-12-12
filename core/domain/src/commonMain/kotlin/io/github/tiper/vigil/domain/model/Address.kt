@@ -2,7 +2,7 @@ package io.github.tiper.vigil.domain.model
 
 /** The host and any port from what the user typed, e.g. `http://192.168.1.20:8000/`. */
 fun hostAndPort(address: String): Pair<String, Int?> {
-    val authority = address.trim().substringAfter("://").substringBefore('/').substringAfter('@')
+    val authority = address.trim().substringAfter("://").substringBefore('/').substringAfterLast('@')
     if (authority.startsWith('[')) { // IPv6
         val host = authority.substringBefore(']').removePrefix("[")
         return host to authority.substringAfter("]:", "").toIntOrNull()

@@ -2,20 +2,24 @@ package io.github.tiper.vigil.feature.cameras.editor
 
 import io.github.tiper.vigil.domain.model.Camera
 import io.github.tiper.vigil.domain.model.CameraBrand
+import io.github.tiper.vigil.domain.model.CameraFeed
 import io.github.tiper.vigil.domain.model.CameraId
+import io.github.tiper.vigil.domain.model.Credentials
+import io.github.tiper.vigil.domain.model.FeedFailure
+import io.github.tiper.vigil.domain.model.MotionSettings
 import io.github.tiper.vigil.domain.model.OnvifBinding
 import io.github.tiper.vigil.domain.model.OnvifDevice
 import io.github.tiper.vigil.domain.model.OnvifProfile
 import io.github.tiper.vigil.domain.model.RecordingMode
+import io.github.tiper.vigil.domain.model.SoundSensitivity
 import io.github.tiper.vigil.domain.model.StreamDetection
 import io.github.tiper.vigil.domain.model.StreamSource
-import io.github.tiper.vigil.domain.model.SoundSensitivity
-import io.github.tiper.vigil.domain.model.MotionSettings
 import io.github.tiper.vigil.domain.model.WebPtz
 import io.github.tiper.vigil.domain.model.WebPtzBrand
 import io.github.tiper.vigil.domain.usecase.AddCameraChannelsUseCase
 import io.github.tiper.vigil.domain.usecase.DeleteCameraUseCase
 import io.github.tiper.vigil.domain.usecase.DetectCameraStreamsUseCase
+import io.github.tiper.vigil.domain.usecase.FindStreamProblemUseCase
 import io.github.tiper.vigil.domain.usecase.FindWebPtzUseCase
 import io.github.tiper.vigil.domain.usecase.GetDetectionKindsUseCase
 import io.github.tiper.vigil.domain.usecase.HearsSoundUseCase
@@ -27,8 +31,8 @@ import io.github.tiper.vigil.domain.usecase.RecordingResults
 import io.github.tiper.vigil.domain.usecase.RecordingSupportUseCase
 import io.github.tiper.vigil.domain.usecase.SaveCameraUseCase
 import io.github.tiper.vigil.domain.usecase.SetOwnAlertsUseCase
-import io.github.tiper.vigil.domain.usecase.SetWatchInBackgroundUseCase
 import io.github.tiper.vigil.domain.usecase.SetRecordingModeUseCase
+import io.github.tiper.vigil.domain.usecase.SetWatchInBackgroundUseCase
 import io.github.tiper.vigil.domain.usecase.SpotsMotionInVideoUseCase
 import io.github.tiper.vigil.domain.usecase.TakeCameraPictureUseCase
 import io.github.tiper.vigil.testing.FakeCameras
@@ -49,9 +53,16 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.async
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -63,6 +74,7 @@ class CameraEditorViewModelTest {
     private val settings = FakeSettings()
     private val onvif = FakeOnvif()
     private val web = FakeWebPtz()
+    private val feeds = FakeFeeds()
     private var decodesVideo = false
 
     @BeforeTest
@@ -91,6 +103,7 @@ class CameraEditorViewModelTest {
         setOwnAlerts = SetOwnAlertsUseCase(settings),
         setWatchInBackground = SetWatchInBackgroundUseCase(settings),
         takePicture = TakeCameraPictureUseCase(FakeFeeds(ending = true), onvif, FakeKeyframes(decodesVideo)),
+        findStreamProblem = FindStreamProblemUseCase(feeds),
     )
 
     /** A camera with a main stream and a smaller one for grids. */
@@ -121,6 +134,60 @@ class CameraEditorViewModelTest {
         assertEquals(Protocol.Rtsp, form.protocol)
         assertEquals(found(editor).first(), editor.state.value.selectedStream)
         assertEquals("main", editor.state.value.onvif?.profileToken)
+    }
+
+    @Test
+    fun aSignInTheCameraGivesWithItsStreamIsKeptUnlessTheUserTypedOne() = runTest {
+        onvif.device = device.copy(profiles = device.profiles.map { it.copy(credentials = Credentials("viewer", "given")) })
+        suspend fun signInAfter(username: String, password: String): Pair<String, String> {
+            val editor = editor()
+            editor.updateForm { it.copy(address = "192.168.1.20", username = username, password = password) }
+            editor.detect()
+            return editor.state.value.form.let { it.username to it.password }
+        }
+        assertEquals("viewer" to "given", signInAfter("", ""))
+        assertEquals("admin" to "typed", signInAfter("admin", "typed"))
+    }
+
+    @Test
+    fun aStreamThatRefusesTheSignInIsSaidBeforeItsSaved() = runTest {
+        onvif.device = device
+        feeds.feed = flowOf(CameraFeed.Connecting, CameraFeed.Failed(FeedFailure.WrongPassword))
+        val editor = editor()
+        editor.updateForm { it.copy(address = "192.168.1.20") }
+        editor.detect()
+        advanceUntilIdle()
+        assertEquals(FeedFailure.WrongPassword, editor.streamProblem())
+    }
+
+    @Test
+    fun aCameraIsOnlyAskedAgainOnceItsSignInIsTyped() = runTest {
+        var opened = 0
+        feeds.feed = flow {
+            opened++
+            emit(CameraFeed.Failed(FeedFailure.WrongPassword))
+        }
+        val editor = editor()
+        editor.setAdvanced(true)
+        editor.updateForm { it.copy(protocol = Protocol.Rtsp, url = "rtsp://192.0.2.20/live") }
+        assertEquals(FeedFailure.WrongPassword, editor.streamProblem())
+        assertEquals(1, opened)
+
+        // Typing on cancels the look, as the preview does.
+        editor.updateForm { it.copy(username = "admin", password = "a") }
+        val typing = launch { editor.streamProblem() }
+        advanceTimeBy(1.seconds)
+        typing.cancel()
+        assertEquals(1, opened)
+
+        editor.updateForm { it.copy(password = "admin") }
+        assertEquals(FeedFailure.WrongPassword, editor.streamProblem())
+        assertEquals(2, opened)
+        // The same sign-in again, as for the video after the picture, is asked at once.
+        val again = async { editor.streamProblem() }
+        runCurrent()
+        assertEquals(3, opened)
+        again.await()
     }
 
     @Test

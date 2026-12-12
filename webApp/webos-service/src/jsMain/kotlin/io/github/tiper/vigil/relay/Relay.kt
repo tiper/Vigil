@@ -106,7 +106,8 @@ internal class Relay(private val log: (String) -> Unit) {
             } else {
                 val reason = (e as? RtspException)?.reason
                 val headers = listOfNotNull("Content-Type" to "text/plain", reason?.let { FAILURE to it.name })
-                response.writeHead(if (reason == RtspException.Reason.Unauthorized) REFUSED else 502, jsObject(*headers.toTypedArray()))
+                val refused = reason == RtspException.Reason.Unauthorized || reason == RtspException.Reason.Forbidden
+                response.writeHead(if (refused) REFUSED else 502, jsObject(*headers.toTypedArray()))
                 response.end(message)
             }
         }

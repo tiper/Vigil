@@ -3,9 +3,6 @@ package io.github.tiper.vigil.data.remote
 import io.github.tiper.vigil.domain.model.Credentials
 import io.github.tiper.vigil.rtsp.server.HttpDigest
 import io.ktor.client.HttpClient
-import io.ktor.client.plugins.auth.Auth
-import io.ktor.client.request.get
-import io.ktor.client.statement.readRawBytes
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockRequestHandler
 import io.ktor.client.engine.mock.respond
@@ -56,38 +53,36 @@ class CameraHttpDataSourceTest {
     fun fetchesAStillFromAPhoneCameraThatAsksForDigest() = runTest {
         // What a phone running Vigil as a camera does with a request for its snapshot.
         val signIn = HttpDigest("viewer", "secret")
-        val phone = http { request ->
-            when (signIn.check(request.method.value, request.headers[HttpHeaders.Authorization])) {
-                true -> respond(JPEG, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "image/jpeg"))
-                else -> respond("", HttpStatusCode.Unauthorized, headersOf(HttpHeaders.WWWAuthenticate, signIn.challenge()))
-            }
-        }
-        assertContentEquals(JPEG, phone.snapshot(STILL, Credentials("viewer", "secret")))
-        assertEquals(401, assertFailsWith<CameraHttpException> { phone.snapshot(STILL, Credentials("viewer", "wrong")) }.status)
-        assertEquals(401, assertFailsWith<CameraHttpException> { phone.snapshot(STILL, null) }.status)
-    }
-
-    @Test
-    fun vigilsOwnDigestSignsWhereKtorsCannot() = runTest {
-        // Apple's platforms give ktor no MD5; there this provider signs instead. It's tried
-        // everywhere, so a phone camera's stills are known to open from any of Vigil's viewers.
-        val signIn = HttpDigest("viewer", "secret")
         var seen: String? = null
-        val engine = MockEngine { request ->
+        val phone = http { request ->
             seen = request.url.encodedPathAndQuery
             when (signIn.check(request.method.value, request.headers[HttpHeaders.Authorization])) {
                 true -> respond(JPEG, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "image/jpeg"))
                 else -> respond("", HttpStatusCode.Unauthorized, headersOf(HttpHeaders.WWWAuthenticate, signIn.challenge()))
             }
         }
-        fun client(password: String) = HttpClient(engine) {
-            install(Auth) { providers += PortableDigestProvider(Credentials("viewer", password)) }
-        }
-        val good = client("secret").get("$STILL?t=1")
-        assertEquals(HttpStatusCode.OK, good.status)
-        assertContentEquals(JPEG, good.readRawBytes())
+        assertContentEquals(JPEG, phone.snapshot("$STILL?t=1", Credentials("viewer", "secret")))
         assertEquals("/snapshot.jpg?t=1", seen)
-        assertEquals(HttpStatusCode.Unauthorized, client("wrong").get(STILL).status)
+        assertEquals(401, assertFailsWith<CameraHttpException> { phone.snapshot(STILL, Credentials("viewer", "wrong")) }.status)
+        assertEquals(401, assertFailsWith<CameraHttpException> { phone.snapshot(STILL, null) }.status)
+    }
+
+    @Test
+    fun signsInWhicheverDigestTheCameraAsksFor() = runTest {
+        suspend fun signIn(vararg challenges: String): String {
+            var sent = ""
+            http { request ->
+                sent = request.headers[HttpHeaders.Authorization].orEmpty()
+                if (sent.isEmpty()) respond("", HttpStatusCode.Unauthorized, headersOf(HttpHeaders.WWWAuthenticate, challenges.toList())) else respond(JPEG)
+            }.snapshot(STILL, Credentials("viewer", "secret"))
+            return sent
+        }
+        val md5 = """Digest realm="cam", nonce="n", qop="auth", algorithm=MD5"""
+        val sha256 = """Digest realm="cam", nonce="n", qop="auth", algorithm=SHA-256"""
+        assertTrue("SHA-256" in signIn(sha256))
+        assertTrue("SHA-256" in signIn(sha256, md5))
+        assertTrue(signIn("""Digest realm="cam", nonce="n", qop="auth", algorithm=SHA-512-256""", md5).let { it.startsWith("Digest") && "SHA" !in it })
+        assertTrue(signIn("""Basic realm="cam"""").startsWith("Basic"))
     }
 
     private companion object {

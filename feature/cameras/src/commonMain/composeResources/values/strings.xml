@@ -113,6 +113,7 @@
     <string name="previous_page">Previous page</string>
     <string name="camera_preview">What the camera sees</string>
     <string name="camera_preview_none">No picture yet. You can still save it.</string>
+    <string name="camera_preview_no_video">Its video didn't play: %1$s.</string>
     <string name="motion_clips">Save a video of each event</string>
     <string name="motion_clips_body">About 20 seconds, with your recordings, starting just before the motion or sound. Keeps Vigil connected to the camera.</string>
     <string name="sound_alerts">Sound alerts</string>

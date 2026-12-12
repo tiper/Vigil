@@ -42,6 +42,8 @@ import io.github.tiper.vigil.core.ui.resources.certificate_new_body
 import io.github.tiper.vigil.core.ui.resources.certificate_new_title
 import io.github.tiper.vigil.core.ui.resources.certificate_not_now
 import io.github.tiper.vigil.core.ui.resources.certificate_trust
+import io.github.tiper.vigil.core.ui.resources.feed_busy
+import io.github.tiper.vigil.core.ui.resources.feed_busy_hint
 import io.github.tiper.vigil.core.ui.resources.feed_changed_certificate
 import io.github.tiper.vigil.core.ui.resources.feed_changed_certificate_hint
 import io.github.tiper.vigil.core.ui.resources.feed_connecting
@@ -50,6 +52,8 @@ import io.github.tiper.vigil.core.ui.resources.feed_dropped_hint
 import io.github.tiper.vigil.core.ui.resources.feed_edit
 import io.github.tiper.vigil.core.ui.resources.feed_new_certificate
 import io.github.tiper.vigil.core.ui.resources.feed_new_certificate_hint
+import io.github.tiper.vigil.core.ui.resources.feed_not_allowed
+import io.github.tiper.vigil.core.ui.resources.feed_not_allowed_hint
 import io.github.tiper.vigil.core.ui.resources.feed_not_found
 import io.github.tiper.vigil.core.ui.resources.feed_not_found_hint
 import io.github.tiper.vigil.core.ui.resources.feed_retry
@@ -147,6 +151,10 @@ internal fun FeedProblem(
     }
 }
 
+/** What went wrong, in a few words. */
+@Composable
+fun FeedFailure.title(): String = stringResource(words().title)
+
 private class FailureWords(val icon: ImageVector, val title: StringResource, val hint: StringResource)
 
 private fun FeedFailure.words(): FailureWords = when (this) {
@@ -155,6 +163,8 @@ private fun FeedFailure.words(): FailureWords = when (this) {
     FeedFailure.UnknownHost -> FailureWords(VigilIcons.WifiOff, Res.string.feed_unknown_host, Res.string.feed_unknown_host_hint)
     FeedFailure.Untrusted -> FailureWords(VigilIcons.Lock, Res.string.feed_untrusted, Res.string.feed_untrusted_hint)
     FeedFailure.WrongPassword -> FailureWords(VigilIcons.Lock, Res.string.feed_wrong_password, Res.string.feed_wrong_password_hint)
+    FeedFailure.NotAllowed -> FailureWords(VigilIcons.Lock, Res.string.feed_not_allowed, Res.string.feed_not_allowed_hint)
+    FeedFailure.Busy -> FailureWords(Icons.Default.Warning, Res.string.feed_busy, Res.string.feed_busy_hint)
     FeedFailure.NotFound -> FailureWords(Icons.Default.Warning, Res.string.feed_not_found, Res.string.feed_not_found_hint)
     FeedFailure.Unsupported -> FailureWords(Icons.Default.Warning, Res.string.feed_unsupported, Res.string.feed_unsupported_hint)
     FeedFailure.Dropped -> FailureWords(VigilIcons.WifiOff, Res.string.feed_dropped, Res.string.feed_dropped_hint)

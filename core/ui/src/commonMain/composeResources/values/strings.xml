@@ -12,6 +12,10 @@
     <string name="feed_untrusted_hint">This device doesn't trust its HTTPS certificate. Use the camera's http:// address, or its RTSP stream.</string>
     <string name="feed_wrong_password">Wrong username or password</string>
     <string name="feed_wrong_password_hint">Vigil will try again in a few minutes, so the camera doesn't lock the account.</string>
+    <string name="feed_not_allowed">The camera won't let this user watch</string>
+    <string name="feed_not_allowed_hint">Check what this user may do in the camera. After several wrong passwords it can also lock the user out for a while. Vigil will try again in a few minutes.</string>
+    <string name="feed_busy">The camera can't take another viewer now</string>
+    <string name="feed_busy_hint">Close it in other apps or devices that are watching. Vigil keeps trying.</string>
     <string name="feed_not_found">This stream isn't on the camera</string>
     <string name="feed_not_found_hint">Check the camera's address in its settings.</string>
     <string name="feed_unsupported">Can't play this camera's video</string>

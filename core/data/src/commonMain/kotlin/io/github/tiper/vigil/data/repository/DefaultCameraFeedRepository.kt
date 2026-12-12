@@ -21,6 +21,7 @@ import io.github.tiper.vigil.domain.model.CameraStream
 import io.github.tiper.vigil.domain.model.FeedFailure
 import io.github.tiper.vigil.domain.model.StreamSource
 import io.github.tiper.vigil.domain.model.StreamStats
+import io.github.tiper.vigil.domain.model.isSignInRefused
 import io.github.tiper.vigil.domain.model.stream
 import io.github.tiper.vigil.domain.repository.CameraFeedRepository
 import io.github.tiper.vigil.rtsp.AudioFrame
@@ -78,7 +79,9 @@ internal class DefaultCameraFeedRepository(
 
     private val scope = CoroutineScope(SupervisorJob() + ioDispatcher)
     private val shared = MutableStateFlow<Map<CameraStream, SharedFlow<CameraFeed>>>(emptyMap())
-    private val refused = MutableStateFlow<Map<CameraStream, TimeMark>>(emptyMap())
+    
+    /** Streams whose camera turned the sign-in away: how, and until when it isn't asked again. */
+    private val refused = MutableStateFlow<Map<CameraStream, Refusal>>(emptyMap())
     private val stats = MutableStateFlow<Map<CameraStream, StreamStats>>(emptyMap())
 
     private val retries = MutableSharedFlow<CameraStream>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
@@ -139,8 +142,8 @@ internal class DefaultCameraFeedRepository(
         val rtsp by lazy { (stream.source as StreamSource.Rtsp).let { rtspClient(it, stream, checkNotNull(rtspConnector)) } }
         while (true) {
             // Watching again doesn't make the camera forgive the last refused sign-in.
-            refused.value[stream]?.takeIf { it.hasNotPassedNow() }?.let { until ->
-                send(CameraFeed.Failed(FeedFailure.WrongPassword))
+            refused.value[stream]?.takeIf { it.until.hasNotPassedNow() }?.let { (failure, until) ->
+                send(CameraFeed.Failed(failure))
                 withTimeoutOrNull(-until.elapsedNow()) { retries.first { it == stream } }
                 refused.update { it - stream }
                 send(CameraFeed.Connecting)
@@ -189,9 +192,9 @@ internal class DefaultCameraFeedRepository(
             stats.update { it - stream }
             send(CameraFeed.Failed(failure, certificate, network))
             // Each refused sign-in counts towards locking the camera's account.
-            val wait = if (failure == FeedFailure.WrongPassword) WRONG_PASSWORD_BACKOFF else reconnection.next()
-            if (failure == FeedFailure.WrongPassword) {
-                refused.update { it + (stream to TimeSource.Monotonic.markNow() + wait) }
+            val wait = if (failure.isSignInRefused) WRONG_PASSWORD_BACKOFF else reconnection.next()
+            if (failure.isSignInRefused) {
+                refused.update { it + (stream to Refusal(failure, TimeSource.Monotonic.markNow() + wait)) }
                 // However long it played before, what fails after this wait isn't tried again at once.
                 reconnection.startOver()
             }
@@ -247,14 +250,18 @@ internal class DefaultCameraFeedRepository(
             RtspException.Reason.Refused -> FeedFailure.Refused
             RtspException.Reason.UnknownHost -> FeedFailure.UnknownHost
             RtspException.Reason.Unauthorized -> FeedFailure.WrongPassword
+            RtspException.Reason.Forbidden -> FeedFailure.NotAllowed
+            RtspException.Reason.Busy -> FeedFailure.Busy
             RtspException.Reason.NotFound -> FeedFailure.NotFound
             RtspException.Reason.Unsupported -> FeedFailure.Unsupported
             RtspException.Reason.Dropped -> FeedFailure.Dropped
             RtspException.Reason.Untrusted -> if (stream.certificate == null) FeedFailure.NewCertificate else FeedFailure.ChangedCertificate
         }
         is CameraHttpException -> when (status) {
-            401, 403 -> FeedFailure.WrongPassword
+            401 -> FeedFailure.WrongPassword
+            403 -> FeedFailure.NotAllowed
             404 -> FeedFailure.NotFound
+            503 -> FeedFailure.Busy
             else -> FeedFailure.Dropped
         }
         // An address the client won't take.
@@ -269,6 +276,8 @@ internal class DefaultCameraFeedRepository(
             delay(source.refreshInterval)
         }
     }
+
+    private data class Refusal(val failure: FeedFailure, val until: TimeMark)
 
     private companion object {
         val INITIAL_BACKOFF: Duration = 1.seconds

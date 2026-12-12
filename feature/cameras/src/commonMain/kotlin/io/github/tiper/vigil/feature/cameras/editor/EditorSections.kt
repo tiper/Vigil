@@ -31,6 +31,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import io.github.tiper.vigil.domain.model.BackgroundRecording
 import io.github.tiper.vigil.domain.model.Detection
+import io.github.tiper.vigil.domain.model.FeedFailure
 import io.github.tiper.vigil.domain.model.MotionSensitivity
 import io.github.tiper.vigil.domain.model.SoundSensitivity
 import io.github.tiper.vigil.domain.model.RecordingMode
@@ -38,6 +39,7 @@ import io.github.tiper.vigil.domain.model.Rotation
 import io.github.tiper.vigil.domain.model.TalkLoudness
 import io.github.tiper.vigil.feature.cameras.resources.Res
 import io.github.tiper.vigil.feature.cameras.resources.camera_preview
+import io.github.tiper.vigil.feature.cameras.resources.camera_preview_no_video
 import io.github.tiper.vigil.feature.cameras.resources.camera_preview_none
 import io.github.tiper.vigil.feature.cameras.resources.motion_alert_animals
 import io.github.tiper.vigil.feature.cameras.resources.motion_alert_any
@@ -84,27 +86,36 @@ import io.github.tiper.vigil.feature.cameras.resources.talk_loudness_max
 import io.github.tiper.vigil.feature.cameras.resources.talk_loudness_normal
 import io.github.tiper.vigil.feature.cameras.resources.talk_loudness_quiet
 import io.github.tiper.vigil.ui.components.ActionRow
+import io.github.tiper.vigil.ui.components.ProblemText
 import io.github.tiper.vigil.ui.components.SwitchRow
 import io.github.tiper.vigil.ui.feed.JpegImage
+import io.github.tiper.vigil.ui.feed.title
 import io.github.tiper.vigil.ui.notifications.NotificationsOffRow
 import io.github.tiper.vigil.ui.notifications.rememberNotificationAccess
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.stringResource
 
-/** What the camera sees as the form has it, to check it's the right one and the right way up. */
+/**
+ * What the camera sees as the form has it, to check it's the right one and the right way up, and,
+ * where a still shows, what's wrong with its video if that doesn't play.
+ */
 @Composable
-internal fun CameraPreview(form: CameraForm, picture: suspend () -> ByteArray?) {
+internal fun CameraPreview(form: CameraForm, picture: suspend () -> ByteArray?, streamProblem: suspend () -> FeedFailure?) {
+    var problem by remember { mutableStateOf<FeedFailure?>(null) }
     var jpeg by remember { mutableStateOf<ByteArray?>(null) }
     var asked by remember { mutableStateOf(false) }
     var typing by remember { mutableStateOf(false) }
     // Another address or sign-in is tried once typing stops; the first look is at once.
     LaunchedEffect(form.url, form.protocol, form.username, form.password) {
         jpeg = null
+        problem = null
         asked = false
         if (typing) delay(PREVIEW_PAUSE) else typing = true
         jpeg = picture()
         asked = true
+        // Only where the still shows, the case it misleads.
+        if (jpeg != null) problem = streamProblem()
     }
     Box(
         contentAlignment = Alignment.Center,
@@ -116,6 +127,7 @@ internal fun CameraPreview(form: CameraForm, picture: suspend () -> ByteArray?) 
             else -> CircularProgressIndicator()
         }
     }
+    problem?.let { ProblemText(stringResource(Res.string.camera_preview_no_video, it.title())) }
 }
 
 @Composable
