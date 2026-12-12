@@ -337,17 +337,31 @@ class CameraEditorViewModel(
     }
 
     /** A picture of the camera as the form has it, which may not be saved yet. */
-    suspend fun picture(): ByteArray? = takePicture(camera())
+    suspend fun picture(): ByteArray? {
+        signInSettled()
+        return takePicture(camera())
+    }
+
+    /** Why the camera's video won't play, as the form has it; `null` if it does. [picture] may be a still it gives apart from it. */
+    suspend fun streamProblem(): FeedFailure? {
+        signInSettled()
+        return findStreamProblem(camera())
+    }
+
+    /** Whether the camera has been looked at yet, and with which sign-in last. */
+    private var looked = false
+    private var lookedWith: Credentials? = null
 
     /**
-     * Why the camera's video won't play, as the form has it; `null` if it does. [picture] may be a
-     * still it gives apart from it. Asked once the form has been left alone a while, as a caller
-     * that cancels on every change will: each try is a sign-in, and a camera that locks the
-     * account after a few refusals would count every half-typed password.
+     * Waits a while after the sign-in has changed, for a caller that cancels on every change. Each
+     * look signs in, and a camera that locks the account after a few refusals would otherwise
+     * count every half-typed password.
      */
-    suspend fun streamProblem(): FeedFailure? {
-        delay(STREAM_PAUSE)
-        return findStreamProblem(camera())
+    private suspend fun signInSettled() {
+        val signIn = _state.value.form.credentials
+        if (looked && signIn != lookedWith) delay(SIGN_IN_PAUSE)
+        looked = true
+        lookedWith = signIn
     }
 
     private fun camera(): Camera {
@@ -381,5 +395,5 @@ class CameraEditorViewModel(
     }
 }
 
-/** Longer than people pause while typing a password, so a stream is only asked for once they're done. */
-private val STREAM_PAUSE = 3.seconds
+/** Longer than people pause while typing a password, so the camera is only asked once they're done. */
+private val SIGN_IN_PAUSE = 3.seconds

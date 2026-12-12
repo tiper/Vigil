@@ -59,6 +59,8 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.async
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -159,26 +161,33 @@ class CameraEditorViewModelTest {
     }
 
     @Test
-    fun aStreamIsOnlyAskedForOnceTheFormIsLeftAlone() = runTest {
-        onvif.device = device
+    fun aCameraIsOnlyAskedAgainOnceItsSignInIsTyped() = runTest {
         var opened = 0
         feeds.feed = flow {
             opened++
             emit(CameraFeed.Failed(FeedFailure.WrongPassword))
         }
         val editor = editor()
-        editor.updateForm { it.copy(address = "192.168.1.20") }
-        editor.detect()
-        advanceUntilIdle()
+        editor.setAdvanced(true)
+        editor.updateForm { it.copy(protocol = Protocol.Rtsp, url = "rtsp://192.0.2.20/live") }
+        assertEquals(FeedFailure.WrongPassword, editor.streamProblem())
+        assertEquals(1, opened)
 
         // Typing on cancels the look, as the preview does.
+        editor.updateForm { it.copy(username = "admin", password = "a") }
         val typing = launch { editor.streamProblem() }
         advanceTimeBy(1.seconds)
         typing.cancel()
-        assertEquals(0, opened)
-
-        assertEquals(FeedFailure.WrongPassword, editor.streamProblem())
         assertEquals(1, opened)
+
+        editor.updateForm { it.copy(password = "admin") }
+        assertEquals(FeedFailure.WrongPassword, editor.streamProblem())
+        assertEquals(2, opened)
+        // The same sign-in again, as for the video after the picture, is asked at once.
+        val again = async { editor.streamProblem() }
+        runCurrent()
+        assertEquals(3, opened)
+        again.await()
     }
 
     @Test
