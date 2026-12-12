@@ -43,6 +43,7 @@ class DeviceCameraRepositoryTest {
         assertFalse(settings.enabled)
         assertEquals(DeviceCameraMode(640, 480, 15), settings.mode)
         assertFalse(settings.sound)
+        assertFalse(settings.comeBack)
         assertEquals("vigil", settings.credentials.username)
         assertEquals(16, settings.credentials.password.length)
         assertTrue(settings.cameraId.value.isNotEmpty())
@@ -64,13 +65,13 @@ class DeviceCameraRepositoryTest {
     @Test
     fun whatTheUserChoosesIsKept() = runTest {
         val repository = repository()
-        repository.update { it.copy(enabled = true, lens = DeviceCameraLens.Front, mode = DeviceCameraMode(1280, 720, 30), sound = true) }
+        repository.update { it.copy(enabled = true, lens = DeviceCameraLens.Front, mode = DeviceCameraMode(1280, 720, 30), sound = true, comeBack = true) }
         val before = repository.observeSettings().first()
         repository.newPassword()
 
         val kept = repository().observeSettings().first()
         assertEquals(before.copy(credentials = kept.credentials), kept)
-        assertTrue(kept.enabled && kept.sound)
+        assertTrue(kept.enabled && kept.sound && kept.comeBack)
         assertEquals(DeviceCameraLens.Front, kept.lens)
         assertNotEquals(before.credentials.password, kept.credentials.password)
         assertEquals(DeviceCameraSettings.DEFAULT_USERNAME, kept.credentials.username)

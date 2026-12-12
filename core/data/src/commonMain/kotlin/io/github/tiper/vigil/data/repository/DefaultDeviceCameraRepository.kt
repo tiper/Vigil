@@ -78,6 +78,7 @@ internal class DefaultDeviceCameraRepository(
             sound = entity?.sound ?: false,
             night = entity?.night ?: true,
             nightMono = entity?.nightMono ?: false,
+            comeBack = entity?.comeBack ?: false,
             credentials = Credentials(entity?.username ?: DeviceCameraSettings.DEFAULT_USERNAME, password ?: password()),
             cameraId = CameraId(entity?.cameraId ?: Uuid.random().toString()),
         )
@@ -100,6 +101,7 @@ internal class DefaultDeviceCameraRepository(
                         sound = settings.sound,
                         night = settings.night,
                         nightMono = settings.nightMono,
+                        comeBack = settings.comeBack,
                         username = settings.credentials.username,
                         cameraId = settings.cameraId.value,
                     ),
@@ -135,6 +137,7 @@ internal class DefaultDeviceCameraRepository(
         val sound: Boolean = false,
         val night: Boolean = true,
         val nightMono: Boolean = false,
+        val comeBack: Boolean = false,
         val username: String? = null,
         val cameraId: String? = null,
     )

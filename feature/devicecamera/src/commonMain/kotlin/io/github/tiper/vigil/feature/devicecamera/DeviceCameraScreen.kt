@@ -35,6 +35,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.zacsweers.metrox.viewmodel.metroViewModel
 import io.github.tiper.vigil.core.ui.resources.Res as CoreRes
@@ -49,6 +50,10 @@ import io.github.tiper.vigil.domain.model.MIN_PASSWORD_LENGTH
 import io.github.tiper.vigil.feature.devicecamera.resources.Res
 import io.github.tiper.vigil.feature.devicecamera.resources.device_camera_address
 import io.github.tiper.vigil.feature.devicecamera.resources.device_camera_back
+import io.github.tiper.vigil.feature.devicecamera.resources.device_camera_come_back
+import io.github.tiper.vigil.feature.devicecamera.resources.device_camera_come_back_allow
+import io.github.tiper.vigil.feature.devicecamera.resources.device_camera_come_back_body
+import io.github.tiper.vigil.feature.devicecamera.resources.device_camera_come_back_not_allowed
 import io.github.tiper.vigil.feature.devicecamera.resources.device_camera_front
 import io.github.tiper.vigil.feature.devicecamera.resources.device_camera_hide_password
 import io.github.tiper.vigil.feature.devicecamera.resources.device_camera_intro
@@ -137,6 +142,7 @@ fun DeviceCameraScreen(onBack: () -> Unit, viewModel: DeviceCameraViewModel = me
                 )
                 if (cameraRefused && !settings.enabled) Refused(stringResource(Res.string.device_camera_no_permission), access)
                 if (settings.enabled) Status(loaded.status, access)
+                access?.let { ComeBack(it, settings.comeBack, viewModel::comeBack) }
 
                 SectionHeader(stringResource(Res.string.device_camera_section_picture), Modifier.padding(top = 20.dp))
                 Choice(stringResource(Res.string.device_camera_lens), DeviceCameraLens.entries, settings.lens, viewModel::lens) {
@@ -221,6 +227,35 @@ private fun Status(status: DeviceCameraStatus, access: DeviceCameraAccess?) {
 private fun Refused(message: String, access: DeviceCameraAccess?) {
     ProblemText(message)
     access?.let { OutlinedButton(onClick = it.openSettings) { Text(stringResource(Res.string.device_camera_open_settings)) } }
+}
+
+/**
+ * Whether the camera comes back by itself after the platform restarted Vigil in the background,
+ * with the way to the system's switch it needs while that's off. Only where the platform keeps the
+ * camera from Vigil until it's opened.
+ */
+@Composable
+private fun ComeBack(access: DeviceCameraAccess, on: Boolean, onChange: (Boolean) -> Unit) {
+    val reopening = access.reopening ?: return
+    var allowed by remember { mutableStateOf(reopening.allowed()) }
+    // Asked again on coming back from the system's settings.
+    LifecycleResumeEffect(Unit) {
+        allowed = reopening.allowed()
+        onPauseOrDispose {}
+    }
+    SwitchRow(
+        stringResource(Res.string.device_camera_come_back),
+        body = stringResource(Res.string.device_camera_come_back_body),
+        checked = on,
+        onCheckedChange = { checked ->
+            onChange(checked)
+            if (checked && !allowed) reopening.allow()
+        },
+    )
+    if (on && !allowed) {
+        ProblemText(stringResource(Res.string.device_camera_come_back_not_allowed))
+        OutlinedButton(onClick = reopening.allow) { Text(stringResource(Res.string.device_camera_come_back_allow)) }
+    }
 }
 
 @Composable

@@ -51,6 +51,8 @@ class DeviceCameraViewModel(
 
     fun nightMono(nightMono: Boolean) = change { it.copy(nightMono = nightMono) }
 
+    fun comeBack(comeBack: Boolean) = change { it.copy(comeBack = comeBack) }
+
     fun signIn(username: String, password: String) {
         // One that couldn't be saved isn't in use either.
         launchCatching(onFailure = { _invalidSignIn.value = true }) {
