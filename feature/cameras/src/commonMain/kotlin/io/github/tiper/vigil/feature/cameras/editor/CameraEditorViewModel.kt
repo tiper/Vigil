@@ -238,7 +238,7 @@ class CameraEditorViewModel(
 
     /**
      * For a stream detection couldn't find, typed into the field left for it: picks the protocol
-     * by its scheme, as the user has no other way to say it there.
+     * by its scheme, as the user has no other way to say it there, and names a camera still unnamed.
      */
     fun typeStreamUrl(role: StreamRole, url: String) {
         updateForm { form ->
@@ -249,7 +249,8 @@ class CameraEditorViewModel(
                         url.trim().startsWith("http", ignoreCase = true) && form.protocol == Protocol.Rtsp -> Protocol.Mjpeg
                         else -> form.protocol
                     }
-                    form.copy(url = url, protocol = protocol)
+                    // Named as a found stream is, since the name field comes only once there's a stream.
+                    form.copy(url = url, protocol = protocol, name = form.name.ifBlank { _state.value.model?.toString() ?: form.address })
                 }
                 StreamRole.Grids -> form.copy(previewUrl = url)
             }

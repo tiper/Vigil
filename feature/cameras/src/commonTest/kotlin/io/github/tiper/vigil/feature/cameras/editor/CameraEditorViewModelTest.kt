@@ -334,6 +334,7 @@ class CameraEditorViewModelTest {
         editor.typeStreamUrl(StreamRole.FullScreen, "rtsp://192.168.1.20/typed")
         assertFalse(editor.state.value.isMissing(StreamRole.FullScreen))
         assertTrue(editor.state.value.isConnected)
+        assertEquals("Acme Dome", editor.state.value.form.name)
         editor.detect()
         advanceUntilIdle()
 
