@@ -28,8 +28,8 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.update
 
 /** Each camera's video keeps coming until whoever watches it stops, unless [ending]. */
-class FakeFeeds(var ending: Boolean = false) : CameraFeedRepository {
-    override fun frames(camera: Camera): Flow<CameraFeed> = emptyFlow()
+class FakeFeeds(var ending: Boolean = false, var feed: Flow<CameraFeed> = emptyFlow()) : CameraFeedRepository {
+    override fun frames(camera: Camera): Flow<CameraFeed> = feed
     override fun encodedFrames(camera: Camera): Flow<CameraFeed> = flow { if (!ending) awaitCancellation() }
     override fun retry(camera: Camera) = Unit
     override fun stats(camera: Camera): Flow<StreamStats?> = emptyFlow()

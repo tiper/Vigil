@@ -67,6 +67,8 @@ private val relayFailures = mapOf(
     "Refused" to FeedFailure.Refused,
     "UnknownHost" to FeedFailure.UnknownHost,
     "Unauthorized" to FeedFailure.WrongPassword,
+    "Forbidden" to FeedFailure.NotAllowed,
+    "Busy" to FeedFailure.Busy,
     "NotFound" to FeedFailure.NotFound,
     "Unsupported" to FeedFailure.Unsupported,
     "Dropped" to FeedFailure.Dropped,

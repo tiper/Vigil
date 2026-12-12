@@ -16,6 +16,7 @@ import io.github.tiper.vigil.domain.model.CameraId
 import io.github.tiper.vigil.domain.model.Credentials
 import io.github.tiper.vigil.domain.model.DetectedStream
 import io.github.tiper.vigil.domain.model.DiscoveredDevice
+import io.github.tiper.vigil.domain.model.FeedFailure
 import io.github.tiper.vigil.domain.model.RecordingMode
 import io.github.tiper.vigil.domain.model.StreamDetection
 import io.github.tiper.vigil.domain.model.StreamSource
@@ -29,6 +30,7 @@ import io.github.tiper.vigil.domain.model.withoutProtectTls
 import io.github.tiper.vigil.domain.usecase.AddCameraChannelsUseCase
 import io.github.tiper.vigil.domain.usecase.DeleteCameraUseCase
 import io.github.tiper.vigil.domain.usecase.DetectCameraStreamsUseCase
+import io.github.tiper.vigil.domain.usecase.FindStreamProblemUseCase
 import io.github.tiper.vigil.domain.usecase.FindWebPtzUseCase
 import io.github.tiper.vigil.domain.usecase.GetDetectionKindsUseCase
 import io.github.tiper.vigil.domain.usecase.HearsSoundUseCase
@@ -45,6 +47,7 @@ import io.github.tiper.vigil.domain.usecase.SpotsMotionInVideoUseCase
 import io.github.tiper.vigil.domain.usecase.TakeCameraPictureUseCase
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -80,6 +83,7 @@ class CameraEditorViewModel(
     private val setOwnAlerts: SetOwnAlertsUseCase,
     private val setWatchInBackground: SetWatchInBackgroundUseCase,
     private val takePicture: TakeCameraPictureUseCase,
+    private val findStreamProblem: FindStreamProblemUseCase,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(
@@ -194,12 +198,16 @@ class CameraEditorViewModel(
                 ?.firstOrNull { other -> other.isSubStream && other.channel == stream.channel && other.source.protocol == stream.source.protocol }
                 ?.takeIf { !stream.isSubStream }
             val camera = (it.detection as? StreamDetection.Found)?.camera
+            // Found without a sign-in, yet given one for the stream, which won't play without it.
+            val signIn = stream.credentials?.takeIf { _ -> it.form.username.isBlank() }
             it.copy(
                 form = it.form.copy(
                     name = it.form.name.ifBlank { camera ?: stream.name?.takeIf { stream.onvif == null } ?: it.form.address },
                     protocol = stream.source.protocol,
                     url = stream.source.url,
                     previewUrl = sub?.source?.url.orEmpty(),
+                    username = signIn?.username ?: it.form.username,
+                    password = signIn?.password ?: it.form.password,
                 ),
                 selectedStream = stream,
                 onvif = stream.onvif,
@@ -330,8 +338,35 @@ class CameraEditorViewModel(
 
     /** A picture of the camera as the form has it, which may not be saved yet. */
     suspend fun picture(): ByteArray? {
+        signInSettled()
+        return takePicture(camera())
+    }
+
+    /** Why the camera's video won't play, as the form has it; `null` if it does. [picture] may be a still it gives apart from it. */
+    suspend fun streamProblem(): FeedFailure? {
+        signInSettled()
+        return findStreamProblem(camera())
+    }
+
+    /** Whether the camera has been looked at yet, and with which sign-in last. */
+    private var looked = false
+    private var lookedWith: Credentials? = null
+
+    /**
+     * Waits a while after the sign-in has changed, for a caller that cancels on every change. Each
+     * look signs in, and a camera that locks the account after a few refusals would otherwise
+     * count every half-typed password.
+     */
+    private suspend fun signInSettled() {
+        val signIn = _state.value.form.credentials
+        if (looked && signIn != lookedWith) delay(SIGN_IN_PAUSE)
+        looked = true
+        lookedWith = signIn
+    }
+
+    private fun camera(): Camera {
         val (form, onvif) = _state.value.let { it.form to it.onvif }
-        return takePicture(Camera(cameraId ?: CameraId("preview"), form.name, form.toStreamSource().withoutProtectTls(), credentials = form.credentials, onvif = onvif))
+        return Camera(cameraId ?: CameraId("preview"), form.name, form.toStreamSource().withoutProtectTls(), credentials = form.credentials, onvif = onvif, certificate = form.certificate)
     }
 
     private val CameraForm.credentials: Credentials? get() = username.trim().takeIf { it.isNotEmpty() }?.let { Credentials(it, password) }
@@ -359,3 +394,6 @@ class CameraEditorViewModel(
         fun create(cameraId: CameraId?, found: DiscoveredDevice?): CameraEditorViewModel
     }
 }
+
+/** Longer than people pause while typing a password, so the camera is only asked once they're done. */
+private val SIGN_IN_PAUSE = 3.seconds

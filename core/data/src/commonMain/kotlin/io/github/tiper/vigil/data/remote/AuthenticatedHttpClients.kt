@@ -7,9 +7,7 @@ import io.github.tiper.vigil.domain.model.Credentials
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.auth.Auth
 import io.ktor.client.plugins.auth.providers.BasicAuthCredentials
-import io.ktor.client.plugins.auth.providers.DigestAuthCredentials
 import io.ktor.client.plugins.auth.providers.basic
-import io.ktor.client.plugins.auth.providers.digest
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -31,11 +29,7 @@ internal class AuthenticatedHttpClients(private val client: HttpClient) {
                 client.config {
                     install(Auth) {
                         basic { credentials { BasicAuthCredentials(credentials.username, credentials.password) } }
-                        if (PortableDigestProvider.isNeeded) {
-                            providers += PortableDigestProvider(credentials)
-                        } else {
-                            digest { credentials { DigestAuthCredentials(credentials.username, credentials.password) } }
-                        }
+                        providers += PortableDigestProvider(credentials)
                     }
                 }
             }

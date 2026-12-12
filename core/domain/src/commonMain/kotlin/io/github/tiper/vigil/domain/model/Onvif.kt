@@ -40,7 +40,18 @@ data class OnvifProfile(
     val supportsPtz: Boolean,
     /** The camera input it shows; a recorder (NVR/DVR) has one per channel. `null` if the device didn't say. */
     val videoSource: String? = null,
-)
+    /** How its video is encoded, as the camera names it: "H264", "JPEG"…; `null` if it didn't say. */
+    val encoding: String? = null,
+    /** The sign-in the camera put in [rtspUrl] or, without one, [snapshotUrl], which are both kept without it. */
+    val credentials: Credentials? = null,
+) {
+    /** Whether Vigil plays its video, as far as the camera said: one that didn't is given the benefit of the doubt. */
+    val isVideoPlayable: Boolean get() = encoding == null || encoding.uppercase() in PLAYABLE
+
+    private companion object {
+        val PLAYABLE = setOf("H264", "H265", "HEVC")
+    }
+}
 
 /** Links a saved camera back to its ONVIF device and profile. */
 data class OnvifBinding(

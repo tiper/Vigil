@@ -8,45 +8,91 @@ internal fun interface Authenticator {
     fun authorization(method: String, uri: String): String
 
     companion object {
-        /** `null` if none of [challenges] is a scheme Vigil supports. */
+        /** `null` if none of [challenges], `WWW-Authenticate` values, is a scheme Vigil supports. */
         fun forChallenges(
             challenges: List<String>,
             username: String,
             password: String,
             cnonce: () -> String = { Random.nextLong().toULong().toString(16) },
         ): Authenticator? {
-            challenges.firstOrNull { it.startsWith("Digest", ignoreCase = true) }?.let { return digest(it, username, password, cnonce) }
-            if (challenges.any { it.startsWith("Basic", ignoreCase = true) }) {
+            val offered = challenges.flatMap(::split)
+            // Cameras that take more than one algorithm ask once for each, the one they'd rather have first.
+            offered.filter { it.startsWith("Digest", ignoreCase = true) }
+                .firstNotNullOfOrNull { digest(it, username, password, cnonce) }?.let { return it }
+            if (offered.any { it.startsWith("Basic", ignoreCase = true) }) {
                 val token = Base64.encode("$username:$password".encodeToByteArray())
                 return Authenticator { _, _ -> "Basic $token" }
             }
             return null
         }
 
-        private fun digest(challenge: String, username: String, password: String, newCnonce: () -> String): Authenticator {
+        /** Whether one of [challenges] says the password was right and only the nonce has expired. */
+        fun isStale(challenges: List<String>): Boolean =
+            challenges.any { parameters(it.substringAfter(' '))["stale"].equals("true", ignoreCase = true) }
+
+        /** `null` for an algorithm Vigil doesn't have: signing with another is refused like a wrong password. */
+        private fun digest(challenge: String, username: String, password: String, newCnonce: () -> String): Authenticator? {
             val fields = parameters(challenge.substringAfter(' '))
+            val algorithm = fields["algorithm"].orEmpty().ifEmpty { "MD5" }
+            val perSession = algorithm.uppercase().endsWith(SESSION)
+            val hash = hashFor(algorithm) ?: return null
             val realm = fields["realm"].orEmpty()
             val nonce = fields["nonce"].orEmpty()
             val opaque = fields["opaque"]
             val qop = fields["qop"]?.split(',')?.map { it.trim() }?.firstOrNull { it == "auth" }
-            val ha1 = Md5.hex("$username:$realm:$password")
+            // The count tells requests apart, so one will do for them all, as "-sess" needs.
+            val cnonce = newCnonce()
+            val ha1 = hash("$username:$realm:$password").let { if (perSession) hash("$it:$nonce:$cnonce") else it }
+            val quotedUsername = username.replace("\\", "\\\\").replace("\"", "\\\"")
             var count = 0
             return Authenticator { method, uri ->
-                val ha2 = Md5.hex("$method:$uri")
+                val ha2 = hash("$method:$uri")
                 buildString {
-                    append("Digest username=\"$username\", realm=\"$realm\", nonce=\"$nonce\", uri=\"$uri\"")
+                    append("Digest username=\"$quotedUsername\", realm=\"$realm\", nonce=\"$nonce\", uri=\"$uri\"")
+                    // MD5 goes without saying, as older cameras expect.
+                    if (!algorithm.equals(MD5, ignoreCase = true)) append(", algorithm=$algorithm")
                     if (qop != null) {
                         val nc = (++count).toString(16).padStart(8, '0')
-                        val cnonce = newCnonce()
                         append(", qop=$qop, nc=$nc, cnonce=\"$cnonce\"")
-                        append(", response=\"${Md5.hex("$ha1:$nonce:$nc:$cnonce:$qop:$ha2")}\"")
+                        append(", response=\"${hash("$ha1:$nonce:$nc:$cnonce:$qop:$ha2")}\"")
                     } else {
-                        append(", response=\"${Md5.hex("$ha1:$nonce:$ha2")}\"")
+                        if (perSession) append(", cnonce=\"$cnonce\"")
+                        append(", response=\"${hash("$ha1:$nonce:$ha2")}\"")
                     }
                     if (opaque != null) append(", opaque=\"$opaque\"")
                 }
             }
         }
+
+        /** Whether Vigil can answer [challenge], a Digest `WWW-Authenticate` value, with the algorithm it asks for. */
+        fun isSupportedDigest(challenge: String): Boolean =
+            challenge.trimStart().startsWith("Digest", ignoreCase = true) &&
+                hashFor(parameters(challenge.trimStart().substringAfter(' '))["algorithm"].orEmpty().ifEmpty { MD5 }) != null
+
+        /** The hash of a Digest algorithm, "-sess" or not; `null` for one Vigil doesn't have. */
+        @OptIn(ExperimentalStdlibApi::class)
+        private fun hashFor(algorithm: String): ((String) -> String)? = when (algorithm.uppercase().removeSuffix(SESSION)) {
+            MD5 -> Md5::hex
+            "SHA-256" -> { text -> Sha256.digest(text.encodeToByteArray()).toHexString() }
+            else -> null
+        }
+
+        private const val MD5 = "MD5"
+        private const val SESSION = "-SESS"
+
+        /** The challenges of one header, which can hold several: `Digest realm="a", nonce="b", Basic realm="a"`. */
+        private fun split(header: String): List<String> {
+            // Blanked out, so that nothing quoted is taken for a scheme.
+            val unquoted = QUOTED.replace(header) { "_".repeat(it.value.length) }
+            val starts = SCHEME.findAll(unquoted).map { it.range.first + it.value.indexOf(it.groupValues[1]) }.toList()
+            if (starts.isEmpty()) return listOf(header.trim())
+            return starts.mapIndexed { index, start -> header.substring(start, starts.getOrElse(index + 1) { header.length }).trim().trimEnd(',') }
+        }
+
+        private val QUOTED = Regex("\"[^\"]*\"")
+
+        /** A scheme's name: a word with another and an `=` after it, where its parameters start. */
+        private val SCHEME = Regex("""(?:^|,)\s*([A-Za-z][A-Za-z0-9-]*)\s+(?=[A-Za-z0-9_-]+\s*=)""")
 
         private val PARAMETER = Regex("""([A-Za-z0-9_-]+)\s*=\s*(?:"([^"]*)"|([^,\s]*))""")
 
@@ -63,10 +109,13 @@ internal fun interface Authenticator {
 
 /**
  * The `Authorization` that answers a Digest [challenge] (a `WWW-Authenticate` value) for [method]
- * on [uri], or `null` for a challenge that isn't Digest. For HTTP clients on platforms with no
- * MD5 of their own: this one is Vigil's, the same that signs RTSP.
+ * on [uri], or `null` for a challenge that isn't Digest or asks for an algorithm Vigil doesn't
+ * have. For HTTP clients: the same signing as RTSP's, which takes SHA-256 as well as MD5.
  */
 fun digestAuthorization(challenge: String, username: String, password: String, method: String, uri: String): String? {
     if (!challenge.trimStart().startsWith("Digest", ignoreCase = true)) return null
     return Authenticator.forChallenges(listOf(challenge.trimStart()), username, password)?.authorization(method, uri)
 }
+
+/** Whether [digestAuthorization] can answer [challenge]. */
+fun isSupportedDigest(challenge: String): Boolean = Authenticator.isSupportedDigest(challenge)

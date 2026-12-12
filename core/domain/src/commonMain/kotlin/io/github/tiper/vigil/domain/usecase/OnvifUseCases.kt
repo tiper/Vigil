@@ -50,7 +50,7 @@ class AddCameraChannelsUseCase(private val saveCamera: SaveCameraUseCase, privat
         if (group.isEmpty()) return setOf(SaveCameraUseCase.ValidationError.BlankName)
         streams.byChannel().forEachIndexed { index, channel ->
             val main = channel.first()
-            val sub = channel.getOrNull(1)?.takeIf { it.source::class == main.source::class }
+            val sub = channel.firstOrNull { it.isSubStream && it.source::class == main.source::class }
             val result = saveCamera(
                 SaveCameraUseCase.Params(
                     id = null,

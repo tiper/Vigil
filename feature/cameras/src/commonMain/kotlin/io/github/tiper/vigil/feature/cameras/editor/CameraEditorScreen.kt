@@ -147,7 +147,7 @@ fun CameraEditorScreen(
                 if (state.isNew) {
                     ConnectionFields(state, viewModel)
                     if (state.isConnected) {
-                        CameraPreview(form, viewModel::picture)
+                        CameraPreview(form, viewModel::picture, viewModel::streamProblem)
                         IdentityFields(form, state.errors, viewModel::updateForm)
                         Settings(state, viewModel) { paintingZones = true }
                     }
@@ -169,7 +169,7 @@ internal typealias FormChange = ((CameraForm) -> CameraForm) -> Unit
 private fun Settings(state: CameraEditorUiState, viewModel: CameraEditorViewModel, onPaintZones: () -> Unit) {
     val form = state.form
     SectionHeader(stringResource(Res.string.section_picture), Modifier.padding(top = 12.dp))
-    if (!state.isNew) CameraPreview(form, viewModel::picture)
+    if (!state.isNew) CameraPreview(form, viewModel::picture, viewModel::streamProblem)
     // A phone being a camera streams upright and is turned from the viewer: nothing to set up here.
     if (!state.isVigilCamera) {
         OrientationSection(form, viewModel::updateForm)
