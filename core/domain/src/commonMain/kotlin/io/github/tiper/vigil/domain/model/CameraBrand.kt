@@ -80,14 +80,9 @@ data class CameraBrand(
         fun pathsFor(camera: CameraModel, catalog: List<CameraBrand> = all): List<StreamPaths> {
             val makers = catalog.filter { brand -> brand.makers.any { camera.manufacturer.contains(it, ignoreCase = true) } }
             val (models, whole) = makers.partition { it.models.isNotEmpty() }
-            val mine = models.filter { brand -> camera.model != null && brand.models.any { sameModel(it, camera.model) } }
+            val mine = models.filter { brand -> camera.model != null && brand.models.any { modelKey(it) == modelKey(camera.model) } }
             return (mine + whole).map { it.paths }.distinct()
         }
-
-        /** Models as cameras name them, which varies in case, spaces and dashes between firmware. */
-        private fun sameModel(a: String, b: String): Boolean = a.modelKey() == b.modelKey()
-
-        private fun String.modelKey(): String = filter(Char::isLetterOrDigit).lowercase()
 
         /** The camera at [url]'s smaller stream, when its path says which brand's it is; otherwise `null`. */
         fun subStreamOf(url: String): String? {

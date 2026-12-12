@@ -5,6 +5,7 @@ import io.github.tiper.vigil.domain.model.CameraBrand
 import io.github.tiper.vigil.domain.model.CameraModel
 import io.github.tiper.vigil.domain.model.Credentials
 import io.github.tiper.vigil.domain.model.StreamPaths
+import io.github.tiper.vigil.domain.model.rtspPath
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -27,6 +28,9 @@ class StreamPathsTest {
         assertEquals(StreamPaths("/stream1"), StreamPaths.of("rtsp://camera.local/stream1", null, null))
         assertEquals(StreamPaths("/"), StreamPaths.of("rtsp://10.0.0.5:554", "", null))
         assertEquals(StreamPaths("/?inst=1"), StreamPaths.of("rtsp://10.0.0.5?inst=1", null, null))
+        // Detection tries a pasted one the same way.
+        assertEquals("/?inst=1", rtspPath("rtsp://10.0.0.5?inst=1"))
+        assertEquals(null, rtspPath("rtsp://10.0.0.5/"))
     }
 
     @Test

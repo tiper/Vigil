@@ -45,8 +45,6 @@ data class CameraEditorUiState(
     val trying: Trying? = null,
     val detection: StreamDetection? = null,
     val selectedStream: DetectedStream? = null,
-    /** What detection learned the camera is, if it said. */
-    val model: CameraModel? = null,
     /**
      * The streams detection looked for and couldn't find, so their fields were left for the
      * user rather than filled with a guess.
@@ -76,11 +74,16 @@ data class CameraEditorUiState(
      * The camera's stream paths, to share for others with its model, once the preview saw them
      * play: `null` until then, or when the camera didn't say what it is.
      */
-    val pathsToShare: StreamPaths?
+    val pathsToShare: PathsToShare?
         get() {
-            if (model?.isKnown != true || form.protocol != Protocol.Rtsp || form.url.isBlank() || form.url.trim() != playedUrl) return null
-            return StreamPaths.of(form.url, form.previewUrl, form.username.takeIf { it.isNotBlank() }?.let { Credentials(it.trim(), form.password) })
+            val model = model?.takeIf { it.isKnown } ?: return null
+            if (form.protocol != Protocol.Rtsp || form.url.isBlank() || form.url.trim() != playedUrl) return null
+            val signIn = form.username.trim().takeIf { it.isNotEmpty() }?.let { Credentials(it, form.password) }
+            return StreamPaths.of(form.url, form.previewUrl, signIn)?.let { PathsToShare(model, it) }
         }
+
+    /** What detection learned the camera is, if it said. */
+    val model: CameraModel? get() = detection?.model
 
     /** Whether motion can be spotted on the camera as the form has it. */
     val canSpotMotion: Boolean
@@ -96,6 +99,9 @@ data class CameraEditorUiState(
 }
 
 enum class WebPtzSearch { Searching, NotFound }
+
+/** A camera's stream [paths], and what it is, to share for others with its [model]. */
+data class PathsToShare(val model: CameraModel, val paths: StreamPaths)
 
 /** A camera's two streams: the one shown full screen, and a smaller one for grids. */
 enum class StreamRole { FullScreen, Grids }

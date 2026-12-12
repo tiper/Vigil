@@ -16,6 +16,7 @@ import io.github.tiper.vigil.domain.model.StreamSource
 import io.github.tiper.vigil.domain.model.StreamTrial
 import io.github.tiper.vigil.domain.model.bestFirst
 import io.github.tiper.vigil.domain.model.hostAndPort
+import io.github.tiper.vigil.domain.model.isWorking
 import io.github.tiper.vigil.domain.model.streams
 import io.github.tiper.vigil.domain.model.rtspPath
 import io.github.tiper.vigil.domain.model.signIn
@@ -70,11 +71,10 @@ class DetectCameraStreamsUseCase(
         val device = answers.firstNotNullOfOrNull { it.getOrNull() }
         val onvifRefused = answers.any { it.exceptionOrNull() is OnvifUnauthorizedException }
         val reported = device?.streams(rtsp.isPlayable).orEmpty()
-        val camera = device?.let { listOfNotNull(it.manufacturer, it.model).joinToString(" ").ifEmpty { null } }
-        val model = device?.manufacturer?.let { CameraModel(it, device.model, device.firmware) }
+        val model = device?.takeIf { it.manufacturer != null || it.model != null }?.let { CameraModel(it.manufacturer.orEmpty(), it.model, it.firmware) }
         if (!rtsp.isSupported) {
             return when {
-                reported.isNotEmpty() -> StreamDetection.Found(reported.bestFirst(), camera, model)
+                reported.isNotEmpty() -> StreamDetection.Found(reported.bestFirst(), model)
                 onvifRefused -> StreamDetection.WrongCredentials
                 else -> StreamDetection.NotFound(model)
             }
@@ -82,7 +82,7 @@ class DetectCameraStreamsUseCase(
         // What this device learned first: it played here, for a camera just like this one.
         val known = model?.let { (catching { learned.learned(it) }.getOrNull().orEmpty() + CameraBrand.pathsFor(it)).distinct() }.orEmpty()
 
-        val search = Search(signIn, reported, camera, model, known, onvifRefused, onTrial)
+        val search = Search(signIn, reported, model, known, onvifRefused, onTrial)
         // What it learned by then is kept.
         return withTimeoutOrNull(TIME_LIMIT) { search.run(host, userPort, rtspPath(address)) } ?: search.soFar()
     }
@@ -107,7 +107,6 @@ class DetectCameraStreamsUseCase(
     private inner class Search(
         private val credentials: Credentials?,
         private val reported: List<DetectedStream>,
-        private val camera: String?,
         private val model: CameraModel?,
         /** Where cameras of its model have their streams, the likeliest first. */
         private val known: List<StreamPaths>,
@@ -124,10 +123,13 @@ class DetectCameraStreamsUseCase(
         /** Whether an RTSP port answered at all. */
         private var answered = false
 
+        /** What each address was described as: one search asks a camera once. */
+        private val descriptions = HashMap<String, RtspProbeResult>()
+
         suspend fun run(host: String, port: Int?, path: String?): StreamDetection {
             tryOut(reported)?.let { return it }
             // What the camera lists is taken as it is unless none of it is there or sends anything.
-            if (reported.any { it.tried().let { stream -> stream.mayPlay || stream.trial is StreamTrial.Unsupported } }) return soFar()
+            if (reported.any { it.tried().let { stream -> stream.isWorking || stream.trial is StreamTrial.Unsupported } }) return soFar()
             for (rtspPort in (listOfNotNull(port) + known.mapNotNull { it.port } + CameraBrand.commonPorts).distinct()) {
                 probePort(host, rtspPort, path)?.let { return it }
                 // No other port will know the name either, and one that answered is the camera's.
@@ -141,7 +143,7 @@ class DetectCameraStreamsUseCase(
             val streams = reported.ifEmpty { described }
             val codec = streams.firstNotNullOfOrNull { (trials[it.source.url] as? StreamTrial.Unsupported)?.codec } ?: unsupported
             return when {
-                codec != null && streams.none { it.tried().mayPlay } -> StreamDetection.UnsupportedCodec(codec)
+                codec != null && streams.none { it.tried().isWorking } -> StreamDetection.UnsupportedCodec(codec)
                 streams.isNotEmpty() -> found(streams)
                 answered -> StreamDetection.NotFound(model)
                 onvifRefused -> StreamDetection.WrongCredentials
@@ -154,45 +156,35 @@ class DetectCameraStreamsUseCase(
             val base = "rtsp://${urlHost(host)}:$port"
             // The path the user typed, before any guessing.
             if (path != null) {
-                when (val typed = describe(base + path)) {
-                    is RtspProbeResult.Unreachable -> return null
-                    RtspProbeResult.Unauthorized -> return StreamDetection.WrongCredentials
-                    RtspProbeResult.Forbidden, RtspProbeResult.Busy -> return turnedAway(typed)
-                    is RtspProbeResult.Video -> if (typed.isPlayable) settle(listOf(stream(base + path, typed)))?.let { return it }
-                    RtspProbeResult.NotFound -> Unit
-                }
+                val typed = describe(base + path)
+                typed.ending()?.let { return it }
+                if (typed is RtspProbeResult.Unreachable) return null
+                if (typed is RtspProbeResult.Video && typed.isPlayable) settle(listOf(stream(base + path, typed)))?.let { return it }
             }
             // Then where cameras of its model have theirs.
             for (paths in known) {
                 val main = paths.mainUrl(host, port, credentials)
-                when (val answer = describe(main)) {
-                    is RtspProbeResult.Unreachable -> return null
-                    RtspProbeResult.Unauthorized -> return StreamDetection.WrongCredentials
-                    RtspProbeResult.Forbidden, RtspProbeResult.Busy -> return turnedAway(answer)
-                    RtspProbeResult.NotFound -> Unit
-                    is RtspProbeResult.Video -> {
-                        if (!answer.isPlayable) {
-                            unsupported = answer.codec
-                            continue
-                        }
-                        val sub = paths.subUrl(host, port, credentials)?.takeIf { it != main }?.let { sub ->
-                            (describe(sub) as? RtspProbeResult.Video)?.takeIf { it.isPlayable }?.let { stream(sub, it, isSubStream = true) }
-                        }
-                        settle(listOfNotNull(stream(main, answer), sub))?.let { return it }
-                    }
+                val answer = describe(main)
+                answer.ending()?.let { return it }
+                if (answer is RtspProbeResult.Unreachable) return null
+                if (answer !is RtspProbeResult.Video) continue
+                if (!answer.isPlayable) {
+                    unsupported = answer.codec
+                    continue
                 }
+                val sub = paths.subUrl(host, port, credentials)?.takeIf { it != main }?.let { sub ->
+                    (describe(sub) as? RtspProbeResult.Video)?.takeIf { it.isPlayable }?.let { stream(sub, it, isSubStream = true) }
+                }
+                settle(listOfNotNull(stream(main, answer), sub))?.let { return it }
             }
             // An address no camera uses goes next. It finds a wrong password with one attempt, and
             // cameras that answer it mostly serve the same video whatever the path.
-            when (val any = describe("$base/vigil-probe")) {
-                is RtspProbeResult.Unreachable -> return null
-                RtspProbeResult.Unauthorized -> return StreamDetection.WrongCredentials
-                RtspProbeResult.Forbidden, RtspProbeResult.Busy -> return turnedAway(any)
-                is RtspProbeResult.Video -> {
-                    if (!any.isPlayable) return StreamDetection.UnsupportedCodec(any.codec)
-                    settle(listOf(stream("$base/", any)))?.let { return it }
-                }
-                RtspProbeResult.NotFound -> Unit
+            val any = describe("$base/vigil-probe")
+            any.ending()?.let { return it }
+            if (any is RtspProbeResult.Unreachable) return null
+            if (any is RtspProbeResult.Video) {
+                if (!any.isPlayable) return StreamDetection.UnsupportedCodec(any.codec)
+                settle(listOf(stream("$base/", any)))?.let { return it }
             }
             return guess(base)
         }
@@ -207,10 +199,9 @@ class DetectCameraStreamsUseCase(
                 for (path in CameraBrand.pathsSharing(likely)) {
                     // Paths that share one answering are only asked for once it has.
                     if (path != likely && (answers.isEmpty() || !asked.add(path))) continue
-                    when (val answer = describe(base + path)) {
-                        RtspProbeResult.Unauthorized -> return StreamDetection.WrongCredentials
-                        // Each further path would be one more refusal, which may lock the account, or would wait for a place too.
-                        RtspProbeResult.Forbidden, RtspProbeResult.Busy -> return turnedAway(answer)
+                    val answer = describe(base + path)
+                    answer.ending()?.let { return it }
+                    when (answer) {
                         // A camera that stopped answering is left alone.
                         is RtspProbeResult.Unreachable -> if (++silent == MAX_SILENCES) return null
                         RtspProbeResult.NotFound -> silent = 0
@@ -218,6 +209,7 @@ class DetectCameraStreamsUseCase(
                             silent = 0
                             if (answer.isPlayable) answers[path] = answer else unsupported = answer.codec
                         }
+                        else -> Unit
                     }
                 }
                 if (answers.isEmpty()) continue
@@ -229,14 +221,25 @@ class DetectCameraStreamsUseCase(
             return null
         }
 
-        private fun turnedAway(answer: RtspProbeResult) =
-            StreamDetection.TurnedAway(if (answer == RtspProbeResult.Busy) FeedFailure.Busy else FeedFailure.NotAllowed)
+        /**
+         * The end of the search, when the camera turned Vigil away: each further path would be one
+         * more refusal, which may lock the account, or would wait for a place too.
+         */
+        private fun RtspProbeResult.ending(): StreamDetection? = when (this) {
+            RtspProbeResult.Unauthorized -> StreamDetection.WrongCredentials
+            RtspProbeResult.Forbidden -> StreamDetection.TurnedAway(FeedFailure.NotAllowed)
+            RtspProbeResult.Busy -> StreamDetection.TurnedAway(FeedFailure.Busy)
+            else -> null
+        }
 
         private fun stream(url: String, video: RtspProbeResult.Video, brand: String? = null, isSubStream: Boolean = false) =
             DetectedStream(StreamSource.Rtsp(url), brand, isSubStream, video.width, video.height)
 
-        private suspend fun describe(url: String): RtspProbeResult = rtsp.probe(url, credentials).also {
-            if (it !is RtspProbeResult.Unreachable) answered = true
+        private suspend fun describe(url: String): RtspProbeResult = descriptions[url] ?: rtsp.probe(url, credentials).also {
+            if (it !is RtspProbeResult.Unreachable) {
+                answered = true
+                descriptions[url] = it
+            }
             // A port that refuses shows the camera is there, which ones that stay silent don't.
             else if (unreachable == null || it.failure == FeedFailure.Refused) unreachable = it
         }
@@ -245,7 +248,7 @@ class DetectCameraStreamsUseCase(
         private suspend fun settle(streams: List<DetectedStream>): StreamDetection? {
             described += streams.filter { new -> described.none { it.source == new.source } }
             tryOut(streams)?.let { return it }
-            if (streams.none { it.tried().mayPlay }) return null
+            if (streams.none { it.tried().isWorking }) return null
             // Pan and tilt still go by ONVIF, however wrong the addresses it gave.
             return found(streams.map { it.copy(onvif = reported.firstNotNullOfOrNull { listed -> listed.onvif }) })
         }
@@ -254,14 +257,14 @@ class DetectCameraStreamsUseCase(
         private suspend fun tryOut(streams: List<DetectedStream>): StreamDetection? {
             val playable = streams.filter { it.source is StreamSource.Rtsp }.distinctBy { it.source.url }.filter { it.source.url !in trials }
             val gone = HashSet<String>()
-            playable.forEachIndexed { index, stream ->
+            for ((index, stream) in playable.withIndex()) {
                 val url = stream.source.url
                 // The camera's own sign-in for the stream, given with its address, where the user typed none.
                 val signIn = credentials ?: stream.credentials
                 val server = url.substringAfter("://").substringBefore('/')
                 if (server in gone) {
                     trials[url] = StreamTrial.Unreachable
-                    return@forEachIndexed
+                    continue
                 }
                 onTrial(index + 1, playable.size)
                 var trial = rtsp.tryOut(url, signIn)
@@ -280,7 +283,7 @@ class DetectCameraStreamsUseCase(
             return null
         }
 
-        private fun found(streams: List<DetectedStream>) = StreamDetection.Found(streams.map { it.tried() }.bestFirst(), camera, model)
+        private fun found(streams: List<DetectedStream>) = StreamDetection.Found(streams.map { it.tried() }.bestFirst(), model)
 
         /** This stream as it turned out to be, if it was tried. */
         private fun DetectedStream.tried(): DetectedStream {
@@ -288,10 +291,6 @@ class DetectCameraStreamsUseCase(
             val played = trial as? StreamTrial.Played ?: return copy(trial = trial)
             return copy(trial = trial, width = played.width ?: width, height = played.height ?: height)
         }
-
-        /** Whether there's no need to look further: it played, or wasn't given the chance. */
-        private val DetectedStream.mayPlay: Boolean
-            get() = trial == null || trial is StreamTrial.Played || trial == StreamTrial.Refused
     }
 
     private companion object {

@@ -34,12 +34,6 @@ internal class DefaultLearnedStreamPathsRepository(private val store: KeyValueSt
     private suspend fun read(): Map<String, List<Entry>> =
         store.read(KEY)?.let { runCatching { json.decodeFromString<Map<String, List<Entry>>>(it) }.getOrNull() }.orEmpty()
 
-    /** The same for every camera of a model, however its firmware writes the name. */
-    private val CameraModel.key: String?
-        get() = model?.takeIf { isKnown }?.let { "${manufacturer.normal()}|${it.normal()}" }
-
-    private fun String.normal() = filter(Char::isLetterOrDigit).lowercase()
-
     @Serializable
     private data class Entry(val main: String, val sub: String? = null, val port: Int? = null)
 

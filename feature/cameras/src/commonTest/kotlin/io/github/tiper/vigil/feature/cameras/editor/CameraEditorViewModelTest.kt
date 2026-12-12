@@ -49,6 +49,7 @@ import io.github.tiper.vigil.testing.FakeRtspProbe
 import io.github.tiper.vigil.testing.FakeSettings
 import io.github.tiper.vigil.testing.FakeSound
 import io.github.tiper.vigil.testing.FakeWebPtz
+import io.github.tiper.vigil.testing.InMemoryLearnedPaths
 import io.github.tiper.vigil.testing.camera
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -60,7 +61,6 @@ import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 import io.github.tiper.vigil.domain.model.CameraModel
 import io.github.tiper.vigil.domain.model.StreamPaths
-import io.github.tiper.vigil.domain.repository.LearnedStreamPathsRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
@@ -393,7 +393,7 @@ class CameraEditorViewModelTest {
         assertNull(editor.state.value.pathsToShare)
         assertNull(editor.streamProblem())
         val paths = StreamPaths("/live/main?pwd={password}", "/live/sub", 8554)
-        assertEquals(paths, editor.state.value.pathsToShare)
+        assertEquals(PathsToShare(CameraModel("Acme", "Dome"), paths), editor.state.value.pathsToShare)
 
         editor.save()
         advanceUntilIdle()
@@ -724,15 +724,4 @@ class CameraEditorViewModelTest {
     }
 
     private fun webAt(port: Int) = if (port == 80) "http://192.168.1.20" else "http://192.168.1.20:$port"
-}
-
-/** Learned paths kept in memory, as the device's store keeps them. */
-internal class InMemoryLearnedPaths : LearnedStreamPathsRepository {
-    val all = LinkedHashMap<CameraModel, List<StreamPaths>>()
-
-    override suspend fun learned(camera: CameraModel): List<StreamPaths> = all[camera.copy(firmware = null)].orEmpty()
-
-    override suspend fun learn(camera: CameraModel, paths: StreamPaths) {
-        all[camera.copy(firmware = null)] = listOf(paths) + all[camera.copy(firmware = null)].orEmpty()
-    }
 }

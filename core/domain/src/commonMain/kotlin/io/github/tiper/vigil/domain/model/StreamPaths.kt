@@ -5,8 +5,14 @@ data class CameraModel(val manufacturer: String, val model: String?, val firmwar
     /** Whether it says enough to tell its kind apart from the rest of its maker's. */
     val isKnown: Boolean get() = manufacturer.isNotBlank() && !model.isNullOrBlank()
 
-    override fun toString(): String = listOfNotNull(manufacturer, model).joinToString(" ")
+    /** The same for every camera of its kind, however its firmware writes the names; `null` unless [isKnown]. */
+    val key: String? get() = model?.takeIf { isKnown }?.let { "${modelKey(manufacturer)}|${modelKey(it)}" }
+
+    override fun toString(): String = listOfNotNull(manufacturer.ifBlank { null }, model).joinToString(" ")
 }
+
+/** [name] as cameras' firmware writes it, in any case and with spaces, dashes or none, made one. */
+fun modelKey(name: String): String = name.filter(Char::isLetterOrDigit).lowercase()
 
 /**
  * Where a kind of camera serves its streams, with nothing of one camera in particular: no host and
@@ -49,9 +55,7 @@ data class StreamPaths(val main: String, val sub: String? = null, val port: Int?
             if (!trimmed.startsWith("rtsp://", ignoreCase = true) && !trimmed.startsWith("rtsps://", ignoreCase = true)) return null
             val (host, port) = hostAndPort(trimmed)
             if (host.isEmpty()) return null
-            val rest = trimmed.substringAfter("://")
-            val path = rest.indexOfFirst { it == '/' || it == '?' }.takeIf { it >= 0 }?.let { rest.substring(it) } ?: "/"
-            return general(path.let { if (it.startsWith('?')) "/$it" else it }, host, credentials) to (port ?: CameraBrand.DEFAULT_RTSP_PORT)
+            return general(rtspPath(trimmed) ?: "/", host, credentials) to (port ?: CameraBrand.DEFAULT_RTSP_PORT)
         }
 
         /** [path] with any sign-in, and the camera's own address, swapped for placeholders. */

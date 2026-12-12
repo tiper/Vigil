@@ -134,7 +134,7 @@ class StreamTrialsTest {
 
         val found = detect(camera, onvif("/main", "/sub")) as StreamDetection.Found
 
-        assertEquals("Acme X1", found.camera)
+        assertEquals("Acme X1", found.model.toString())
         assertEquals(1280 to 720, found.streams.first().let { it.width to it.height })
         assertEquals(listOf("/main", "/sub"), camera.tried)
         assertTrue(camera.asked.isEmpty(), "nothing is guessed when the camera's own streams play")
@@ -347,6 +347,20 @@ class StreamTrialsTest {
         }
 
         assertEquals(StreamDetection.NotFound(CameraModel("Acme", "X1", "1.0")), detect(FakeCamera(), onvif))
+    }
+
+    @Test
+    fun noAddressIsDescribedTwiceInOneSearch() = runTest {
+        // Its maker's paths come first and are among the brands' guessed later; none plays.
+        val camera = FakeCamera("/h264Preview_01_main" to StreamTrial.NoPicture, "/h264Preview_01_sub" to StreamTrial.NoPicture)
+        val onvif = FakeOnvif { url ->
+            if (":80/" !in url) error("Connection refused")
+            OnvifDevice(url, "Reolink", "RLC-510A", emptyList())
+        }
+
+        detect(camera, onvif)
+
+        assertEquals(camera.asked.distinct(), camera.asked)
     }
 
     /** Paths learned on this device, for each model. */

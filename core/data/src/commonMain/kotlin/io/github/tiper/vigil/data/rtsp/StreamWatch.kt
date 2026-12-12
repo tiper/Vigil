@@ -1,6 +1,7 @@
 package io.github.tiper.vigil.data.rtsp
 
 import io.github.tiper.vigil.data.network.connectFailure
+import io.github.tiper.vigil.domain.catching
 import io.github.tiper.vigil.domain.model.StreamTrial
 import io.github.tiper.vigil.domain.service.KeyframeDecoder
 import io.github.tiper.vigil.rtsp.RtspClient
@@ -119,13 +120,7 @@ internal suspend fun RtspClient.tryOut(keyframes: KeyframeDecoder, clock: TimeSo
     return watched.played(if (keyframes.isAvailable) keyframes.luma(keyframe) != null || keyframes.jpeg(keyframe) != null else null)
 }
 
-private suspend fun RtspClient.described(): RtspProbe? = try {
-    probe()
-} catch (e: CancellationException) {
-    throw e
-} catch (_: Exception) {
-    null
-}
+private suspend fun RtspClient.described(): RtspProbe? = catching { probe() }.getOrNull()
 
 /**
  * Plays the video for a few seconds from its first picture, or until that has been waited for long

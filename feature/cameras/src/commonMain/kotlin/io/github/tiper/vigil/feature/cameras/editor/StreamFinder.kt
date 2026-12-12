@@ -41,7 +41,6 @@ import io.github.tiper.vigil.domain.model.StreamDetection
 import io.github.tiper.vigil.domain.model.StreamStats
 import io.github.tiper.vigil.domain.model.StreamTrial
 import io.github.tiper.vigil.domain.model.byChannel
-import io.github.tiper.vigil.domain.usecase.SaveCameraUseCase.ValidationError
 import io.github.tiper.vigil.feature.cameras.resources.Res
 import io.github.tiper.vigil.feature.cameras.resources.add_all_channels
 import io.github.tiper.vigil.feature.cameras.resources.add_all_channels_body
@@ -59,9 +58,6 @@ import io.github.tiper.vigil.feature.cameras.resources.field_address
 import io.github.tiper.vigil.feature.cameras.resources.field_address_hint
 import io.github.tiper.vigil.feature.cameras.resources.field_port
 import io.github.tiper.vigil.feature.cameras.resources.field_port_hint
-import io.github.tiper.vigil.feature.cameras.resources.error_preview_url_invalid
-import io.github.tiper.vigil.feature.cameras.resources.error_url_invalid
-import io.github.tiper.vigil.feature.cameras.resources.error_url_scheme
 import io.github.tiper.vigil.feature.cameras.resources.field_preview_url
 import io.github.tiper.vigil.feature.cameras.resources.field_url
 import io.github.tiper.vigil.feature.cameras.resources.find_streams
@@ -144,6 +140,8 @@ internal fun StreamFinder(state: CameraEditorUiState, viewModel: CameraEditorVie
                 Text(stringResource(Res.string.add_all_channels_body), style = MaterialTheme.typography.bodySmall)
             }
             StreamChoice(channels, state.selectedStream, viewModel::selectStream)
+            // None of it played: the brand's usual addresses may.
+            if (StreamRole.FullScreen in state.unfound) BrandPicker(viewModel::chooseBrand)
             if (state.form.previewUrl.isNotBlank()) Text(stringResource(Res.string.preview_in_grids), style = MaterialTheme.typography.bodySmall)
         }
         StreamDetection.WrongCredentials -> ProblemText(stringResource(Res.string.detect_wrong_credentials))
@@ -177,14 +175,7 @@ internal fun StreamFinder(state: CameraEditorUiState, viewModel: CameraEditorVie
 @Composable
 private fun UnfoundStreamFields(state: CameraEditorUiState, viewModel: CameraEditorViewModel) {
     StreamRole.entries.filter { it in state.unfound }.forEach { role ->
-        val missing = state.isMissing(role)
-        val invalid = when (role) {
-            StreamRole.FullScreen -> state.errors.firstOrNull { it == ValidationError.InvalidUrl || it == ValidationError.UrlSchemeMismatch }?.let {
-                if (it == ValidationError.InvalidUrl) stringResource(Res.string.error_url_invalid) else stringResource(Res.string.error_url_scheme, state.form.protocol.label)
-            }
-            StreamRole.Grids -> stringResource(Res.string.error_preview_url_invalid).takeIf { ValidationError.InvalidPreviewUrl in state.errors }
-        }
-        val warning = invalid ?: if (missing) stringResource(role.unfoundWarning) else null
+        val warning = streamFieldError(state, role)
         OutlinedTextField(
             value = if (role == StreamRole.FullScreen) state.form.url else state.form.previewUrl,
             onValueChange = { viewModel.typeStreamUrl(role, it) },

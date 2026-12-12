@@ -23,8 +23,6 @@ import androidx.compose.ui.unit.dp
 import io.github.tiper.vigil.core.ui.resources.Res as CoreRes
 import io.github.tiper.vigil.core.ui.resources.cancel
 import io.github.tiper.vigil.domain.diagnostics.StreamPathsReport
-import io.github.tiper.vigil.domain.model.CameraModel
-import io.github.tiper.vigil.domain.model.StreamPaths
 import io.github.tiper.vigil.feature.cameras.resources.Res
 import io.github.tiper.vigil.feature.cameras.resources.share_paths
 import io.github.tiper.vigil.feature.cameras.resources.share_paths_body
@@ -33,11 +31,12 @@ import io.github.tiper.vigil.feature.cameras.resources.share_paths_title
 import org.jetbrains.compose.resources.stringResource
 
 /**
- * Offers to share [paths] for others with [camera]'s model, as a public GitHub issue the user
+ * Offers to share [share]'s paths for others with its model, as a public GitHub issue the user
  * reads first: nothing leaves the device unless they submit it there.
  */
 @Composable
-internal fun SharePathsButton(camera: CameraModel, paths: StreamPaths) {
+internal fun SharePathsButton(share: PathsToShare) {
+    val (camera, paths) = share
     var asking by remember { mutableStateOf(false) }
     TextButton(onClick = { asking = true }) { Text(stringResource(Res.string.share_paths)) }
     if (!asking) return

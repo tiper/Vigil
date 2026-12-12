@@ -19,7 +19,6 @@ import io.github.tiper.vigil.domain.model.DiscoveredDevice
 import io.github.tiper.vigil.domain.model.FeedFailure
 import io.github.tiper.vigil.domain.model.RecordingMode
 import io.github.tiper.vigil.domain.model.StreamDetection
-import io.github.tiper.vigil.domain.model.StreamPaths
 import io.github.tiper.vigil.domain.model.StreamSource
 import io.github.tiper.vigil.domain.model.WebPtz
 import io.github.tiper.vigil.domain.model.WebPtzBrand
@@ -156,7 +155,6 @@ class CameraEditorViewModel(
                     detection = null,
                     selectedStream = null,
                     onvif = null,
-                    model = null,
                     unfound = emptySet(),
                 )
             }
@@ -209,7 +207,7 @@ class CameraEditorViewModel(
                 // Whatever went wrong, the search ends rather than spinning on.
                 StreamDetection.Unreachable(it.message.orEmpty())
             }
-            edit { it.copy(isDetecting = false, trying = null, detection = detection, model = detection.model) }
+            edit { it.copy(isDetecting = false, trying = null, detection = detection) }
             val best = (detection as? StreamDetection.Found)?.streams?.first()
             when {
                 best != null && best.isWorking -> {
@@ -229,13 +227,6 @@ class CameraEditorViewModel(
         }
     }
 
-    private val StreamDetection.model
-        get() = when (this) {
-            is StreamDetection.Found -> model
-            is StreamDetection.NotFound -> model
-            else -> null
-        }
-
     /**
      * For a stream detection couldn't find, typed into the field left for it: picks the protocol
      * by its scheme, as the user has no other way to say it there, and names a camera still unnamed.
@@ -250,7 +241,7 @@ class CameraEditorViewModel(
                         else -> form.protocol
                     }
                     // Named as a found stream is, since the name field comes only once there's a stream.
-                    form.copy(url = url, protocol = protocol, name = form.name.ifBlank { _state.value.model?.toString() ?: form.address })
+                    form.copy(url = url, protocol = protocol, name = form.name.ifBlank { defaultName(form) })
                 }
                 StreamRole.Grids -> form.copy(previewUrl = url)
             }
@@ -269,12 +260,11 @@ class CameraEditorViewModel(
             val sub = (it.detection as? StreamDetection.Found)?.streams
                 ?.firstOrNull { other -> other.isSubStream && other.channel == stream.channel && other.source.protocol == stream.source.protocol }
                 ?.takeIf { !stream.isSubStream }
-            val camera = (it.detection as? StreamDetection.Found)?.camera
             // Found without a sign-in, yet given one for the stream, which won't play without it.
             val signIn = stream.credentials?.takeIf { _ -> it.form.username.isBlank() }
             it.copy(
                 form = it.form.copy(
-                    name = it.form.name.ifBlank { camera ?: stream.name?.takeIf { stream.onvif == null } ?: it.form.address },
+                    name = it.form.name.ifBlank { defaultName(it.form, stream) },
                     protocol = stream.source.protocol,
                     url = stream.source.url,
                     previewUrl = sub?.source?.url.orEmpty(),
@@ -287,6 +277,10 @@ class CameraEditorViewModel(
             )
         }
     }
+
+    /** What to call a camera the user hasn't named: what it says it is, else the brand whose address it answered, else its address. */
+    private fun defaultName(form: CameraForm, stream: DetectedStream? = null): String =
+        _state.value.model?.toString()?.ifEmpty { null } ?: stream?.name?.takeIf { stream.onvif == null } ?: form.address
 
     /**
      * For cameras detection couldn't place: fills in [brand]'s usual address to check and save, or
@@ -338,7 +332,7 @@ class CameraEditorViewModel(
             }.getOrNull()
             // The camera is saved even if its recording, kept apart, isn't: saving again would add it twice.
             if (result is SaveCameraUseCase.Result.Saved) {
-                learn(form)
+                learn()
                 catching { setRecordingMode(result.camera.id, form.recording) }
                 catching { setOwnAlerts(result.camera.id, form.motion) }
                 if (alertsTurnedOn) catching { setWatchInBackground(true) }
@@ -358,16 +352,13 @@ class CameraEditorViewModel(
      * Remembers the paths of a stream the user typed for a camera detection couldn't place, once
      * the preview saw it play, for the next camera of its model.
      */
-    private suspend fun learn(form: CameraForm) {
+    private suspend fun learn() {
         val state = _state.value
-        val model = state.model?.takeIf { it.isKnown } ?: return
-        val url = form.url.trim()
-        if (form.protocol != Protocol.Rtsp || url != state.playedUrl) return
+        val share = state.pathsToShare ?: return
         // What detection found, it finds again.
-        val detected = (state.detection as? StreamDetection.Found)?.streams.orEmpty().any { it.source.url == url && it.isWorking }
-        if (detected) return
-        val paths = StreamPaths.of(url, form.previewUrl, form.username.trim().takeIf { it.isNotEmpty() }?.let { Credentials(it, form.password) }) ?: return
-        catching { learnedPaths.learn(model, paths) }
+        val url = state.form.url.trim()
+        if ((state.detection as? StreamDetection.Found)?.streams.orEmpty().any { it.source.url == url && it.isWorking }) return
+        catching { learnedPaths.learn(share.model, share.paths) }
     }
 
     /** Turns the camera through [brand]'s web interface, at its usual address; `null` for none. */
