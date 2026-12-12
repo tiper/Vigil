@@ -34,12 +34,8 @@ internal fun interface Authenticator {
         private fun digest(challenge: String, username: String, password: String, newCnonce: () -> String): Authenticator? {
             val fields = parameters(challenge.substringAfter(' '))
             val algorithm = fields["algorithm"].orEmpty().ifEmpty { "MD5" }
-            val perSession = algorithm.endsWith("-sess", ignoreCase = true)
-            val hash: (String) -> String = when (algorithm.uppercase().removeSuffix("-SESS")) {
-                "MD5" -> Md5::hex
-                "SHA-256" -> Sha256::hex
-                else -> return null
-            }
+            val perSession = algorithm.uppercase().endsWith(SESSION)
+            val hash = hashFor(algorithm) ?: return null
             val realm = fields["realm"].orEmpty()
             val nonce = fields["nonce"].orEmpty()
             val opaque = fields["opaque"]
@@ -54,7 +50,7 @@ internal fun interface Authenticator {
                 buildString {
                     append("Digest username=\"$quotedUsername\", realm=\"$realm\", nonce=\"$nonce\", uri=\"$uri\"")
                     // MD5 goes without saying, as older cameras expect.
-                    if (!algorithm.equals("MD5", ignoreCase = true)) append(", algorithm=$algorithm")
+                    if (!algorithm.equals(MD5, ignoreCase = true)) append(", algorithm=$algorithm")
                     if (qop != null) {
                         val nc = (++count).toString(16).padStart(8, '0')
                         append(", qop=$qop, nc=$nc, cnonce=\"$cnonce\"")
@@ -67,6 +63,22 @@ internal fun interface Authenticator {
                 }
             }
         }
+
+        /** Whether Vigil can answer [challenge], a Digest `WWW-Authenticate` value, with the algorithm it asks for. */
+        fun isSupportedDigest(challenge: String): Boolean =
+            challenge.trimStart().startsWith("Digest", ignoreCase = true) &&
+                hashFor(parameters(challenge.trimStart().substringAfter(' '))["algorithm"].orEmpty().ifEmpty { MD5 }) != null
+
+        /** The hash of a Digest algorithm, "-sess" or not; `null` for one Vigil doesn't have. */
+        @OptIn(ExperimentalStdlibApi::class)
+        private fun hashFor(algorithm: String): ((String) -> String)? = when (algorithm.uppercase().removeSuffix(SESSION)) {
+            MD5 -> Md5::hex
+            "SHA-256" -> { text -> Sha256.digest(text.encodeToByteArray()).toHexString() }
+            else -> null
+        }
+
+        private const val MD5 = "MD5"
+        private const val SESSION = "-SESS"
 
         /** The challenges of one header, which can hold several: `Digest realm="a", nonce="b", Basic realm="a"`. */
         private fun split(header: String): List<String> {
@@ -97,10 +109,13 @@ internal fun interface Authenticator {
 
 /**
  * The `Authorization` that answers a Digest [challenge] (a `WWW-Authenticate` value) for [method]
- * on [uri], or `null` for a challenge that isn't Digest. For HTTP clients on platforms with no
- * MD5 of their own: this one is Vigil's, the same that signs RTSP.
+ * on [uri], or `null` for a challenge that isn't Digest or asks for an algorithm Vigil doesn't
+ * have. For HTTP clients: the same signing as RTSP's, which takes SHA-256 as well as MD5.
  */
 fun digestAuthorization(challenge: String, username: String, password: String, method: String, uri: String): String? {
     if (!challenge.trimStart().startsWith("Digest", ignoreCase = true)) return null
     return Authenticator.forChallenges(listOf(challenge.trimStart()), username, password)?.authorization(method, uri)
 }
+
+/** Whether [digestAuthorization] can answer [challenge]. */
+fun isSupportedDigest(challenge: String): Boolean = Authenticator.isSupportedDigest(challenge)

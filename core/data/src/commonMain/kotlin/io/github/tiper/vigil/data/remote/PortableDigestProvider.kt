@@ -2,6 +2,7 @@ package io.github.tiper.vigil.data.remote
 
 import io.github.tiper.vigil.domain.model.Credentials
 import io.github.tiper.vigil.rtsp.digestAuthorization
+import io.github.tiper.vigil.rtsp.isSupportedDigest
 import io.ktor.client.plugins.auth.AuthProvider
 import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.http.HttpHeaders
@@ -19,7 +20,7 @@ internal class PortableDigestProvider(private val credentials: Credentials) : Au
     override fun sendWithoutRequest(request: HttpRequestBuilder): Boolean = false
 
     /** Not for an algorithm Vigil doesn't have: the camera may offer another way in. */
-    override fun isApplicable(auth: HttpAuthHeader): Boolean = digestAuthorization(auth.render(), "", "", "GET", "/") != null
+    override fun isApplicable(auth: HttpAuthHeader): Boolean = isSupportedDigest(auth.render())
 
     override suspend fun addRequestHeaders(request: HttpRequestBuilder, authHeader: HttpAuthHeader?) {
         val challenge = authHeader?.render() ?: return

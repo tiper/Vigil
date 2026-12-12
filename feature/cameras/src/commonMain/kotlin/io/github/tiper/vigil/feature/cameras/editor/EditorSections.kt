@@ -114,7 +114,9 @@ internal fun CameraPreview(form: CameraForm, picture: suspend () -> ByteArray?, 
         if (typing) delay(PREVIEW_PAUSE) else typing = true
         jpeg = picture()
         asked = true
-        problem = streamProblem()
+        // Only where the still shows, the case it misleads: every look is a sign-in, and a camera
+        // that locks the account after a few would count each half-typed password twice.
+        if (jpeg != null) problem = streamProblem()
     }
     Box(
         contentAlignment = Alignment.Center,

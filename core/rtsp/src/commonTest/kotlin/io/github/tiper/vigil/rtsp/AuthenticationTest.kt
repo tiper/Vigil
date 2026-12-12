@@ -2,6 +2,7 @@ package io.github.tiper.vigil.rtsp
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -54,6 +55,10 @@ class AuthenticationTest {
         val unknown = rfc7616("SHA-512-256")
         assertEquals(signed(rfc7616("MD5")), signed(unknown, rfc7616("MD5")))
         assertNull(signed(unknown))
+        assertFalse(isSupportedDigest(unknown))
+        assertTrue(isSupportedDigest(rfc7616("SHA-256-sess")))
+        assertTrue(isSupportedDigest("""Digest realm="cam", nonce="n""""))
+        assertFalse(isSupportedDigest("""Basic realm="cam""""))
         assertEquals("Basic TXVmYXNhOkNpcmNsZSBvZiBMaWZl", signed(unknown, """Basic realm="cam""""))
     }
 

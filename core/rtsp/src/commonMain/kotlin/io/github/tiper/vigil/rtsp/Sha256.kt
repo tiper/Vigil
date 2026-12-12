@@ -13,10 +13,6 @@ internal object Sha256 {
         0x748f82ee, 0x78a5636f, -0x7b3787ec, -0x7338fdf8, -0x6f410006, -0x5baf9315, -0x41065c09, -0x398e870e,
     )
 
-    fun hex(text: String): String = digest(text.encodeToByteArray()).joinToString("") {
-        (it.toInt() and 0xFF).toString(16).padStart(2, '0')
-    }
-
     fun digest(input: ByteArray): ByteArray {
         val bitLength = input.size.toLong() * 8
         val paddedSize = ((input.size + 8) / 64 + 1) * 64
