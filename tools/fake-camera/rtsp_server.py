@@ -13,6 +13,7 @@ import subprocess
 import tempfile
 import threading
 import time
+import urllib.parse
 import uuid
 
 FPS = 10
@@ -294,8 +295,9 @@ def certificate_context() -> ssl.SSLContext:
 
 
 class RtspServer:
-    def __init__(self, port: int, backchannel: bool = False, speaker_log: list | None = None, tls_port: int = 0, crying: bool = False):
+    def __init__(self, port: int, backchannel: bool = False, speaker_log: list | None = None, tls_port: int = 0, crying: bool = False, only_paths: list[str] | None = None):
         self.port = port
+        self.only_paths = only_paths
         self.tls_port = tls_port
         self.backchannel = backchannel
         self.speaker_log = speaker_log if speaker_log is not None else []
@@ -433,6 +435,11 @@ class RtspServer:
         self.speaker_log.append({"route": "backchannel", "packets": speaking["packets"], "bytes": len(speaking["sound"]), "peak": peak})
         print(f"Speaker: {speaking['packets']} packets, {len(speaking['sound'])} bytes over the back channel", flush=True)
 
+    @staticmethod
+    def _path(url: str) -> str:
+        parts = urllib.parse.urlsplit(url)
+        return (parts.path or "/") + (f"?{parts.query}" if parts.query else "")
+
     def _respond(self, method, url, headers, address, send, interleaved, session):
         cseq = headers.get("cseq", "0")
 
@@ -445,6 +452,8 @@ class RtspServer:
 
         if method == "OPTIONS":
             reply("200 OK", {"Public": "OPTIONS, DESCRIBE, SETUP, PLAY, TEARDOWN, GET_PARAMETER"})
+        elif method == "DESCRIBE" and self.only_paths is not None and self._path(url) not in self.only_paths:
+            reply("404 Not Found")
         elif method == "DESCRIBE":
             base = url if url.endswith("/") else url + "/"
             if self.backchannel and "www.onvif.org/ver20/backchannel" in headers.get("require", ""):

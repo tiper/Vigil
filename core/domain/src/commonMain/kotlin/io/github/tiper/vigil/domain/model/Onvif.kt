@@ -27,6 +27,7 @@ data class OnvifDevice(
     val manufacturer: String?,
     val model: String?,
     val profiles: List<OnvifProfile>,
+    val firmware: String? = null,
 )
 
 /** A media profile: one encoder configuration the camera can stream. */

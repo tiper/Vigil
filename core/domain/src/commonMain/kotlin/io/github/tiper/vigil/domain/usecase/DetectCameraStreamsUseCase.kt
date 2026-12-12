@@ -3,6 +3,7 @@ package io.github.tiper.vigil.domain.usecase
 import dev.zacsweers.metro.Inject
 import io.github.tiper.vigil.domain.catching
 import io.github.tiper.vigil.domain.model.CameraBrand
+import io.github.tiper.vigil.domain.model.CameraModel
 import io.github.tiper.vigil.domain.model.Credentials
 import io.github.tiper.vigil.domain.model.DetectedStream
 import io.github.tiper.vigil.domain.model.FeedFailure
@@ -10,6 +11,7 @@ import io.github.tiper.vigil.domain.model.OnvifDevice
 import io.github.tiper.vigil.domain.model.OnvifUnauthorizedException
 import io.github.tiper.vigil.domain.model.RtspProbeResult
 import io.github.tiper.vigil.domain.model.StreamDetection
+import io.github.tiper.vigil.domain.model.StreamPaths
 import io.github.tiper.vigil.domain.model.StreamSource
 import io.github.tiper.vigil.domain.model.StreamTrial
 import io.github.tiper.vigil.domain.model.bestFirst
@@ -18,6 +20,7 @@ import io.github.tiper.vigil.domain.model.streams
 import io.github.tiper.vigil.domain.model.rtspPath
 import io.github.tiper.vigil.domain.model.signIn
 import io.github.tiper.vigil.domain.model.urlHost
+import io.github.tiper.vigil.domain.repository.LearnedStreamPathsRepository
 import io.github.tiper.vigil.domain.repository.OnvifRepository
 import io.github.tiper.vigil.domain.repository.RtspProbeRepository
 import kotlin.time.Duration.Companion.seconds
@@ -29,6 +32,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Finds a camera's streams from just its address and sign-in: first by asking it over ONVIF,
+ * then at the paths known for its model, learned on this device or in [CameraBrand]'s catalog,
  * then by trying the RTSP addresses common brands use. Each stream is then played for a few
  * seconds, as a camera can describe one that never sends a picture, and the best come first.
  *
@@ -36,7 +40,11 @@ import kotlinx.coroutines.withTimeoutOrNull
  * passwords, so streams are tried one at a time and the first refused sign-in ends the search.
  */
 @Inject
-class DetectCameraStreamsUseCase(private val onvif: OnvifRepository, private val rtsp: RtspProbeRepository) {
+class DetectCameraStreamsUseCase(
+    private val onvif: OnvifRepository,
+    private val rtsp: RtspProbeRepository,
+    private val learned: LearnedStreamPathsRepository = LearnedStreamPathsRepository.None,
+) {
 
     /**
      * Cancelling this closes whatever is open on the camera.
@@ -63,15 +71,18 @@ class DetectCameraStreamsUseCase(private val onvif: OnvifRepository, private val
         val onvifRefused = answers.any { it.exceptionOrNull() is OnvifUnauthorizedException }
         val reported = device?.streams(rtsp.isPlayable).orEmpty()
         val camera = device?.let { listOfNotNull(it.manufacturer, it.model).joinToString(" ").ifEmpty { null } }
+        val model = device?.manufacturer?.let { CameraModel(it, device.model, device.firmware) }
         if (!rtsp.isSupported) {
             return when {
-                reported.isNotEmpty() -> StreamDetection.Found(reported.bestFirst(), camera)
+                reported.isNotEmpty() -> StreamDetection.Found(reported.bestFirst(), camera, model)
                 onvifRefused -> StreamDetection.WrongCredentials
-                else -> StreamDetection.NotFound
+                else -> StreamDetection.NotFound(model)
             }
         }
+        // What this device learned first: it played here, for a camera just like this one.
+        val known = model?.let { (catching { learned.learned(it) }.getOrNull().orEmpty() + CameraBrand.pathsFor(it)).distinct() }.orEmpty()
 
-        val search = Search(signIn, reported, camera, onvifRefused, onTrial)
+        val search = Search(signIn, reported, camera, model, known, onvifRefused, onTrial)
         // What it learned by then is kept.
         return withTimeoutOrNull(TIME_LIMIT) { search.run(host, userPort, rtspPath(address)) } ?: search.soFar()
     }
@@ -97,6 +108,9 @@ class DetectCameraStreamsUseCase(private val onvif: OnvifRepository, private val
         private val credentials: Credentials?,
         private val reported: List<DetectedStream>,
         private val camera: String?,
+        private val model: CameraModel?,
+        /** Where cameras of its model have their streams, the likeliest first. */
+        private val known: List<StreamPaths>,
         private val onvifRefused: Boolean,
         private val onTrial: (Int, Int) -> Unit,
     ) {
@@ -114,8 +128,8 @@ class DetectCameraStreamsUseCase(private val onvif: OnvifRepository, private val
             tryOut(reported)?.let { return it }
             // What the camera lists is taken as it is unless none of it is there or sends anything.
             if (reported.any { it.tried().let { stream -> stream.mayPlay || stream.trial is StreamTrial.Unsupported } }) return soFar()
-            for (rtspPort in (listOfNotNull(port) + CameraBrand.commonPorts).distinct()) {
-                probePort("rtsp://${urlHost(host)}:$rtspPort", path)?.let { return it }
+            for (rtspPort in (listOfNotNull(port) + known.mapNotNull { it.port } + CameraBrand.commonPorts).distinct()) {
+                probePort(host, rtspPort, path)?.let { return it }
                 // No other port will know the name either, and one that answered is the camera's.
                 if (answered || unreachable?.failure == FeedFailure.UnknownHost) break
             }
@@ -129,14 +143,15 @@ class DetectCameraStreamsUseCase(private val onvif: OnvifRepository, private val
             return when {
                 codec != null && streams.none { it.tried().mayPlay } -> StreamDetection.UnsupportedCodec(codec)
                 streams.isNotEmpty() -> found(streams)
-                answered -> StreamDetection.NotFound
+                answered -> StreamDetection.NotFound(model)
                 onvifRefused -> StreamDetection.WrongCredentials
                 else -> unreachable?.let { StreamDetection.Unreachable(it.reason, it.failure, it.network) } ?: StreamDetection.Unreachable("")
             }
         }
 
-        /** Looks for streams on the RTSP port at [base]; `null` when none there plays. */
-        private suspend fun probePort(base: String, path: String?): StreamDetection? {
+        /** Looks for streams on [host]'s RTSP [port]; `null` when none there plays. */
+        private suspend fun probePort(host: String, port: Int, path: String?): StreamDetection? {
+            val base = "rtsp://${urlHost(host)}:$port"
             // The path the user typed, before any guessing.
             if (path != null) {
                 when (val typed = describe(base + path)) {
@@ -145,6 +160,26 @@ class DetectCameraStreamsUseCase(private val onvif: OnvifRepository, private val
                     RtspProbeResult.Forbidden, RtspProbeResult.Busy -> return turnedAway(typed)
                     is RtspProbeResult.Video -> if (typed.isPlayable) settle(listOf(stream(base + path, typed)))?.let { return it }
                     RtspProbeResult.NotFound -> Unit
+                }
+            }
+            // Then where cameras of its model have theirs.
+            for (paths in known) {
+                val main = paths.mainUrl(host, port, credentials)
+                when (val answer = describe(main)) {
+                    is RtspProbeResult.Unreachable -> return null
+                    RtspProbeResult.Unauthorized -> return StreamDetection.WrongCredentials
+                    RtspProbeResult.Forbidden, RtspProbeResult.Busy -> return turnedAway(answer)
+                    RtspProbeResult.NotFound -> Unit
+                    is RtspProbeResult.Video -> {
+                        if (!answer.isPlayable) {
+                            unsupported = answer.codec
+                            continue
+                        }
+                        val sub = paths.subUrl(host, port, credentials)?.takeIf { it != main }?.let { sub ->
+                            (describe(sub) as? RtspProbeResult.Video)?.takeIf { it.isPlayable }?.let { stream(sub, it, isSubStream = true) }
+                        }
+                        settle(listOfNotNull(stream(main, answer), sub))?.let { return it }
+                    }
                 }
             }
             // An address no camera uses goes next. It finds a wrong password with one attempt, and
@@ -245,7 +280,7 @@ class DetectCameraStreamsUseCase(private val onvif: OnvifRepository, private val
             return null
         }
 
-        private fun found(streams: List<DetectedStream>) = StreamDetection.Found(streams.map { it.tried() }.bestFirst(), camera)
+        private fun found(streams: List<DetectedStream>) = StreamDetection.Found(streams.map { it.tried() }.bestFirst(), camera, model)
 
         /** This stream as it turned out to be, if it was tried. */
         private fun DetectedStream.tried(): DetectedStream {

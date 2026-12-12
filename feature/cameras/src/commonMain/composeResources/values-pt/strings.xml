@@ -66,6 +66,12 @@
     <string name="trial_unsupported">Envia vídeo %1$s, que o Vigil ainda não reproduz.</string>
     <string name="trial_not_decoded">Este dispositivo não conseguiu descodificar o vídeo.</string>
     <string name="trial_unsteady">A imagem parava constantemente.</string>
+    <string name="stream_unfound">Não foi possível encontrar a transmissão desta câmara. Introduza o URL.</string>
+    <string name="grid_stream_unfound">Não foi possível encontrar uma transmissão mais pequena para as grelhas. Introduza o URL, ou deixe vazio para mostrar a principal.</string>
+    <string name="share_paths">Partilhar os caminhos de transmissão desta câmara</string>
+    <string name="share_paths_title">Partilhar caminhos de transmissão</string>
+    <string name="share_paths_body">Isto abre um pedido público no GitHub com o texto abaixo, para que a próxima pessoa com este modelo encontre logo a transmissão. Não contém endereço, nome de utilizador nem palavra-passe. Leia-o antes de enviar.</string>
+    <string name="share_paths_open">Abrir o GitHub</string>
     <string name="detect_wrong_credentials">A câmara recusou este nome de utilizador e palavra-passe.</string>
     <string name="detect_unreachable">Não foi possível contactar a câmara. Verifique o endereço IP e se este dispositivo está na mesma rede.</string>
     <string name="detect_other_network">Esta câmara está noutra rede (%1$s). Se lhe acede por VPN, verifique se a VPN está ligada e encaminha essa rede.</string>

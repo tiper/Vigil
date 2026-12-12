@@ -41,6 +41,7 @@ import io.github.tiper.vigil.domain.model.StreamDetection
 import io.github.tiper.vigil.domain.model.StreamStats
 import io.github.tiper.vigil.domain.model.StreamTrial
 import io.github.tiper.vigil.domain.model.byChannel
+import io.github.tiper.vigil.domain.usecase.SaveCameraUseCase.ValidationError
 import io.github.tiper.vigil.feature.cameras.resources.Res
 import io.github.tiper.vigil.feature.cameras.resources.add_all_channels
 import io.github.tiper.vigil.feature.cameras.resources.add_all_channels_body
@@ -58,7 +59,13 @@ import io.github.tiper.vigil.feature.cameras.resources.field_address
 import io.github.tiper.vigil.feature.cameras.resources.field_address_hint
 import io.github.tiper.vigil.feature.cameras.resources.field_port
 import io.github.tiper.vigil.feature.cameras.resources.field_port_hint
+import io.github.tiper.vigil.feature.cameras.resources.error_preview_url_invalid
+import io.github.tiper.vigil.feature.cameras.resources.error_url_invalid
+import io.github.tiper.vigil.feature.cameras.resources.error_url_scheme
+import io.github.tiper.vigil.feature.cameras.resources.field_preview_url
+import io.github.tiper.vigil.feature.cameras.resources.field_url
 import io.github.tiper.vigil.feature.cameras.resources.find_streams
+import io.github.tiper.vigil.feature.cameras.resources.grid_stream_unfound
 import io.github.tiper.vigil.feature.cameras.resources.finding_streams
 import io.github.tiper.vigil.feature.cameras.resources.pick_brand
 import io.github.tiper.vigil.feature.cameras.resources.preview_in_grids
@@ -69,6 +76,7 @@ import io.github.tiper.vigil.feature.cameras.resources.stream_sub_body
 import io.github.tiper.vigil.feature.cameras.resources.stream_other
 import io.github.tiper.vigil.feature.cameras.resources.streams_found
 import io.github.tiper.vigil.feature.cameras.resources.stop_finding
+import io.github.tiper.vigil.feature.cameras.resources.stream_unfound
 import io.github.tiper.vigil.feature.cameras.resources.trial_no_picture
 import io.github.tiper.vigil.feature.cameras.resources.trial_not_decoded
 import io.github.tiper.vigil.feature.cameras.resources.trial_not_found
@@ -156,13 +164,47 @@ internal fun StreamFinder(state: CameraEditorUiState, viewModel: CameraEditorVie
             Text(detection.failure.hint(), style = MaterialTheme.typography.bodySmall)
         }
         is StreamDetection.UnsupportedCodec -> ProblemText(stringResource(Res.string.detect_unsupported, detection.codec))
-        StreamDetection.NotFound -> {
+        is StreamDetection.NotFound -> {
             Text(stringResource(Res.string.detect_not_found), style = MaterialTheme.typography.bodyMedium)
             BrandPicker(viewModel::chooseBrand)
         }
     }
+    UnfoundStreamFields(state, viewModel)
     TextButton(onClick = { viewModel.setAdvanced(true) }) { Text(stringResource(Res.string.advanced_address)) }
 }
+
+/** Empty fields for the streams detection couldn't find, each saying so in red until it's filled. */
+@Composable
+private fun UnfoundStreamFields(state: CameraEditorUiState, viewModel: CameraEditorViewModel) {
+    StreamRole.entries.filter { it in state.unfound }.forEach { role ->
+        val missing = state.isMissing(role)
+        val invalid = when (role) {
+            StreamRole.FullScreen -> state.errors.firstOrNull { it == ValidationError.InvalidUrl || it == ValidationError.UrlSchemeMismatch }?.let {
+                if (it == ValidationError.InvalidUrl) stringResource(Res.string.error_url_invalid) else stringResource(Res.string.error_url_scheme, state.form.protocol.label)
+            }
+            StreamRole.Grids -> stringResource(Res.string.error_preview_url_invalid).takeIf { ValidationError.InvalidPreviewUrl in state.errors }
+        }
+        val warning = invalid ?: if (missing) stringResource(role.unfoundWarning) else null
+        OutlinedTextField(
+            value = if (role == StreamRole.FullScreen) state.form.url else state.form.previewUrl,
+            onValueChange = { viewModel.typeStreamUrl(role, it) },
+            label = { Text(stringResource(if (role == StreamRole.FullScreen) Res.string.field_url else Res.string.field_preview_url)) },
+            placeholder = { Text(Protocol.Rtsp.urlHint) },
+            isError = warning != null,
+            supportingText = warning?.let { { Text(it) } },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+/** What to say under a stream's field when detection couldn't find it. */
+internal val StreamRole.unfoundWarning
+    get() = when (this) {
+        StreamRole.FullScreen -> Res.string.stream_unfound
+        StreamRole.Grids -> Res.string.grid_stream_unfound
+    }
 
 @Composable
 private fun StreamChoice(channels: List<List<DetectedStream>>, selected: DetectedStream?, onSelect: (DetectedStream) -> Unit) {

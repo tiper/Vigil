@@ -1,5 +1,6 @@
 package io.github.tiper.vigil.domain
 
+import io.github.tiper.vigil.domain.model.CameraModel
 import io.github.tiper.vigil.domain.model.Credentials
 import io.github.tiper.vigil.domain.model.DetectedStream
 import io.github.tiper.vigil.domain.model.FeedFailure
@@ -7,9 +8,11 @@ import io.github.tiper.vigil.domain.model.OnvifDevice
 import io.github.tiper.vigil.domain.model.OnvifProfile
 import io.github.tiper.vigil.domain.model.RtspProbeResult
 import io.github.tiper.vigil.domain.model.StreamDetection
+import io.github.tiper.vigil.domain.model.StreamPaths
 import io.github.tiper.vigil.domain.model.StreamSource
 import io.github.tiper.vigil.domain.model.StreamTrial
 import io.github.tiper.vigil.domain.model.bestFirst
+import io.github.tiper.vigil.domain.repository.LearnedStreamPathsRepository
 import io.github.tiper.vigil.domain.repository.OnvifRepository
 import io.github.tiper.vigil.domain.repository.RtspProbeRepository
 import io.github.tiper.vigil.domain.usecase.DetectCameraStreamsUseCase
@@ -280,6 +283,79 @@ class StreamTrialsTest {
     fun theSamePictureForLessDataGoesToGrids() {
         val ranked = listOf(stream("main", played(1920, 1080, bytes = 500_000)), stream("light", played(1920, 1080, bytes = 100_000, fps = 10.0))).bestFirst()
         assertEquals(listOf("main" to false, "light" to true), ranked.map { it.name to it.isSubStream })
+    }
+
+    @Test
+    fun pathsLearnedForTheModelAreTriedBeforeAnyGuess() = runTest {
+        // Its ONVIF address sends nothing; the path a user typed for another of its model plays.
+        val camera = FakeCamera(
+            "/broken" to StreamTrial.NoPicture,
+            "/custom/main" to played(1920, 1080),
+            "/custom/sub" to played(640, 360),
+            "/Streaming/Channels/101" to played(1280, 720),
+        )
+        val learned = Learned(CameraModel("Acme", "X1") to StreamPaths("/custom/main", "/custom/sub"))
+
+        val found = DetectCameraStreamsUseCase(onvif("/broken"), camera, learned)("192.0.2.5", null, admin) as StreamDetection.Found
+
+        assertEquals("/custom/main", camera.asked.first())
+        assertEquals(listOf("/custom/main", "/custom/sub"), found.paths)
+        assertEquals(listOf(false, true), found.streams.map { it.isSubStream })
+        assertEquals(CameraModel("Acme", "X1"), found.model)
+    }
+
+    @Test
+    fun pathsLearnedForAnotherModelAreNot() = runTest {
+        val camera = FakeCamera("/broken" to StreamTrial.NoPicture, "/custom/main" to played(1920, 1080))
+        val learned = Learned(CameraModel("Acme", "X2") to StreamPaths("/custom/main"))
+
+        DetectCameraStreamsUseCase(onvif("/broken"), camera, learned)("192.0.2.5", null, admin)
+
+        assertTrue(camera.asked.first() != "/custom/main")
+    }
+
+    @Test
+    fun aLearnedPathGetsThisCamerasSignInWhereItAsksForOne() = runTest {
+        val camera = FakeCamera("/broken" to StreamTrial.NoPicture, "/live?user=admin&pwd=secret" to played(1920, 1080))
+        val learned = Learned(CameraModel("Acme", "X1") to StreamPaths("/live?user={user}&pwd={password}"))
+
+        val found = DetectCameraStreamsUseCase(onvif("/broken"), camera, learned)("192.0.2.5", null, admin) as StreamDetection.Found
+
+        assertEquals(listOf("/live?user=admin&pwd=secret"), found.paths)
+    }
+
+    @Test
+    fun theMakersPathsGoBeforeTheRestOfTheBrands() = runTest {
+        // Reolink is far down the list; its camera says who made it.
+        val camera = FakeCamera("/broken" to StreamTrial.NoPicture, "/h264Preview_01_main" to played(2560, 1440), "/h264Preview_01_sub" to played(640, 360))
+        val onvif = FakeOnvif { url ->
+            if (":80/" !in url) error("Connection refused")
+            OnvifDevice(url, "Reolink", "RLC-510A", listOf(OnvifProfile("main", "main", 2560, 1440, "rtsp://192.0.2.5:554/broken", null, supportsPtz = false)))
+        }
+
+        val found = detect(camera, onvif) as StreamDetection.Found
+
+        assertEquals("/h264Preview_01_main", camera.asked.first())
+        assertEquals(listOf("/h264Preview_01_main", "/h264Preview_01_sub"), found.paths)
+    }
+
+    @Test
+    fun aCameraFoundAtNoAddressStillSaysWhatItIs() = runTest {
+        val onvif = FakeOnvif { url ->
+            if (":80/" !in url) error("Connection refused")
+            OnvifDevice(url, "Acme", "X1", emptyList(), firmware = "1.0")
+        }
+
+        assertEquals(StreamDetection.NotFound(CameraModel("Acme", "X1", "1.0")), detect(FakeCamera(), onvif))
+    }
+
+    /** Paths learned on this device, for each model. */
+    private class Learned(vararg learned: Pair<CameraModel, StreamPaths>) : LearnedStreamPathsRepository {
+        private val learned = learned.toList()
+
+        override suspend fun learned(camera: CameraModel): List<StreamPaths> = learned.filter { it.first == camera.copy(firmware = null) }.map { it.second }
+
+        override suspend fun learn(camera: CameraModel, paths: StreamPaths) = error("Not learned here")
     }
 
     private suspend fun detect(camera: FakeCamera, onvif: OnvifRepository = FakeOnvif { error("No ONVIF") }, onTrial: (Int, Int) -> Unit = { _, _ -> }) =

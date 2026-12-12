@@ -19,14 +19,17 @@ import io.github.tiper.vigil.domain.model.DiscoveredDevice
 import io.github.tiper.vigil.domain.model.FeedFailure
 import io.github.tiper.vigil.domain.model.RecordingMode
 import io.github.tiper.vigil.domain.model.StreamDetection
+import io.github.tiper.vigil.domain.model.StreamPaths
 import io.github.tiper.vigil.domain.model.StreamSource
 import io.github.tiper.vigil.domain.model.WebPtz
 import io.github.tiper.vigil.domain.model.WebPtzBrand
 import io.github.tiper.vigil.domain.model.hostAndPort
+import io.github.tiper.vigil.domain.model.isWorking
 import io.github.tiper.vigil.domain.model.signIn
 import io.github.tiper.vigil.domain.model.urlHost
 import io.github.tiper.vigil.domain.model.webUrl
 import io.github.tiper.vigil.domain.model.withoutProtectTls
+import io.github.tiper.vigil.domain.repository.LearnedStreamPathsRepository
 import io.github.tiper.vigil.domain.usecase.AddCameraChannelsUseCase
 import io.github.tiper.vigil.domain.usecase.DeleteCameraUseCase
 import io.github.tiper.vigil.domain.usecase.DetectCameraStreamsUseCase
@@ -84,6 +87,7 @@ class CameraEditorViewModel(
     private val setWatchInBackground: SetWatchInBackgroundUseCase,
     private val takePicture: TakeCameraPictureUseCase,
     private val findStreamProblem: FindStreamProblemUseCase,
+    private val learnedPaths: LearnedStreamPathsRepository,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(
@@ -152,6 +156,8 @@ class CameraEditorViewModel(
                     detection = null,
                     selectedStream = null,
                     onvif = null,
+                    model = null,
+                    unfound = emptySet(),
                 )
             }
         }
@@ -179,7 +185,21 @@ class CameraEditorViewModel(
         val form = _state.value.form
         if (form.address.isBlank()) return
         detecting?.cancel()
-        edit { it.copy(isDetecting = true, trying = null, detection = null, selectedStream = null) }
+        edit {
+            // What the last search filled in goes with it; what the user typed stays.
+            val filled = (it.detection as? StreamDetection.Found)?.streams.orEmpty().map { stream -> stream.source.url }.toSet()
+            it.copy(
+                isDetecting = true,
+                trying = null,
+                detection = null,
+                selectedStream = null,
+                unfound = emptySet(),
+                form = it.form.copy(
+                    url = it.form.url.takeIf { url -> url.trim() !in filled }.orEmpty(),
+                    previewUrl = it.form.previewUrl.takeIf { url -> url.trim() !in filled }.orEmpty(),
+                ),
+            )
+        }
         detecting = viewModelScope.launch {
             val detection = catching {
                 detectStreams(form.address, form.port.toIntOrNull(), Credentials(form.username.trim(), form.password), found?.url?.takeIf { found.isOnvif }) { number, of ->
@@ -189,8 +209,50 @@ class CameraEditorViewModel(
                 // Whatever went wrong, the search ends rather than spinning on.
                 StreamDetection.Unreachable(it.message.orEmpty())
             }
-            edit { it.copy(isDetecting = false, trying = null, detection = detection) }
-            (detection as? StreamDetection.Found)?.streams?.first()?.let(::selectStream)
+            edit { it.copy(isDetecting = false, trying = null, detection = detection, model = detection.model) }
+            val best = (detection as? StreamDetection.Found)?.streams?.first()
+            when {
+                best != null && best.isWorking -> {
+                    selectStream(best)
+                    // A smaller stream that was tried and failed is said so; a camera with just one has nothing missing.
+                    val failedSub = detection.streams.any { it.channel == best.channel && it != best && !it.isWorking }
+                    if (failedSub) edit { if (it.form.previewUrl.isBlank()) it.copy(unfound = setOf(StreamRole.Grids)) else it }
+                }
+                // Nothing that played: rather an empty field the user fills than a guess that misleads them.
+                detection is StreamDetection.Found || detection is StreamDetection.NotFound -> edit {
+                    it.copy(
+                        unfound = setOf(StreamRole.FullScreen, StreamRole.Grids),
+                        form = if (it.form.url.isBlank()) it.form.copy(protocol = Protocol.Rtsp) else it.form,
+                    )
+                }
+            }
+        }
+    }
+
+    private val StreamDetection.model
+        get() = when (this) {
+            is StreamDetection.Found -> model
+            is StreamDetection.NotFound -> model
+            else -> null
+        }
+
+    /**
+     * For a stream detection couldn't find, typed into the field left for it: picks the protocol
+     * by its scheme, as the user has no other way to say it there.
+     */
+    fun typeStreamUrl(role: StreamRole, url: String) {
+        updateForm { form ->
+            when (role) {
+                StreamRole.FullScreen -> {
+                    val protocol = when {
+                        url.trim().startsWith("rtsp", ignoreCase = true) -> Protocol.Rtsp
+                        url.trim().startsWith("http", ignoreCase = true) && form.protocol == Protocol.Rtsp -> Protocol.Mjpeg
+                        else -> form.protocol
+                    }
+                    form.copy(url = url, protocol = protocol)
+                }
+                StreamRole.Grids -> form.copy(previewUrl = url)
+            }
         }
     }
 
@@ -275,6 +337,7 @@ class CameraEditorViewModel(
             }.getOrNull()
             // The camera is saved even if its recording, kept apart, isn't: saving again would add it twice.
             if (result is SaveCameraUseCase.Result.Saved) {
+                learn(form)
                 catching { setRecordingMode(result.camera.id, form.recording) }
                 catching { setOwnAlerts(result.camera.id, form.motion) }
                 if (alertsTurnedOn) catching { setWatchInBackground(true) }
@@ -288,6 +351,22 @@ class CameraEditorViewModel(
                 }
             }
         }
+    }
+
+    /**
+     * Remembers the paths of a stream the user typed for a camera detection couldn't place, once
+     * the preview saw it play, for the next camera of its model.
+     */
+    private suspend fun learn(form: CameraForm) {
+        val state = _state.value
+        val model = state.model?.takeIf { it.isKnown } ?: return
+        val url = form.url.trim()
+        if (form.protocol != Protocol.Rtsp || url != state.playedUrl) return
+        // What detection found, it finds again.
+        val detected = (state.detection as? StreamDetection.Found)?.streams.orEmpty().any { it.source.url == url && it.isWorking }
+        if (detected) return
+        val paths = StreamPaths.of(url, form.previewUrl, form.username.trim().takeIf { it.isNotEmpty() }?.let { Credentials(it, form.password) }) ?: return
+        catching { learnedPaths.learn(model, paths) }
     }
 
     /** Turns the camera through [brand]'s web interface, at its usual address; `null` for none. */
@@ -355,8 +434,11 @@ class CameraEditorViewModel(
     suspend fun streamProblem(): FeedFailure? {
         signInSettled()
         // A stream detection just played was tested then, and the list says how it did: once is enough for the camera.
-        val tested = _state.value.selectedStream?.takeIf { it.trial != null && it.source.url == _state.value.form.url.trim() }
-        return if (tested != null) null else findStreamProblem(camera())
+        val url = _state.value.form.url.trim()
+        val tested = _state.value.selectedStream?.takeIf { it.trial != null && it.source.url == url }
+        val problem = if (tested != null) null else findStreamProblem(camera())
+        if (problem == null && url.isNotEmpty()) edit { if (it.form.url.trim() == url) it.copy(playedUrl = url) else it }
+        return problem
     }
 
     /** Whether the camera has been looked at yet, and with which sign-in last. */

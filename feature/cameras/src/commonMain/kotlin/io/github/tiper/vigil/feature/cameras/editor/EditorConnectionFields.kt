@@ -75,12 +75,12 @@ internal fun ConnectionFields(state: CameraEditorUiState, viewModel: CameraEdito
             onValueChange = { url -> onChange { it.copy(url = url) } },
             label = { Text(stringResource(Res.string.field_url)) },
             placeholder = { Text(form.protocol.urlHint) },
-            isError = state.errors.any { it == ValidationError.InvalidUrl || it == ValidationError.UrlSchemeMismatch },
+            isError = state.errors.any { it == ValidationError.InvalidUrl || it == ValidationError.UrlSchemeMismatch } || state.isMissing(StreamRole.FullScreen),
             supportingText = errorText(
                 state.errors,
                 ValidationError.InvalidUrl to stringResource(Res.string.error_url_invalid),
                 ValidationError.UrlSchemeMismatch to stringResource(Res.string.error_url_scheme, form.protocol.label),
-            ),
+            ) ?: stringResource(StreamRole.FullScreen.unfoundWarning).takeIf { state.isMissing(StreamRole.FullScreen) }?.let { { Text(it) } },
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
             modifier = Modifier.fillMaxWidth(),
@@ -91,12 +91,15 @@ internal fun ConnectionFields(state: CameraEditorUiState, viewModel: CameraEdito
                 onValueChange = { url -> onChange { it.copy(previewUrl = url) } },
                 label = { Text(stringResource(Res.string.field_preview_url)) },
                 placeholder = { Text(form.protocol.urlHint) },
-                isError = ValidationError.InvalidPreviewUrl in state.errors,
+                isError = ValidationError.InvalidPreviewUrl in state.errors || state.isMissing(StreamRole.Grids),
                 supportingText = {
                     Text(
                         stringResource(
-                            if (ValidationError.InvalidPreviewUrl in state.errors) Res.string.error_preview_url_invalid
-                            else Res.string.field_preview_url_body,
+                            when {
+                                ValidationError.InvalidPreviewUrl in state.errors -> Res.string.error_preview_url_invalid
+                                state.isMissing(StreamRole.Grids) -> StreamRole.Grids.unfoundWarning
+                                else -> Res.string.field_preview_url_body
+                            },
                         ),
                     )
                 },

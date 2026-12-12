@@ -54,8 +54,9 @@ sealed interface StreamDetection {
     /**
      * @param streams best first: the main stream, then smaller ones.
      * @param camera what the camera calls itself, if it said.
+     * @param model the same, as its parts.
      */
-    data class Found(val streams: List<DetectedStream>, val camera: String? = null) : StreamDetection
+    data class Found(val streams: List<DetectedStream>, val camera: String? = null, val model: CameraModel? = null) : StreamDetection
 
     data object WrongCredentials : StreamDetection
 
@@ -74,8 +75,12 @@ sealed interface StreamDetection {
      */
     data class TurnedAway(val failure: FeedFailure) : StreamDetection
 
-    /** The camera answered, but not at any address Vigil knows. */
-    data object NotFound : StreamDetection
+    /**
+     * The camera answered, but not at any address Vigil knows.
+     *
+     * @param model what it says it is, if it said.
+     */
+    data class NotFound(val model: CameraModel? = null) : StreamDetection
 }
 
 /** What an RTSP address offers. */

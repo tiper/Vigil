@@ -1,0 +1,37 @@
+name: Stream paths for a camera model
+description: Vigil opens this from "Share this camera's stream paths", with the paths filled in.
+title: "Stream paths: "
+labels: [stream-paths]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Vigil couldn't find this camera's streams on its own, and you found where they are. With
+        these paths in its catalog, the next camera of this model is found at once.
+
+        Vigil filled in only the camera's make, model, firmware and stream paths: no address, user
+        name or password. Please read it before you submit: this issue is public.
+  - type: input
+    id: camera
+    attributes:
+      label: The camera
+      description: Make and model, as the camera names itself.
+    validations:
+      required: true
+  - type: input
+    id: firmware
+    attributes:
+      label: Firmware
+  - type: textarea
+    id: paths
+    attributes:
+      label: Stream paths
+      description: "`{user}` and `{password}` stand for a sign-in the camera wants in the address."
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything else
+      description: Optional, such as a setting you had to turn on first. Leave out anything private.

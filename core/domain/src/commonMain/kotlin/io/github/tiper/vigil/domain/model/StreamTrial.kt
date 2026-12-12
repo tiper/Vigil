@@ -89,3 +89,10 @@ private fun DetectedStream.suitsGridsBeside(full: DetectedStream): Boolean {
 
 /** 800 × 600: as much as a camera's place in a grid has use for, and several at once decode on an old phone. */
 private const val GRID_PIXELS = 800 * 600
+
+/**
+ * Whether this stream can be offered as the camera's: it played, wasn't given the chance, or the
+ * camera had it but no room to play it then. One that failed is only shown, never filled in.
+ */
+val DetectedStream.isWorking: Boolean
+    get() = trial == null || trial is StreamTrial.Played || trial == StreamTrial.Refused
