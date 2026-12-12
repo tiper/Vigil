@@ -13,6 +13,9 @@ import io.github.tiper.vigil.android.R
 internal const val DEVICE_CAMERA_NOTIFICATION_ID = 2
 private const val CHANNEL_ID = "device-camera"
 
+/** What the notification's button sends [DeviceCameraService]. */
+internal const val ACTION_TURN_OFF_DEVICE_CAMERA = "io.github.tiper.vigil.TURN_OFF_DEVICE_CAMERA"
+
 /** Where the notification goes, made once: Android keeps it. */
 internal fun Context.createDeviceCameraChannel() {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -24,10 +27,11 @@ internal fun Context.createDeviceCameraChannel() {
 
 /**
  * What the device being a camera shows while it is: how many watch, or that Vigil needs opening,
- * with a button that turns it off through [turnOff].
+ * with a button that turns it off.
  */
-internal fun Context.deviceCameraNotification(viewers: Int, turnOff: Intent, needsOpening: Boolean = false): Notification {
+internal fun Context.deviceCameraNotification(viewers: Int, needsOpening: Boolean = false): Notification {
     val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+    val turnOff = Intent(this, DeviceCameraService::class.java).setAction(ACTION_TURN_OFF_DEVICE_CAMERA)
     val off = PendingIntent.getService(this, 2, turnOff, PendingIntent.FLAG_IMMUTABLE)
     return notificationBuilder()
         .setSmallIcon(R.drawable.ic_notification)
@@ -44,6 +48,16 @@ internal fun Context.deviceCameraNotification(viewers: Int, turnOff: Intent, nee
         .setOnlyAlertOnce(true)
         .addAction(Notification.Action.Builder(null, getString(R.string.device_camera_turn_off), off).build())
         .build()
+}
+
+/** Shows or updates the notification without making the service a foreground one again. */
+internal fun Context.showDeviceCameraNotification(viewers: Int, needsOpening: Boolean = false) {
+    getSystemService(NotificationManager::class.java).notify(DEVICE_CAMERA_NOTIFICATION_ID, deviceCameraNotification(viewers, needsOpening))
+}
+
+/** Takes it away, also the one asking to open Vigil, which outlives a service Android didn't let start. */
+internal fun Context.cancelDeviceCameraNotification() {
+    getSystemService(NotificationManager::class.java).cancel(DEVICE_CAMERA_NOTIFICATION_ID)
 }
 
 @Suppress("DEPRECATION")

@@ -1,8 +1,6 @@
 package io.github.tiper.vigil.android.devicecamera
 
 import android.Manifest
-import android.app.Notification
-import android.app.NotificationManager
 import android.app.Service
 import android.content.Context
 import android.content.Intent
@@ -73,9 +71,7 @@ class DeviceCameraService : Service() {
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
 
-    /** What the notification last said, and whether the microphone is part of the service. */
-    @Volatile
-    private var shown = 0 to false
+    private val notice = CameraNotice(::foreground) { viewers, needsOpening -> catching { showDeviceCameraNotification(viewers, needsOpening) } }
     private val graph: AppGraph get() = (application as VigilApplication).graph
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -89,7 +85,7 @@ class DeviceCameraService : Service() {
         // Before anything else, however this ends, or Android stops the app.
         try {
             // Opening Vigil starts the service again: it stays as it was.
-            foreground(shown.first, shown.second)
+            notice.start()
         } catch (_: IllegalStateException) {
             // Brought back by Android while it doesn't allow this. It's tried again when Vigil opens.
             stopSelf()
@@ -99,7 +95,7 @@ class DeviceCameraService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        if (intent?.action == ACTION_TURN_OFF) {
+        if (intent?.action == ACTION_TURN_OFF_DEVICE_CAMERA) {
             val graph = graph
             // A write that fails leaves the setting on: the service stops all the same, until Vigil next starts.
             graph.appScope.launch { catching { graph.updateDeviceCamera { it.copy(enabled = false) } } }
@@ -260,7 +256,6 @@ class DeviceCameraService : Service() {
             emitAll(wanted.onStart { emit(server.wanted.value + previewServer.wanted.value > 0) })
         }.distinctUntilChanged()
         if (mayHear) {
-            catching("say the microphone may be used") { foreground(shown.first, true) }
             // Whoever subscribed to its sound alerts is waiting to be told, so the microphone listens
             // for them, and stops once none are left. Subscriptions lapse unless renewed: asked again.
             val subscribed = flow {
@@ -317,11 +312,7 @@ class DeviceCameraService : Service() {
                 .collect { status ->
                     if (status == null) return@collect
                     graph.reportDeviceCamera(status)
-                    try {
-                        foreground(status.viewers, mayHear)
-                    } catch (_: RuntimeException) {
-                        // In the background, Android may refuse the microphone: the notification keeps its last count.
-                    }
+                    notice.viewers(status.viewers)
                 }
         }
         // Paired devices find the camera here without anyone typing this: once it streams, and
@@ -382,13 +373,12 @@ class DeviceCameraService : Service() {
                 // The app shows only which of a few it was; the log keeps what Android said, once
                 // rather than at every retry.
                 val failure = "$reason $e ${e.cause}"
-                if (failure != logged) Log.w("VigilCamera", "The camera can't be used ($reason)", e)
+                val fresh = failure != logged
+                if (fresh) Log.w("VigilCamera", "The camera can't be used ($reason)", e)
                 logged = failure
                 graph.reportDeviceCamera(DeviceCameraStatus.Failed(reason))
                 // Nobody sees the app say so with the screen off: the notification asks to open it.
-                if (reason == DeviceCameraFailure.NeedsOpening) {
-                    getSystemService(NotificationManager::class.java).notify(DEVICE_CAMERA_NOTIFICATION_ID, notification(shown.first, needsOpening = true))
-                }
+                if (reason == DeviceCameraFailure.NeedsOpening && fresh) notice.needsOpening()
             }
             // Another app may be done with the camera by then.
             delay(RETRY)
@@ -414,10 +404,14 @@ class DeviceCameraService : Service() {
     private fun deviceName(): String =
         Settings.Global.getString(contentResolver, "device_name")?.takeIf { it.isNotBlank() } ?: Build.MODEL
 
-    private fun foreground(viewers: Int, sound: Boolean) {
-        shown = viewers to sound
-        val notification = notification(viewers)
+    /**
+     * Makes the service a foreground one, as [notice] allows. The microphone is part of it from then
+     * on wherever it may be used, since it can't be added later from the background.
+     */
+    private fun foreground(viewers: Int) {
+        val notification = deviceCameraNotification(viewers)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val sound = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
             val microphone = if (sound) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
             startForeground(DEVICE_CAMERA_NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA or microphone)
         } else {
@@ -425,11 +419,7 @@ class DeviceCameraService : Service() {
         }
     }
 
-    private fun notification(viewers: Int, needsOpening: Boolean = false): Notification =
-        deviceCameraNotification(viewers, Intent(this, DeviceCameraService::class.java).setAction(ACTION_TURN_OFF), needsOpening)
-
     companion object {
-        private const val ACTION_TURN_OFF = "io.github.tiper.vigil.TURN_OFF_DEVICE_CAMERA"
         private val RETRY = 5.seconds
 
         /** How often the microphone checks whether anyone still wants the device's sound alerts. */
@@ -449,8 +439,13 @@ class DeviceCameraService : Service() {
         fun follow(graph: AppGraph, context: Context) {
             val intent = Intent(context, DeviceCameraService::class.java)
             graph.appScope.launch(Dispatchers.Main.immediate) {
+                var wasEnabled: Boolean? = null
                 combine(graph.observeDeviceCamera().map { it.enabled }.distinctUntilChanged(), attempts) { enabled, _ -> enabled }.collect { enabled ->
+                    // Vigil coming on screen is another try at starting, but nothing to do when off.
+                    val wasOff = wasEnabled == false
+                    wasEnabled = enabled
                     if (!enabled) {
+                        if (wasOff) return@collect
                         context.stopService(intent)
                         // No longer a camera, on the paired devices either. One that couldn't be told still stops.
                         catching { graph.announceDeviceCamera.withdraw() }
