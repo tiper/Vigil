@@ -47,6 +47,7 @@ import io.github.tiper.vigil.domain.usecase.SpotsMotionInVideoUseCase
 import io.github.tiper.vigil.domain.usecase.TakeCameraPictureUseCase
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -338,8 +339,16 @@ class CameraEditorViewModel(
     /** A picture of the camera as the form has it, which may not be saved yet. */
     suspend fun picture(): ByteArray? = takePicture(camera())
 
-    /** Why the camera's video won't play, as the form has it; `null` if it does. [picture] may be a still it gives apart from it. */
-    suspend fun streamProblem(): FeedFailure? = findStreamProblem(camera())
+    /**
+     * Why the camera's video won't play, as the form has it; `null` if it does. [picture] may be a
+     * still it gives apart from it. Asked once the form has been left alone a while, as a caller
+     * that cancels on every change will: each try is a sign-in, and a camera that locks the
+     * account after a few refusals would count every half-typed password.
+     */
+    suspend fun streamProblem(): FeedFailure? {
+        delay(STREAM_PAUSE)
+        return findStreamProblem(camera())
+    }
 
     private fun camera(): Camera {
         val (form, onvif) = _state.value.let { it.form to it.onvif }
@@ -371,3 +380,6 @@ class CameraEditorViewModel(
         fun create(cameraId: CameraId?, found: DiscoveredDevice?): CameraEditorViewModel
     }
 }
+
+/** Longer than people pause while typing a password, so a stream is only asked for once they're done. */
+private val STREAM_PAUSE = 3.seconds

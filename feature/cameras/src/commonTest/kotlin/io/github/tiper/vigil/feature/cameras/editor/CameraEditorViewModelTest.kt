@@ -6,14 +6,14 @@ import io.github.tiper.vigil.domain.model.CameraFeed
 import io.github.tiper.vigil.domain.model.CameraId
 import io.github.tiper.vigil.domain.model.Credentials
 import io.github.tiper.vigil.domain.model.FeedFailure
+import io.github.tiper.vigil.domain.model.MotionSettings
 import io.github.tiper.vigil.domain.model.OnvifBinding
 import io.github.tiper.vigil.domain.model.OnvifDevice
 import io.github.tiper.vigil.domain.model.OnvifProfile
 import io.github.tiper.vigil.domain.model.RecordingMode
+import io.github.tiper.vigil.domain.model.SoundSensitivity
 import io.github.tiper.vigil.domain.model.StreamDetection
 import io.github.tiper.vigil.domain.model.StreamSource
-import io.github.tiper.vigil.domain.model.SoundSensitivity
-import io.github.tiper.vigil.domain.model.MotionSettings
 import io.github.tiper.vigil.domain.model.WebPtz
 import io.github.tiper.vigil.domain.model.WebPtzBrand
 import io.github.tiper.vigil.domain.usecase.AddCameraChannelsUseCase
@@ -31,8 +31,8 @@ import io.github.tiper.vigil.domain.usecase.RecordingResults
 import io.github.tiper.vigil.domain.usecase.RecordingSupportUseCase
 import io.github.tiper.vigil.domain.usecase.SaveCameraUseCase
 import io.github.tiper.vigil.domain.usecase.SetOwnAlertsUseCase
-import io.github.tiper.vigil.domain.usecase.SetWatchInBackgroundUseCase
 import io.github.tiper.vigil.domain.usecase.SetRecordingModeUseCase
+import io.github.tiper.vigil.domain.usecase.SetWatchInBackgroundUseCase
 import io.github.tiper.vigil.domain.usecase.SpotsMotionInVideoUseCase
 import io.github.tiper.vigil.domain.usecase.TakeCameraPictureUseCase
 import io.github.tiper.vigil.testing.FakeCameras
@@ -53,10 +53,14 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -152,6 +156,29 @@ class CameraEditorViewModelTest {
         editor.detect()
         advanceUntilIdle()
         assertEquals(FeedFailure.WrongPassword, editor.streamProblem())
+    }
+
+    @Test
+    fun aStreamIsOnlyAskedForOnceTheFormIsLeftAlone() = runTest {
+        onvif.device = device
+        var opened = 0
+        feeds.feed = flow {
+            opened++
+            emit(CameraFeed.Failed(FeedFailure.WrongPassword))
+        }
+        val editor = editor()
+        editor.updateForm { it.copy(address = "192.168.1.20") }
+        editor.detect()
+        advanceUntilIdle()
+
+        // Typing on cancels the look, as the preview does.
+        val typing = launch { editor.streamProblem() }
+        advanceTimeBy(1.seconds)
+        typing.cancel()
+        assertEquals(0, opened)
+
+        assertEquals(FeedFailure.WrongPassword, editor.streamProblem())
+        assertEquals(1, opened)
     }
 
     @Test

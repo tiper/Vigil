@@ -97,8 +97,8 @@ import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.stringResource
 
 /**
- * What the camera sees as the form has it, to check it's the right one and the right way up, and
- * what's wrong with its video if that doesn't play: the picture alone may be a still.
+ * What the camera sees as the form has it, to check it's the right one and the right way up, and,
+ * where a still shows, what's wrong with its video if that doesn't play.
  */
 @Composable
 internal fun CameraPreview(form: CameraForm, picture: suspend () -> ByteArray?, streamProblem: suspend () -> FeedFailure?) {
@@ -114,8 +114,7 @@ internal fun CameraPreview(form: CameraForm, picture: suspend () -> ByteArray?, 
         if (typing) delay(PREVIEW_PAUSE) else typing = true
         jpeg = picture()
         asked = true
-        // Only where the still shows, the case it misleads: every look is a sign-in, and a camera
-        // that locks the account after a few would count each half-typed password twice.
+        // Only where the still shows, the case it misleads.
         if (jpeg != null) problem = streamProblem()
     }
     Box(

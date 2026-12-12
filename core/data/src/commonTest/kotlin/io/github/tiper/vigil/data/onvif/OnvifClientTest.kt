@@ -116,15 +116,15 @@ class OnvifClientTest {
             "/ch:1/@main;tcp?list=1|2&path=/x/y",
             "",
         )
-        assertEquals(addresses.map { "rtsp://10.0.0.5$it" }, addresses.map { streamAt("rtsp://192.168.1.10$it").rtspUrl })
+        assertEquals(addresses.map { "rtsp://10.0.0.5$it" }, addresses.map { streamAt("rtsp://192.0.2.10$it").rtspUrl })
     }
 
     @Test
     fun theSignInInAStreamsAddressIsKeptApartFromIt() = runTest {
-        val stream = streamAt("rtsp://viewer:p%40ss@192.168.1.10:554/live")
+        val stream = streamAt("rtsp://viewer:p%40ss@192.0.2.10:554/live")
         assertEquals("rtsp://10.0.0.5:554/live", stream.rtspUrl)
         assertEquals(Credentials("viewer", "p@ss"), stream.credentials)
-        assertNull(streamAt("rtsp://192.168.1.10:554/live").credentials)
+        assertNull(streamAt("rtsp://192.0.2.10:554/live").credentials)
     }
 
     @Test

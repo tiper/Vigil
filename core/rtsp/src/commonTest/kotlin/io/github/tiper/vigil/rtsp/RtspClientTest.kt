@@ -316,6 +316,18 @@ class RtspClientTest {
     }
 
     @Test
+    fun aPasswordChangedWhileWatchingIsNotTriedAgainAndAgain() = runTest {
+        // A camera that wants even OPTIONS signed, so they're refused too.
+        val camera = FakeCamera("secret", streaming = backgroundScope, oneTimeNonces = true, public = "OPTIONS, DESCRIBE, SETUP, PLAY, TEARDOWN", signsOptions = true)
+        backgroundScope.launch {
+            while (camera.requests.none { it.method == "PLAY" }) delay(100)
+            camera.password = "changed"
+        }
+        // The first refusal may be its nonce, so it's signed afresh once; after that, each keep-alive is sent once.
+        assertEquals(listOf("OPTIONS", "OPTIONS", "OPTIONS", "OPTIONS"), keepAlives(camera).filter { it != "PLAY" })
+    }
+
+    @Test
     fun aWrongPasswordIsTriedOnceEvenWhereEveryRefusalHasItsOwnNonce() = runTest {
         val camera = FakeCamera("secret", oneTimeNonces = true)
         val error = assertFailsWith<RtspException> { RtspClient("rtsp://cam.local/live", "admin", "nope", connector = camera).pictures().toList() }
@@ -347,10 +359,11 @@ class RtspClientTest {
      * @param numbersGetParameter whether its answer to GET_PARAMETER has the request's CSeq.
      * @param oneTimeNonces whether a nonce is good for one request only.
      * @param setup what it answers SETUP with.
+     * @param signsOptions whether, with [oneTimeNonces], OPTIONS needs a sign-in too.
      * @param silentConnections how many connections, the first ones, get no answer to DESCRIBE.
      */
     private class FakeCamera(
-        private val password: String,
+        var password: String,
         private val audio: Boolean = false,
         private val speaker: Boolean = false,
         private val streaming: CoroutineScope? = null,
@@ -363,6 +376,7 @@ class RtspClientTest {
         private val silentConnections: Int = 0,
         private val oneTimeNonces: Boolean = false,
         private val setup: String = "200 OK",
+        private val signsOptions: Boolean = false,
     ) : RtspConnector {
         val requests = ArrayList<Request>()
         val sound = ArrayList<ByteArray>()
@@ -401,7 +415,7 @@ class RtspClientTest {
                 val headers = lines.drop(1).associate { it.substringBefore(':').lowercase() to it.substringAfter(':').trim() }
                 requests += Request(method, uri, headers)
                 val cseq = headers.getValue("cseq")
-                if (oneTimeNonces && method in SIGNED) {
+                if (oneTimeNonces && (method in SIGNED || signsOptions && method == "OPTIONS")) {
                     val expected = Md5.hex("${Md5.hex("admin:cam:$password")}:$nonce:${Md5.hex("$method:$uri")}")
                     nonce = "once${requests.size}"
                     if ("response=\"$expected\"" !in headers["authorization"].orEmpty()) {

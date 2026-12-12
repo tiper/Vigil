@@ -207,7 +207,7 @@ class RtspClient(
         @Volatile
         private var keepAlive: Pair<Int, String>? = null
 
-        /** Whether the last keep-alive was one sent again with a new nonce. */
+        /** Whether the last keep-alive was one sent again with a new nonce, and none has been taken since. */
         private var renewed = false
 
         suspend fun play(withAudio: Boolean, onMedia: suspend (RtspMedia) -> Unit) {
@@ -328,7 +328,8 @@ class RtspClient(
                 send(method, base) { keepAlive = it to method }
                 return
             }
-            renewed = false
+            // A renewed one refused too was the password, which isn't tried again until one is taken.
+            if (response.status != 401) renewed = false
             when {
                 method == "OPTIONS" && response.status < 300 -> learnKeepAlive(response)
                 // Some cameras list it and then refuse it.
