@@ -29,7 +29,7 @@ import dev.zacsweers.metrox.viewmodel.metroViewModel
 import io.github.tiper.vigil.core.ui.resources.Res as CoreRes
 import io.github.tiper.vigil.core.ui.resources.cancel
 import io.github.tiper.vigil.core.ui.resources.show_stream_stats
-import io.github.tiper.vigil.domain.diagnostics.Diagnostics
+import io.github.tiper.vigil.domain.diagnostics.copiedLog
 import io.github.tiper.vigil.feature.settings.resources.Res
 import io.github.tiper.vigil.feature.settings.resources.about_body
 import io.github.tiper.vigil.feature.settings.resources.about_version
@@ -202,7 +202,7 @@ fun SettingsScreen(
                 ActionRow(
                     stringResource(Res.string.copy_log),
                     onClick = {
-                        clipboard.setText(AnnotatedString((listOf("Vigil ${version.orEmpty()}") + Diagnostics.recent).joinToString("\n")))
+                        clipboard.setText(AnnotatedString(copiedLog(version)))
                         scope.launch { snackbar.showSnackbar(logCopied) }
                     },
                 )

@@ -1,0 +1,70 @@
+package io.github.tiper.vigil.data.repository
+
+import io.github.tiper.vigil.domain.diagnostics.FeedEvent
+import io.github.tiper.vigil.domain.diagnostics.FeedJournal
+import io.github.tiper.vigil.domain.diagnostics.cause
+import io.github.tiper.vigil.domain.model.FeedFailure
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
+
+/**
+ * Turns one connection's attempts, pictures and failures into the few [FeedEvent]s worth keeping:
+ * the first try, each first picture, each failure, each stop, and each gap in the pictures a viewer
+ * would notice. Retries after a failure say nothing until they fail or play; a gap is one once it's
+ * [GAP] longer than the [cadence] the source sends pictures at anyway, as a snapshot camera does.
+ *
+ * Not thread-safe: one connection's loop calls it.
+ */
+internal class FeedWatch(
+    private val feed: String,
+    private val cadence: Duration = Duration.ZERO,
+    private val clock: TimeSource = TimeSource.Monotonic,
+    private val record: (FeedEvent) -> Unit = FeedJournal.shared::record,
+) {
+    private var attempts = 0
+    private var attemptStarted = clock.markNow()
+    private var playing: Playing? = null
+
+    private class Playing(val since: TimeMark) {
+        var lastPicture = since
+    }
+
+    fun connecting() {
+        if (attempts == 0) record(FeedEvent.Connecting(feed))
+        attempts++
+        attemptStarted = clock.markNow()
+    }
+
+    fun picture() {
+        val playing = playing
+        if (playing == null) {
+            record(FeedEvent.Connected(feed, attemptStarted.elapsedNow(), attempts))
+            this.playing = Playing(clock.markNow())
+            return
+        }
+        val gap = playing.lastPicture.elapsedNow()
+        if (gap >= cadence + GAP) record(FeedEvent.Stalled(feed, gap))
+        playing.lastPicture = clock.markNow()
+    }
+
+    /** The connection ended with [failure], thrown as [error], or with none when the camera closed it. */
+    fun failed(failure: FeedFailure, error: Throwable?) {
+        val cause = error?.let(::cause) ?: "closed"
+        val stopped = playing
+        if (stopped == null) {
+            record(FeedEvent.Failed(feed, failure, cause))
+            return
+        }
+        record(FeedEvent.Stopped(feed, failure, cause, stopped.since.elapsedNow(), stopped.lastPicture.elapsedNow()))
+        playing = null
+        // The next try is a new start, said as one.
+        attempts = 0
+    }
+
+    companion object {
+        /** Pictures this much later than the source's own cadence are a stall a viewer would notice. */
+        val GAP: Duration = 2.seconds
+    }
+}
