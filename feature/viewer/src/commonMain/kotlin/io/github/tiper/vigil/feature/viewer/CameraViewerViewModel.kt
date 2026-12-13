@@ -117,6 +117,8 @@ class CameraViewerViewModel(
         .distinctUntilChangedBy { it.camera.stream }
         .flatMapLatest { observeCameraFeed(it.camera) }
         .onEach { feed ->
+            // A stalled picture is still the latest one, and can still be saved.
+            if (feed == CameraFeed.Stalled) return@onEach
             lastFrame = feed as? CameraFeed.Frame
             _canCapture.value = feed is CameraFeed.Frame || feed is CameraFeed.Video || feed is CameraFeed.PlatformPlayback
         }

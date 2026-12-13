@@ -14,7 +14,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -42,6 +45,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.github.tiper.vigil.core.ui.resources.Res
 import io.github.tiper.vigil.core.ui.resources.feed_last_picture
 import io.github.tiper.vigil.core.ui.resources.feed_reconnecting
+import io.github.tiper.vigil.core.ui.resources.feed_stalled
 import io.github.tiper.vigil.domain.model.CameraFeed
 import io.github.tiper.vigil.domain.model.FeedFailure
 import io.github.tiper.vigil.domain.model.PictureOrientation
@@ -67,10 +71,19 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.scan
+import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
 /** How a camera's picture is doing, for screens that show it beside the picture. */
-enum class FeedStatus { Connecting, Live, Reconnecting, Failed }
+enum class FeedStatus {
+    Connecting,
+    Live,
+
+    /** Still connected, but the picture has stopped moving. */
+    Stalled,
+    Reconnecting,
+    Failed,
+}
 
 /**
  * Renders a live camera feed: JPEG frames, H.264 frames, or a platform video player for RTSP.
@@ -140,6 +153,7 @@ fun CameraFeedView(
             .scan(FeedUiState()) { state, item ->
                 when (item) {
                     CameraFeed.Connecting -> state.copy(connecting = true)
+                    CameraFeed.Stalled -> state.copy(stalled = true, lastPicture = lastPicture)
                     // No old picture for a camera that's refused: what to do about it needs the room.
                     is CameraFeed.Failed -> (if (item.certificate != null) FeedUiState() else state)
                         .copy(connecting = false, failure = item.failure, certificate = item.certificate, network = item.network, lastPicture = lastPicture)
@@ -213,7 +227,11 @@ fun CameraFeedView(
         }
         PictureArrives(!waiting, held, orientation, zoom, Modifier.matchParentSize())
         // One or the other: a held picture mustn't pass for live, so that's what gets said.
-        if (status == FeedStatus.Reconnecting) Reconnecting(state.lastPicture) else if (waiting) Connecting()
+        when {
+            status == FeedStatus.Reconnecting -> HeldPicture(Res.string.feed_reconnecting, state.lastPicture, trying = true)
+            status == FeedStatus.Stalled -> HeldPicture(Res.string.feed_stalled, state.lastPicture, trying = false)
+            waiting -> Connecting()
+        }
     }
 }
 
@@ -247,10 +265,13 @@ private fun PictureArrives(showing: Boolean, held: ImageBitmap?, orientation: Pi
     }
 }
 
-/** Says that a picture has stopped, leaving it as it was. Small tiles get just the spinner. */
+/**
+ * Says that a picture has stopped, leaving it as it was: [words], and a spinner while [trying] to
+ * get it back. Small tiles get just the spinner, or a warning sign.
+ */
 @OptIn(ExperimentalTime::class)
 @Composable
-private fun Reconnecting(lastPicture: Instant?) {
+private fun HeldPicture(words: StringResource, lastPicture: Instant?, trying: Boolean) {
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         val roomy = maxWidth >= ROOMY_WIDTH
         Column(
@@ -261,8 +282,12 @@ private fun Reconnecting(lastPicture: Instant?) {
                 .semantics { liveRegion = LiveRegionMode.Polite },
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                CircularProgressIndicator(Modifier.size(14.dp), color = Color.White, strokeWidth = 2.dp)
-                if (roomy) Text(stringResource(Res.string.feed_reconnecting), color = Color.White, style = MaterialTheme.typography.labelLarge)
+                if (trying) {
+                    CircularProgressIndicator(Modifier.size(14.dp), color = Color.White, strokeWidth = 2.dp)
+                } else {
+                    Icon(Icons.Default.Warning, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
+                }
+                if (roomy) Text(stringResource(words), color = Color.White, style = MaterialTheme.typography.labelLarge)
             }
             if (roomy && lastPicture != null) {
                 Text(
@@ -286,12 +311,15 @@ private data class FeedUiState(
     /** The camera's network, when [failure] may be for this device not being on it. */
     val network: String? = null,
     val lastPicture: Instant? = null,
+    /** Whether pictures have stopped coming on a connection that's still open. */
+    val stalled: Boolean = false,
 ) {
     val status: FeedStatus?
         get() = when {
             content is FeedContent.Playback -> null
             content == null -> if (failure != null) FeedStatus.Failed else FeedStatus.Connecting
             failure != null -> FeedStatus.Reconnecting
+            stalled -> FeedStatus.Stalled
             connecting -> FeedStatus.Connecting
             else -> FeedStatus.Live
         }

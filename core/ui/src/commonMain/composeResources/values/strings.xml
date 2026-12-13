@@ -37,6 +37,7 @@
     <string name="feed_retry">Try again</string>
     <string name="feed_edit">Edit camera</string>
     <string name="feed_reconnecting">Reconnecting…</string>
+    <string name="feed_stalled">Picture stalled</string>
     <string name="feed_last_picture">Last picture %1$s</string>
     <string name="feed_rtsp_unsupported">RTSP isn't supported on this platform yet</string>
     <string name="location_photos">Photos</string>

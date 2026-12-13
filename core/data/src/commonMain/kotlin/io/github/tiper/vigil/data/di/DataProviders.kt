@@ -6,6 +6,8 @@ import dev.zacsweers.metro.ContributesTo
 import dev.zacsweers.metro.Provides
 import dev.zacsweers.metro.SingleIn
 import io.github.tiper.vigil.data.PlatformContext
+import io.github.tiper.vigil.data.network.NetworkChanges
+import io.github.tiper.vigil.data.network.networkChanges
 import io.github.tiper.vigil.data.onvif.ServiceFinder
 import io.github.tiper.vigil.data.onvif.serviceFinder
 import io.github.tiper.vigil.data.StorageLocation
@@ -74,6 +76,10 @@ object DataProviders {
     @Provides
     @SingleIn(AppScope::class)
     private fun provideServiceFinder(context: PlatformContext): ServiceFinder = serviceFinder(context)
+
+    @Provides
+    @SingleIn(AppScope::class)
+    private fun provideNetworkChanges(context: PlatformContext): NetworkChanges = networkChanges(context)
 
     @Provides
     private fun provideSecureBytes(): SecureBytes = SecureBytes(::secureBytes)

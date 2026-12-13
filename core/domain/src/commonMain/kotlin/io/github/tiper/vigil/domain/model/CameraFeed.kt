@@ -12,6 +12,9 @@ sealed interface CameraFeed {
     /** One H.264 or H.265 picture; other frames than keyframes need every frame since the last keyframe. */
     class Video(val frame: VideoFrame) : CameraFeed
 
+    /** Still connected, but no picture has come for a while: the last one stays up, and the next one means it's moving again. */
+    data object Stalled : CameraFeed
+
     /** The stream is played by a platform video player, which opens [url] itself and accepts only [certificate], if given. */
     data class PlatformPlayback(val url: String, val certificate: String? = null) : CameraFeed
 

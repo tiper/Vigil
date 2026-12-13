@@ -66,6 +66,7 @@
     <string name="ptz_presets">Posições guardadas</string>
     <string name="status_live">Em direto</string>
     <string name="status_connecting">A ligar…</string>
+    <string name="status_stalled">Parada</string>
     <string name="status_reconnecting">A ligar de novo…</string>
     <string name="status_offline">Sem ligação</string>
     <string name="ptz_pan_left">Virar à esquerda</string>

@@ -58,6 +58,7 @@ import io.github.tiper.vigil.feature.viewer.resources.status_connecting
 import io.github.tiper.vigil.feature.viewer.resources.status_live
 import io.github.tiper.vigil.feature.viewer.resources.status_offline
 import io.github.tiper.vigil.feature.viewer.resources.status_reconnecting
+import io.github.tiper.vigil.feature.viewer.resources.status_stalled
 import io.github.tiper.vigil.feature.viewer.resources.stop_tour
 import io.github.tiper.vigil.feature.viewer.resources.touring
 import io.github.tiper.vigil.ui.feed.FeedStatus
@@ -114,6 +115,7 @@ private fun StatusLine(status: FeedStatus) {
     val (color, words) = when (status) {
         FeedStatus.Connecting -> VigilColors.Waiting to Res.string.status_connecting
         FeedStatus.Live -> VigilColors.Live to Res.string.status_live
+        FeedStatus.Stalled -> VigilColors.Waiting to Res.string.status_stalled
         FeedStatus.Reconnecting -> VigilColors.Waiting to Res.string.status_reconnecting
         FeedStatus.Failed -> VigilColors.Record to Res.string.status_offline
     }

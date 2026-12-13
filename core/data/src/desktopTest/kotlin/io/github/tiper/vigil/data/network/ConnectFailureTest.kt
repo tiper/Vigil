@@ -73,7 +73,7 @@ class ConnectFailureTest {
 
     @Test
     fun aCameraFeedSaysWhyThereIsNoConnection() = runBlocking {
-        val feeds = DefaultCameraFeedRepository(CameraHttpDataSource(AuthenticatedHttpClients(http)), connector, Dispatchers.IO)
+        val feeds = DefaultCameraFeedRepository(CameraHttpDataSource(AuthenticatedHttpClients(http)), connector, Dispatchers.IO, NetworkChanges.None)
         suspend fun failure(source: StreamSource) =
             feeds.frames(Camera(CameraId(source.url), "Test", source)).filterIsInstance<CameraFeed.Failed>().first()
 
