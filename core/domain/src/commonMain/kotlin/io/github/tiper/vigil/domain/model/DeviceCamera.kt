@@ -19,6 +19,11 @@ data class DeviceCameraSettings(
      * when it was restarted in the background and the platform keeps the camera from it until then.
      */
     val comeBack: Boolean = false,
+    /**
+     * Whether the user has been through the phone maker's own list of apps that may run in the
+     * background, or put it aside. It can't be read, so this is all Vigil knows of it.
+     */
+    val makerListChecked: Boolean = false,
     /** What viewers sign in with. The password is made up when first needed; see [newDeviceCameraPassword]. */
     val credentials: Credentials = Credentials(DEFAULT_USERNAME, ""),
     /** The camera paired devices see this one as. */

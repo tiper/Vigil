@@ -23,6 +23,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -58,7 +59,12 @@ import io.github.tiper.vigil.feature.devicecamera.resources.device_camera_front
 import io.github.tiper.vigil.feature.devicecamera.resources.device_camera_hide_password
 import io.github.tiper.vigil.feature.devicecamera.resources.device_camera_intro
 import io.github.tiper.vigil.feature.devicecamera.resources.device_camera_invalid_sign_in
+import io.github.tiper.vigil.feature.devicecamera.resources.device_camera_keep_running
+import io.github.tiper.vigil.feature.devicecamera.resources.device_camera_keep_running_allow
 import io.github.tiper.vigil.feature.devicecamera.resources.device_camera_lens
+import io.github.tiper.vigil.feature.devicecamera.resources.device_camera_maker_list
+import io.github.tiper.vigil.feature.devicecamera.resources.device_camera_maker_list_done
+import io.github.tiper.vigil.feature.devicecamera.resources.device_camera_maker_list_open
 import io.github.tiper.vigil.feature.devicecamera.resources.device_camera_needs_opening
 import io.github.tiper.vigil.feature.devicecamera.resources.device_camera_new_password
 import io.github.tiper.vigil.feature.devicecamera.resources.device_camera_new_password_body
@@ -96,6 +102,7 @@ import io.github.tiper.vigil.ui.components.ProblemText
 import io.github.tiper.vigil.ui.components.SectionHeader
 import io.github.tiper.vigil.ui.components.SwitchRow
 import io.github.tiper.vigil.ui.devicecamera.DeviceCameraAccess
+import io.github.tiper.vigil.ui.devicecamera.KeepRunning
 import io.github.tiper.vigil.ui.devicecamera.rememberDeviceCameraAccess
 import io.github.tiper.vigil.ui.icons.VigilIcons
 import io.github.tiper.vigil.ui.notifications.rememberNotificationAccess
@@ -142,6 +149,7 @@ fun DeviceCameraScreen(onBack: () -> Unit, viewModel: DeviceCameraViewModel = me
                 )
                 if (cameraRefused && !settings.enabled) Refused(stringResource(Res.string.device_camera_no_permission), access)
                 if (settings.enabled) Status(loaded.status, access)
+                access?.keepRunning?.let { KeepRunning(it, settings.enabled, settings.makerListChecked, viewModel::makerListChecked) }
                 access?.let { ComeBack(it, settings.comeBack, viewModel::comeBack) }
 
                 SectionHeader(stringResource(Res.string.device_camera_section_picture), Modifier.padding(top = 20.dp))
@@ -237,12 +245,7 @@ private fun Refused(message: String, access: DeviceCameraAccess?) {
 @Composable
 private fun ComeBack(access: DeviceCameraAccess, on: Boolean, onChange: (Boolean) -> Unit) {
     val reopening = access.reopening ?: return
-    var allowed by remember { mutableStateOf(reopening.allowed()) }
-    // Asked again on coming back from the system's settings.
-    LifecycleResumeEffect(Unit) {
-        allowed = reopening.allowed()
-        onPauseOrDispose {}
-    }
+    val allowed = rememberAskedOnResume(reopening.allowed)
     SwitchRow(
         stringResource(Res.string.device_camera_come_back),
         body = stringResource(Res.string.device_camera_come_back_body),
@@ -256,6 +259,39 @@ private fun ComeBack(access: DeviceCameraAccess, on: Boolean, onChange: (Boolean
         ProblemText(stringResource(Res.string.device_camera_come_back_not_allowed))
         OutlinedButton(onClick = reopening.allow) { Text(stringResource(Res.string.device_camera_come_back_allow)) }
     }
+}
+
+/**
+ * The asks to let Vigil run in the background while the camera is on, since a phone that pauses it
+ * with the screen off leaves viewers connected to nothing.
+ */
+@Composable
+private fun KeepRunning(keepRunning: KeepRunning, cameraOn: Boolean, makerListChecked: Boolean, onMakerListChecked: () -> Unit) {
+    val batteryAllowed = rememberAskedOnResume(keepRunning.allowed)
+    val openMakerList = keepRunning.openMakerList
+    val prompts = KeepRunningPrompts.of(cameraOn, batteryAllowed, openMakerList != null, makerListChecked)
+    if (prompts.battery) {
+        ProblemText(stringResource(Res.string.device_camera_keep_running))
+        OutlinedButton(onClick = keepRunning.allow) { Text(stringResource(Res.string.device_camera_keep_running_allow)) }
+    }
+    if (prompts.makerList && openMakerList != null) {
+        Hint(stringResource(Res.string.device_camera_maker_list))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = openMakerList) { Text(stringResource(Res.string.device_camera_maker_list_open)) }
+            TextButton(onClick = onMakerListChecked) { Text(stringResource(Res.string.device_camera_maker_list_done)) }
+        }
+    }
+}
+
+/** What [ask] says now, asked again on coming back, as from the system's settings. */
+@Composable
+private fun rememberAskedOnResume(ask: () -> Boolean): Boolean {
+    var answer by remember { mutableStateOf(ask()) }
+    LifecycleResumeEffect(Unit) {
+        answer = ask()
+        onPauseOrDispose {}
+    }
+    return answer
 }
 
 @Composable

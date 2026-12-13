@@ -1,11 +1,15 @@
 package io.github.tiper.vigil.ui.devicecamera
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
+import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -31,27 +35,61 @@ actual fun rememberDeviceCameraAccess(): DeviceCameraAccess? {
         // A TV, for one, has none.
         if (!context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)) return@remember null
         val app = Uri.fromParts("package", context.packageName, null)
-        val openSettings = { context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, app)) }
+        // Vigil's own page: where a refusal is undone, and the nearest when a screen is missing.
+        val details = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, app)
         DeviceCameraAccess(
             requestCamera = { request(Manifest.permission.CAMERA, it) },
             requestMicrophone = { request(Manifest.permission.RECORD_AUDIO, it) },
-            openSettings = openSettings,
+            openSettings = { context.startFirst(details) },
             // Android 10 and older let a camera service restarted in the background use the camera.
             reopening = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 Reopening(
                     allowed = { Settings.canDrawOverlays(context) },
-                    allow = {
-                        try {
-                            context.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, app))
-                        } catch (_: ActivityNotFoundException) {
-                            // Low-memory phones may have no such screen; Vigil's own page is the nearest.
-                            openSettings()
-                        }
-                    },
+                    // Low-memory phones may have no such screen.
+                    allow = { context.startFirst(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, app), details) },
                 )
             } else {
                 null
             },
+            keepRunning = keepRunning(context, app, details),
         )
+    }
+}
+
+// Asking in a dialog, where the phone has one: Google Play's policy limits it, and Vigil isn't on Play.
+@SuppressLint("BatteryLife")
+private fun keepRunning(context: Context, app: Uri, details: Intent): KeepRunning {
+    val power = context.getSystemService(PowerManager::class.java)
+    val makerList = MakerAppLists.find(Build.MANUFACTURER) { screen ->
+        context.packageManager.resolveActivity(screen.intent(), 0) != null
+    }
+    return KeepRunning(
+        allowed = { power.isIgnoringBatteryOptimizations(context.packageName) },
+        allow = {
+            context.startFirst(
+                Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, app),
+                Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
+                details,
+            )
+        },
+        openMakerList = when (makerList) {
+            null -> null
+            is MakerList.Screen -> { { context.startFirst(makerList.screen.intent(), details) } }
+            MakerList.AppDetails -> { { context.startFirst(details) } }
+        },
+    )
+}
+
+private fun SystemScreen.intent() = Intent().setComponent(ComponentName(packageName, className))
+
+/** Opens the first of [intents] the phone has and lets Vigil open. */
+private fun Context.startFirst(vararg intents: Intent) {
+    for (intent in intents) {
+        try {
+            return startActivity(intent)
+        } catch (_: ActivityNotFoundException) {
+        } catch (_: SecurityException) {
+            // A maker's screen that resolves but isn't exported.
+        }
     }
 }

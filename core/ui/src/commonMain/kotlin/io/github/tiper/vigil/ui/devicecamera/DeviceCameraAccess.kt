@@ -14,6 +14,8 @@ class DeviceCameraAccess(
     val openSettings: () -> Unit,
     /** Vigil opening itself, so the camera comes back after a restart; `null` where that's never needed. */
     val reopening: Reopening? = null,
+    /** Vigil running on with the screen off, which phones may stop to save the battery; `null` where nothing does. */
+    val keepRunning: KeepRunning? = null,
 )
 
 /**
@@ -26,6 +28,20 @@ class Reopening(
     val allowed: () -> Boolean,
     /** Opens the system's switch that allows it. */
     val allow: () -> Unit,
+)
+
+/** Vigil running on in the background with the screen off, which phones may pause to save the battery. */
+@Stable
+class KeepRunning(
+    /** Whether the system's battery saving leaves Vigil running now. */
+    val allowed: () -> Boolean,
+    /** Asks the system to leave Vigil running. */
+    val allow: () -> Unit,
+    /**
+     * Opens the phone maker's own list of apps that may run in the background, on makers that keep
+     * one; `null` elsewhere. What it says can't be read, so the user says when it's done.
+     */
+    val openMakerList: (() -> Unit)? = null,
 )
 
 /** `null` where the device can't be a camera: no camera, or a platform that stops apps in the background. */
