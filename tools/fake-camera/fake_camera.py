@@ -8,7 +8,7 @@ Frames come from ffmpeg's test pattern, so ffmpeg must be on PATH.
 
     MJPEG:    http://localhost:8081/video.mjpg
     Snapshot: http://localhost:8081/snapshot.jpg
-    RTSP:     rtsp://localhost:8654/main  (any path, or only --only-paths; TCP or UDP; AAC sound, G.711 on /pcmu, Opus on /opus; ?silent=A:B and ?hang=A go quiet A seconds in)
+    RTSP:     rtsp://localhost:8654/main  (any path, or only --only-paths; TCP or UDP; AAC sound, G.711 on /pcmu, Opus on /opus; ?silent=A:B and ?hang=A go quiet A seconds in; a keyframe every 10 s on /longgop)
     Speaker:  --backchannel or --yi-hack; /speaker-log says what it was sent
     ONVIF:    http://localhost:8081/onvif/device_service  (user admin, password admin)
 

@@ -3,6 +3,7 @@
 A query of silent=A:B stops the video A seconds in, for B seconds (0: for good), as a camera whose
 encoder hangs does: the connection stays open, sound and answers keep coming. hang=A stops
 everything A seconds in, answers included, as a network that goes away without a word does.
+A keyframe comes every second, or every ten on paths containing "longgop", as some cameras send.
 
 Supports RTP over UDP and interleaved over the RTSP connection (TCP), and no authentication (any
 credentials are accepted). Enough for players to connect and play; not a general-purpose server.
@@ -22,6 +23,7 @@ import uuid
 
 FPS = 10
 SLOW_FPS = 2
+LONG_GOP_SECONDS = 10
 CLOCK_RATE = 90_000
 PAYLOAD_TYPE = 96
 MAX_PAYLOAD = 1400
@@ -77,14 +79,17 @@ def render_audio(crying: bool = False) -> tuple[list[bytes], bytes, list[bytes]]
     return frames, ulaw, opus
 
 
-def render_access_units() -> tuple[list[list[bytes]], bytes, bytes]:
-    """Encodes the loop and splits it into frames, each a list of NAL units (without start codes)."""
+def render_access_units(gop_seconds: int = 1) -> tuple[list[list[bytes]], bytes, bytes]:
+    """Encodes the loop, a keyframe every [gop_seconds], and splits it into frames, each a list of NAL units (without start codes)."""
     with tempfile.TemporaryDirectory() as out:
         path = os.path.join(out, "loop.h264")
+        # Two keyframe intervals at least, so the loop's own start isn't the only keyframe.
+        seconds = max(5, gop_seconds * 2)
         subprocess.run(
             ["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", f"testsrc=size=1280x720:rate={FPS}",
-             "-frames:v", str(FPS * 5), "-c:v", "libx264", "-profile:v", "baseline", "-pix_fmt", "yuv420p",
-             "-g", str(FPS), "-bf", "0", "-x264-params", "slices=1:repeat-headers=1", "-f", "h264", path],
+             "-frames:v", str(FPS * seconds), "-c:v", "libx264", "-profile:v", "baseline", "-pix_fmt", "yuv420p",
+             "-g", str(FPS * gop_seconds), "-keyint_min", str(FPS * gop_seconds), "-sc_threshold", "0", "-bf", "0",
+             "-x264-params", "slices=1:repeat-headers=1", "-f", "h264", path],
             check=True,
         )
         with open(path, "rb") as f:
@@ -201,7 +206,7 @@ class Output:
 
 class Session:
     def __init__(self, server: "RtspServer", pcmu: bool, hevc: bool = False, opus: bool = False, fps: int = FPS,
-                 silent: tuple[float, float] | None = None, hang: float | None = None):
+                 silent: tuple[float, float] | None = None, hang: float | None = None, long_gop: bool = False):
         self.id = uuid.uuid4().hex[:12]
         self.server = server
         self.pcmu = pcmu
@@ -211,6 +216,7 @@ class Session:
         self.silent = silent
         self.hang = hang
         self.started = 0.0
+        self.long_gop = long_gop
         self.video: Output | None = None
         self.audio: Output | None = None
         self.ssrc = int.from_bytes(os.urandom(4), "big")
@@ -280,7 +286,7 @@ class Session:
         frame = 0
         try:
             while not self.stopped.is_set():
-                units = self.server.hevc_units if self.hevc else self.server.units
+                units = self.server.hevc_units if self.hevc else self.server.long_gop_units if self.long_gop else self.server.units
                 unit = units[frame % len(units)]
                 pack = packetise_hevc if self.hevc else packetise
                 # Silent: the frames go by unsent, so what comes after is mid-way between keyframes, as it is from a camera.
@@ -327,6 +333,8 @@ class RtspServer:
         self.backchannel = backchannel
         self.speaker_log = speaker_log if speaker_log is not None else []
         self.units, sps, pps = render_access_units()
+        # The same parameter sets, as only the keyframe interval differs.
+        self.long_gop_units = render_access_units(LONG_GOP_SECONDS)[0]
         self.aac, self.ulaw, self.opus = render_audio(crying)
         profile = sps[1:4].hex()
         sprop = base64.b64encode(sps).decode() + "," + base64.b64encode(pps).decode()
@@ -502,7 +510,7 @@ class RtspServer:
                 gone = re.search(r"hang=([\d.]+)", url)
                 hang = float(gone[1]) if gone else None
                 session = Session(self, pcmu="pcmu" in url.lower(), hevc="hevc" in url.lower(), opus="opus" in url.lower(), fps=SLOW_FPS if "slow" in url.lower() else FPS,
-                                  silent=silent, hang=hang)
+                                  silent=silent, hang=hang, long_gop="longgop" in url.lower())
             if "interleaved" in transport or "TCP" in transport:
                 channel = 2 if is_audio else 0
                 output = Output(tcp_send=interleaved, channel=channel)

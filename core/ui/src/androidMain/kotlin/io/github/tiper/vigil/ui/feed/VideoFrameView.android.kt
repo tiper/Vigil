@@ -5,6 +5,8 @@ import android.graphics.Matrix
 import android.graphics.Rect
 import android.graphics.SurfaceTexture
 import android.media.MediaCodec
+import android.media.MediaCodecInfo
+import android.media.MediaCodecList
 import android.media.MediaFormat
 import android.os.Build
 import android.os.Handler
@@ -43,11 +45,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.produceIn
 import kotlinx.coroutines.selects.onTimeout
 import kotlinx.coroutines.selects.select
@@ -214,6 +216,9 @@ private suspend fun decode(
         var newestArrival = TimeSource.Monotonic.markNow()
         var inBurst = false
 
+        /** The decoder's stream, for the log: its size and codec. */
+        var stream: String? = null
+
         /** Waits up to [waitUs] for the first picture, so that one doesn't sit there until the next frame comes. */
         fun render(decoder: MediaCodec, waitUs: Long = 0) {
             var wait = waitUs
@@ -244,66 +249,151 @@ private suspend fun decode(
             }
         }
 
+        val choice = FrameChoice(smooth, ::decodeBudgetFor)
+        var failures: DecoderFailures? = null
         try {
-            // Rendezvous, as collecting would be: the feed decides what a slow decoder misses.
-            // Dropped here rather than after the wait for one: a picture now and then costs the
-            // tee, the handover and the decoder nothing for the frames in between.
-            val wanted = if (smooth) frames else frames.filter { it.isKeyframe }
-            val arriving = wanted.buffer(Channel.RENDEZVOUS).produceIn(this)
-            while (true) {
-                // A select, so that giving up the wait can never lose the frame that just came.
-                val next = select {
-                    arriving.onReceiveCatching { it }
-                    onTimeout(IDLE_DRAIN) { null }
-                }
-                if (next == null) {
-                    // Nothing more is coming for now, as when footage is paused: what's decoded mustn't wait for a frame that isn't coming.
-                    runCatching { codec?.let { render(it) } }
-                    continue
-                }
-                next.exceptionOrNull()?.let { throw it }
-                val frame = next.getOrNull() ?: break
+            // Each pass collects the frames once; a pass that ends early starts again from the
+            // latest keyframe, which the feed gives first while it still keeps the frames since,
+            // rather than waiting for the next.
+            collecting@ while (true) {
+                // Rendezvous, as collecting would be: the feed decides what a slow decoder misses.
+                val arriving = frames.buffer(Channel.RENDEZVOUS).produceIn(this)
+                // Pictures given to this decoder since its keyframe.
+                var given = -1
                 try {
-                    parameterSets.changed(frame)?.let { sets ->
-                        codec?.release()
-                        codec = null
-                        val (width, height) = pictureSize(frame.codec, sets[sets.size - 2])
-                        padded = runCatching { paddingBelow(frame.codec, sets[sets.size - 2]) > 0 }.getOrDefault(false)
-                        // Broken parameter sets give no size: the decoder may still find it, once it's running.
-                        if (width > 0 && height > 0) onSize(width, height)
-                        val mime = if (frame.codec == VideoCodec.H265) MediaFormat.MIMETYPE_VIDEO_HEVC else MediaFormat.MIMETYPE_VIDEO_AVC
-                        codec = startDecoder(mime, width.takeIf { it > 0 } ?: 1920, height.takeIf { it > 0 } ?: 1080, surface)
-                    }
-                    val decoder = codec ?: continue // Waiting for a keyframe.
-                    var input: Int
                     while (true) {
-                        input = decoder.dequeueInputBuffer(10_000)
-                        if (input >= 0) break
-                        render(decoder)
-                        ensureActive()
+                        // A select, so that giving up the wait can never lose the frame that just came.
+                        val next = select {
+                            arriving.onReceiveCatching { it }
+                            onTimeout(IDLE_DRAIN) { null }
+                        }
+                        if (next == null) {
+                            // Nothing more is coming for now, as when footage is paused: what's decoded mustn't wait for a frame that isn't coming.
+                            runCatching { codec?.let { render(it) } }
+                            continue
+                        }
+                        next.exceptionOrNull()?.let { throw it }
+                        val frame = next.getOrNull() ?: break@collecting
+                        when (choice.next(frame)) {
+                            FrameChoice.Next.Skip -> continue
+                            FrameChoice.Next.StartAgain -> {
+                                Log.d(TAG, "Room to decode every frame of a ${stream ?: "new"} stream: starting again from its latest keyframe")
+                                continue@collecting
+                            }
+                            FrameChoice.Next.Decode -> Unit
+                        }
+                        try {
+                            parameterSets.changed(frame)?.let { sets ->
+                                codec?.release()
+                                codec = null
+                                val (width, height) = pictureSize(frame.codec, sets[sets.size - 2])
+                                padded = runCatching { paddingBelow(frame.codec, sets[sets.size - 2]) > 0 }.getOrDefault(false)
+                                // Broken parameter sets give no size: the decoder may still find it, once it's running.
+                                if (width > 0 && height > 0) onSize(width, height)
+                                val mime = if (frame.codec == VideoCodec.H265) MediaFormat.MIMETYPE_VIDEO_HEVC else MediaFormat.MIMETYPE_VIDEO_AVC
+                                val started = (width.takeIf { it > 0 } ?: 1920) to (height.takeIf { it > 0 } ?: 1080)
+                                stream = "${started.first}x${started.second} ${frame.codec}"
+                                codec = startDecoder(mime, started.first, started.second, surface)
+                                choice.started(started.first, started.second)
+                            }
+                            val decoder = codec ?: continue // Waiting for a keyframe.
+                            if (frame.isKeyframe) given = 0 else given++
+                            var input: Int
+                            while (true) {
+                                input = decoder.dequeueInputBuffer(10_000)
+                                if (input >= 0) break
+                                render(decoder)
+                                ensureActive()
+                            }
+                            val buffer = decoder.getInputBuffer(input)!!.apply { clear() }
+                            frame.writeAnnexB(buffer::put)
+                            val flags = if (frame.isKeyframe) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0
+                            newestInputUs = frame.timestamp * 1000 / 90
+                            inBurst = newestArrival.elapsedNow() < BURST_GAP
+                            newestArrival = TimeSource.Monotonic.markNow()
+                            decoder.queueInputBuffer(input, 0, buffer.position(), newestInputUs, flags)
+                            render(decoder, if (inBurst) 0 else PICTURE_WAIT_US)
+                            failures?.decoded(at = given)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            // No decoder free, or a picture the decoder couldn't handle: a new
+                            // decoder, from the latest keyframe. One that was decoding every
+                            // frame of a grid tile by choice goes back to keyframes.
+                            codec?.release()
+                            codec = null
+                            parameterSets.reset()
+                            choice.failed()
+                            val wait = (failures ?: DecoderFailures("a ${stream ?: "new"} stream").also { failures = it }).failed(e, at = given)
+                            Log.w(TAG, "Decoder failed on a ${stream ?: "new"} stream; starting again from its latest keyframe in $wait", e)
+                            delay(wait)
+                            continue@collecting
+                        }
                     }
-                    val buffer = decoder.getInputBuffer(input)!!.apply { clear() }
-                    frame.writeAnnexB(buffer::put)
-                    val flags = if (frame.isKeyframe) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0
-                    newestInputUs = frame.timestamp * 1000 / 90
-                    inBurst = newestArrival.elapsedNow() < BURST_GAP
-                    newestArrival = TimeSource.Monotonic.markNow()
-                    decoder.queueInputBuffer(input, 0, buffer.position(), newestInputUs, flags)
-                    render(decoder, if (inBurst) 0 else PICTURE_WAIT_US)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    // No decoder free, or a picture the decoder couldn't handle: start again
-                    // from the next keyframe.
-                    codec?.release()
-                    codec = null
-                    parameterSets.reset()
+                } finally {
+                    arriving.cancel()
                 }
             }
         } finally {
             codec?.release()
+            choice.close()
         }
     }
+
+/** What every view decoding every picture shares; `null` where the device doesn't say what its decoder manages. */
+private val decodeBudget: DecodeBudget? by lazy {
+    runCatching { decodeCapacity() }
+        .onFailure { Log.w(TAG, "No word on what this device's decoder manages: grid tiles on full streams show keyframes", it) }
+        .getOrNull()
+        ?.let { capacity ->
+            Log.d(TAG, "This device's H.264 decoder gets through $capacity blocks a second")
+            DecodeBudget(capacity)
+        }
+}
+
+/**
+ * The budget a stream in [codec] shares. H.265 shares H.264's chip where it has hardware of its
+ * own; decoded in software instead, every frame of it costs far more than the budget would know.
+ */
+private fun decodeBudgetFor(codec: VideoCodec): DecodeBudget? =
+    if (codec == VideoCodec.H264 || hevcInHardware) decodeBudget else null
+
+private val hevcInHardware: Boolean by lazy {
+    runCatching {
+        MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.any { info ->
+            !info.isEncoder && info.isHardware && info.supportedTypes.any { it.equals(MediaFormat.MIMETYPE_VIDEO_HEVC, ignoreCase = true) }
+        }
+    }.getOrDefault(false)
+}
+
+/**
+ * What the device's best H.264 decoder says it gets through, in 16×16 blocks a second, taken at
+ * the largest common size it plays: its own hardware, where there is one, as a software decoder is
+ * a last resort that would only crowd out the rest. What the maker measured, where they say, as
+ * what a decoder supports is often its standard's ceiling rather than what the chip keeps up.
+ */
+private fun decodeCapacity(): Long? {
+    val decoders = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.filter { info ->
+        !info.isEncoder && info.supportedTypes.any { it.equals(MediaFormat.MIMETYPE_VIDEO_AVC, ignoreCase = true) }
+    }
+    val hardware = decoders.filter { it.isHardware }
+    return (hardware.ifEmpty { decoders }).maxOfOrNull { info ->
+        val video = info.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC).videoCapabilities ?: return@maxOfOrNull 0L
+        val (width, height) = SIZES.firstOrNull { (width, height) -> video.isSizeSupported(width, height) } ?: return@maxOfOrNull 0L
+        val fps = video.getAchievableFrameRatesFor(width, height)?.upper ?: video.getSupportedFrameRatesFor(width, height).upper
+        (fps * ((width + 15) / 16) * ((height + 15) / 16)).toLong()
+    }?.takeIf { it > 0 }
+}
+
+private val MediaCodecInfo.isHardware: Boolean
+    get() = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        isHardwareAccelerated
+    } else {
+        !name.startsWith("OMX.google.", ignoreCase = true) && !name.startsWith("c2.android.", ignoreCase = true)
+    }
+
+/** Sizes to ask a decoder's rate at, largest first. */
+private val SIZES = listOf(1920 to 1080, 1280 to 720, 640 to 480)
 
 /**
  * Pictures are asked for as soon as they're decoded, where the decoder says it can. Some say so

@@ -113,7 +113,7 @@ fun CameraFeedView(
     onStatus: ((FeedStatus?) -> Unit)? = null,
     grabber: PictureGrabber? = null,
     pictureKey: String? = null,
-    /** Whether every picture is shown, or a keyframe now and then: all a weak device can spare for a grid. */
+    /** Whether every picture is shown, or on Android only while the decoder has room, and a keyframe now and then otherwise: all a weak device can spare for a grid. */
     smooth: Boolean = true,
 ) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
