@@ -20,5 +20,6 @@ class CopiedLogTest {
         assertTrue(log.length <= COPIED_LOG_LIMIT, "${log.length}")
         assertTrue("note 399 " in log && "feed 399 " in log, "the newest of each stay")
         assertTrue("note 0 " !in log && "feed 0 " !in log, "the oldest of each go")
+        assertTrue(log.length > COPIED_LOG_LIMIT - 200, "no more go than needed")
     }
 }

@@ -1,9 +1,12 @@
 package io.github.tiper.vigil.data.repository
 
+import io.github.tiper.vigil.data.remote.CameraHttpException
+import io.github.tiper.vigil.data.remote.CameraUnreachableException
 import io.github.tiper.vigil.domain.diagnostics.FeedEvent
 import io.github.tiper.vigil.domain.diagnostics.FeedJournal
 import io.github.tiper.vigil.domain.diagnostics.cause
 import io.github.tiper.vigil.domain.model.FeedFailure
+import io.github.tiper.vigil.rtsp.RtspException
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.ComparableTimeMark
@@ -53,7 +56,7 @@ internal class FeedWatch(
 
     /** The connection ended with [failure], thrown as [error], or with none when the camera closed it. */
     fun failed(failure: FeedFailure, error: Throwable?) {
-        val cause = error?.let(::cause) ?: "closed"
+        val cause = error?.described() ?: "closed"
         val stopped = playing
         if (stopped == null) {
             record(FeedEvent.Failed(feed, failure, cause))
@@ -63,6 +66,20 @@ internal class FeedWatch(
         playing = null
         // The next try is a new start, said as one.
         attempts = 0
+    }
+
+    /** Nobody watches any more: the connection is let go. */
+    fun closed() = record(FeedEvent.Closed(feed))
+
+    /**
+     * The release build renames Vigil's own exceptions, so they're named by what they are; a
+     * platform's keep their names. None by its message, which can hold an address.
+     */
+    private fun Throwable.described(): String = when (this) {
+        is RtspException -> "RTSP"
+        is CameraHttpException -> "HTTP $status"
+        is CameraUnreachableException -> cause?.described() ?: "unreachable"
+        else -> cause(this)
     }
 
     companion object {

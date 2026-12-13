@@ -1,6 +1,9 @@
 package io.github.tiper.vigil.data.repository
 
+import io.github.tiper.vigil.data.remote.CameraHttpException
+import io.github.tiper.vigil.data.remote.CameraUnreachableException
 import io.github.tiper.vigil.domain.diagnostics.FeedEvent
+import io.github.tiper.vigil.rtsp.RtspException
 import io.github.tiper.vigil.domain.model.FeedFailure
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -41,6 +44,23 @@ class FeedWatchTest {
                 FeedEvent.Connected("rtsp:554#1a2b", 2.seconds, attempt = 4),
             events,
         )
+    }
+
+    @Test
+    fun saysWhenNobodyWatchesAnyMore() {
+        watch.connecting()
+        watch.picture()
+        watch.closed()
+        assertEquals(FeedEvent.Closed("rtsp:554#1a2b"), events.last())
+    }
+
+    @Test
+    fun vigilsOwnErrorsAreNamedByWhatTheySayAsTheReleaseBuildRenamesThem() {
+        watch.connecting()
+        watch.failed(FeedFailure.Busy, RtspException("503 from rtsp://192.0.2.5/live", RtspException.Reason.Busy))
+        watch.failed(FeedFailure.NotFound, CameraHttpException(404))
+        watch.failed(FeedFailure.Unreachable, CameraUnreachableException(IllegalStateException("192.0.2.5")))
+        assertEquals(listOf("RTSP", "HTTP 404", "IllegalStateException"), events.filterIsInstance<FeedEvent.Failed>().map { it.cause })
     }
 
     @Test

@@ -22,7 +22,7 @@ class FeedJournalTest {
         clock.now += by
     }
 
-    private val journal = FeedJournal(capacity = 5, clock = clock)
+    private val journal = FeedJournal(capacity = 10, clock = clock)
 
     @Test
     fun eachEventIsALineWithItsTime() {
@@ -57,6 +57,29 @@ class FeedJournalTest {
     }
 
     @Test
+    fun aStateThatCameBackIsSaidAgainNotFoldedAboveTheOneBetween() {
+        journal.record(FeedEvent.NetworkChanged("Wi-Fi"))
+        journal.record(FeedEvent.NetworkChanged("mobile data"))
+        journal.record(FeedEvent.NetworkChanged("Wi-Fi"))
+        journal.record(FeedEvent.Connecting("rtsp:554#1a2b"))
+        journal.record(FeedEvent.Closed("rtsp:554#1a2b"))
+        journal.record(FeedEvent.Connecting("rtsp:554#1a2b"))
+        assertEquals(
+            listOf("network: Wi-Fi", "network: mobile data", "network: Wi-Fi", "rtsp:554#1a2b connecting", "rtsp:554#1a2b closed, nobody watching", "rtsp:554#1a2b connecting"),
+            journal.lines().map { it.substringAfter(' ') },
+        )
+    }
+
+    @Test
+    fun aDecoderStartedAgainAndAgainFoldsThoughReleasedInBetween() {
+        repeat(3) {
+            journal.record(FeedEvent.DecoderStarted("c2.android.avc.decoder", 640, 360))
+            journal.record(FeedEvent.DecoderReleased("c2.android.avc.decoder", showedPictures = true))
+        }
+        assertEquals(2, journal.lines().size)
+    }
+
+    @Test
     fun aFoldEndsAfterAWhileSoTheLogStillSaysWhen() {
         val failed = FeedEvent.Failed("rtsp:554#1a2b", FeedFailure.Busy, "RtspException")
         journal.record(failed)
@@ -67,8 +90,8 @@ class FeedJournalTest {
 
     @Test
     fun theOldestGoPastCapacity() {
-        repeat(7) { journal.record(FeedEvent.Viewers(it)) }
-        assertEquals((2..6).map { "10:00:00.000 phone camera viewers: $it" }, journal.lines())
+        repeat(12) { journal.record(FeedEvent.Viewers(it)) }
+        assertEquals((2..11).map { "10:00:00.000 phone camera viewers: $it" }, journal.lines())
     }
 
     @Test
@@ -101,7 +124,9 @@ class FeedJournalTest {
         val label = feedLabel("rtsp://admin:s3cret@192.168.1.20:8555/live?user=admin&password=s3cret")
         assertTrue(label.startsWith("rtsp:8555#"), label)
         assertFalse(listOf("admin", "s3cret", "192", "live").any { it in label }, label)
-        assertEquals(label, feedLabel("rtsp://other:pw@192.168.1.20:8555/live?user=admin&password=s3cret"), "a new password names the same feed")
+        assertEquals(label, feedLabel("rtsp://other:pw@192.168.1.20:8555/live?user=admin&password=s3cret"), "another sign-in before the host names the same feed")
+        // The query is part of the fingerprint, as some recorders tell their cameras apart by it alone.
+        assertTrue(feedLabel("rtsp://192.168.1.20/live?channel=1") != feedLabel("rtsp://192.168.1.20/live?channel=2"))
         assertTrue(feedLabel("rtsp://192.168.1.21:8555/live") != label, "another camera, another fingerprint")
         assertTrue(feedLabel("http://cam.home.lan/snap.jpg").startsWith("http:80#"))
         assertTrue(feedLabel("https://[fe80::1]/snap.jpg").startsWith("https:443#"))

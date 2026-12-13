@@ -20,6 +20,8 @@ sealed interface FeedEvent {
     data class Connecting(val feed: String) : FeedEvent
     data class Connected(val feed: String, val after: Duration, val attempt: Int) : FeedEvent
     data class Failed(val feed: String, val failure: FeedFailure, val cause: String) : FeedEvent
+    /** Nobody watches the feed any more, so its connection is let go. */
+    data class Closed(val feed: String) : FeedEvent
     data class Stopped(val feed: String, val failure: FeedFailure, val cause: String, val played: Duration, val lastPicture: Duration) : FeedEvent
 
     /** Pictures came again after [lasted] without one, longer than a viewer would let pass. */
@@ -37,9 +39,10 @@ sealed interface FeedEvent {
 
 /**
  * The latest [FeedEvent]s, for Settings > Copy log. Kept in memory only, at most [capacity] of
- * them. An event that happens again within [FOLD] of the first is counted on that one's line, so a
- * camera that keeps failing the same way, or a wall that keeps starting the same decoders, doesn't
- * push out what came before it.
+ * them. An event that happens again within [FOLD] of the first, with nothing else about the same
+ * [subject] in between, is counted on that one's line: a camera that keeps failing the same way,
+ * or a wall that keeps starting the same decoders, doesn't push out what came before it, and a
+ * state that came back after another is said again rather than folded above it.
  */
 class FeedJournal(private val capacity: Int = CAPACITY, private val clock: Clock = Clock.System) {
     private class Entry(val event: FeedEvent, val first: Instant, val last: Instant = first, val times: Int = 1)
@@ -49,8 +52,8 @@ class FeedJournal(private val capacity: Int = CAPACITY, private val clock: Clock
     fun record(event: FeedEvent) {
         val now = clock.now()
         entries.update { kept ->
-            val same = kept.indexOfLast { it.event == event && now - it.first < FOLD }
-            if (same >= 0) {
+            val same = kept.indexOfLast { it.event.subject == event.subject }.takeIf { it >= 0 && kept[it].event == event && now - kept[it].first < FOLD }
+            if (same != null) {
                 kept.toMutableList().apply { this[same] = Entry(event, this[same].first, now, this[same].times + 1) }
             } else {
                 (kept + Entry(event, now)).takeLast(capacity)
@@ -73,7 +76,10 @@ class FeedJournal(private val capacity: Int = CAPACITY, private val clock: Clock
     }
 }
 
-/** A name for the feed at [url] that's the same each time and says nothing of where it is or who signs in: its scheme, its port and a fingerprint. */
+/**
+ * A name for the feed at [url] that's the same each time and doesn't print where it is or who signs
+ * in: its scheme, its port and a 16-bit fingerprint of its host and path.
+ */
 fun feedLabel(url: String): String {
     val scheme = url.substringBefore("://", "").lowercase()
     val rest = url.substringAfter("://")
@@ -89,10 +95,28 @@ fun cause(error: Throwable): String = error::class.simpleName ?: "Exception"
 
 private val DEFAULT_PORTS = mapOf("rtsp" to 554, "rtsps" to 322, "http" to 80, "https" to 443)
 
+/** What an event is about: a later event about the same thing ends a run of folding. */
+private val FeedEvent.subject: String
+    get() = when (this) {
+        is FeedEvent.Connecting -> feed
+        is FeedEvent.Connected -> feed
+        is FeedEvent.Failed -> feed
+        is FeedEvent.Closed -> feed
+        is FeedEvent.Stopped -> feed
+        is FeedEvent.Stalled -> feed
+        // Starts and releases of the same decoder alternate as a wall moves on: each folds on its own.
+        is FeedEvent.DecoderStarted -> "start $decoder"
+        is FeedEvent.DecoderFailed -> "fail $decoder"
+        is FeedEvent.DecoderReleased -> "release $decoder"
+        is FeedEvent.Viewers -> "viewers"
+        is FeedEvent.NetworkChanged -> "network"
+    }
+
 private fun FeedEvent.describe(): String = when (this) {
     is FeedEvent.Connecting -> "$feed connecting"
     is FeedEvent.Connected -> "$feed first picture ${after.forLog()} after connecting (attempt $attempt)"
     is FeedEvent.Failed -> "$feed failed: $failure ($cause)"
+    is FeedEvent.Closed -> "$feed closed, nobody watching"
     is FeedEvent.Stopped -> "$feed stopped: $failure ($cause) after playing ${played.forLog()}, last picture ${lastPicture.forLog()} before"
     is FeedEvent.Stalled -> "$feed no picture for ${lasted.forLog()}, then pictures again"
     is FeedEvent.DecoderStarted -> "decoder $decoder started, ${width}x$height"
@@ -131,8 +155,12 @@ fun copiedLog(
 ): String {
     val feeds = feeds.toMutableList()
     val notes = notes.toMutableList()
-    fun text() = (listOf("Vigil ${version.orEmpty()}", "Feeds (UTC):") + feeds + "Notes (UTC):" + notes).joinToString("\n")
+    val lines = { listOf("Vigil ${version.orEmpty()}", "Feeds (UTC):") + feeds + "Notes (UTC):" + notes }
+    // Each line and the line break after it; the last has none, which leaves a character to spare.
+    var length = lines().sumOf { it.length + 1 }
     // From whichever has more lines left, so neither empties for the other.
-    while (text().length > COPIED_LOG_LIMIT && (feeds.isNotEmpty() || notes.isNotEmpty())) (if (notes.size >= feeds.size) notes else feeds).removeAt(0)
-    return text()
+    while (length > COPIED_LOG_LIMIT && (feeds.isNotEmpty() || notes.isNotEmpty())) {
+        length -= (if (notes.size >= feeds.size) notes else feeds).removeAt(0).length + 1
+    }
+    return lines().joinToString("\n")
 }

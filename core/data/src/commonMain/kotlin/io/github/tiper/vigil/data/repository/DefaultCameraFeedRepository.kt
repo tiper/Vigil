@@ -71,6 +71,7 @@ import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -163,6 +164,7 @@ internal class DefaultCameraFeedRepository(
         // One client for every attempt, so a reconnect signs in at once the way the camera last accepted.
         val rtsp by lazy { (stream.source as StreamSource.Rtsp).let { rtspClient(it, stream, checkNotNull(rtspConnector)) } }
         val watch = FeedWatch(feedLabel(stream.source.url), cadence = (stream.source as? StreamSource.Snapshot)?.refreshInterval ?: Duration.ZERO)
+        coroutineContext.job.invokeOnCompletion { watch.closed() }
         while (true) {
             // Watching again doesn't make the camera forgive the last refused sign-in.
             refused.value[stream]?.takeIf { it.until.hasNotPassedNow() }?.let { (failure, until) ->
