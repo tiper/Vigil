@@ -249,7 +249,7 @@ private suspend fun decode(
             }
         }
 
-        val choice = FrameChoice(smooth, decodeBudget)
+        val choice = FrameChoice(smooth, ::decodeBudgetFor)
         var failures: DecoderFailures? = null
         try {
             // Each pass collects the frames once; a pass that ends early starts again from the
@@ -258,6 +258,8 @@ private suspend fun decode(
             collecting@ while (true) {
                 // Rendezvous, as collecting would be: the feed decides what a slow decoder misses.
                 val arriving = frames.buffer(Channel.RENDEZVOUS).produceIn(this)
+                // Pictures given to this decoder since its keyframe.
+                var given = -1
                 try {
                     while (true) {
                         // A select, so that giving up the wait can never lose the frame that just came.
@@ -295,6 +297,7 @@ private suspend fun decode(
                                 choice.started(started.first, started.second)
                             }
                             val decoder = codec ?: continue // Waiting for a keyframe.
+                            if (frame.isKeyframe) given = 0 else given++
                             var input: Int
                             while (true) {
                                 input = decoder.dequeueInputBuffer(10_000)
@@ -310,7 +313,7 @@ private suspend fun decode(
                             newestArrival = TimeSource.Monotonic.markNow()
                             decoder.queueInputBuffer(input, 0, buffer.position(), newestInputUs, flags)
                             render(decoder, if (inBurst) 0 else PICTURE_WAIT_US)
-                            failures?.decoded()
+                            failures?.decoded(at = given)
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Exception) {
@@ -321,7 +324,7 @@ private suspend fun decode(
                             codec = null
                             parameterSets.reset()
                             choice.failed()
-                            val wait = (failures ?: DecoderFailures("a ${stream ?: "new"} stream").also { failures = it }).failed(e)
+                            val wait = (failures ?: DecoderFailures("a ${stream ?: "new"} stream").also { failures = it }).failed(e, at = given)
                             Log.w(TAG, "Decoder failed on a ${stream ?: "new"} stream; starting again from its latest keyframe in $wait", e)
                             delay(wait)
                             continue@collecting
@@ -349,9 +352,25 @@ private val decodeBudget: DecodeBudget? by lazy {
 }
 
 /**
+ * The budget a stream in [codec] shares. H.265 shares H.264's chip where it has hardware of its
+ * own; decoded in software instead, every frame of it costs far more than the budget would know.
+ */
+private fun decodeBudgetFor(codec: VideoCodec): DecodeBudget? =
+    if (codec == VideoCodec.H264 || hevcInHardware) decodeBudget else null
+
+private val hevcInHardware: Boolean by lazy {
+    runCatching {
+        MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.any { info ->
+            !info.isEncoder && info.isHardware && info.supportedTypes.any { it.equals(MediaFormat.MIMETYPE_VIDEO_HEVC, ignoreCase = true) }
+        }
+    }.getOrDefault(false)
+}
+
+/**
  * What the device's best H.264 decoder says it gets through, in 16×16 blocks a second, taken at
  * the largest common size it plays: its own hardware, where there is one, as a software decoder is
- * a last resort that would only crowd out the rest.
+ * a last resort that would only crowd out the rest. What the maker measured, where they say, as
+ * what a decoder supports is often its standard's ceiling rather than what the chip keeps up.
  */
 private fun decodeCapacity(): Long? {
     val decoders = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.filter { info ->
@@ -361,7 +380,8 @@ private fun decodeCapacity(): Long? {
     return (hardware.ifEmpty { decoders }).maxOfOrNull { info ->
         val video = info.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC).videoCapabilities ?: return@maxOfOrNull 0L
         val (width, height) = SIZES.firstOrNull { (width, height) -> video.isSizeSupported(width, height) } ?: return@maxOfOrNull 0L
-        (video.getSupportedFrameRatesFor(width, height).upper * ((width + 15) / 16) * ((height + 15) / 16)).toLong()
+        val fps = video.getAchievableFrameRatesFor(width, height)?.upper ?: video.getSupportedFrameRatesFor(width, height).upper
+        (fps * ((width + 15) / 16) * ((height + 15) / 16)).toLong()
     }?.takeIf { it > 0 }
 }
 

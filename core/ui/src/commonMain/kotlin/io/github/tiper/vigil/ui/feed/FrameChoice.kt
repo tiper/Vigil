@@ -1,5 +1,6 @@
 package io.github.tiper.vigil.ui.feed
 
+import io.github.tiper.vigil.video.VideoCodec
 import io.github.tiper.vigil.video.VideoFrame
 import kotlin.concurrent.atomics.AtomicLong
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
@@ -15,6 +16,12 @@ internal class DecodeBudget(val capacity: Long) {
 
     /** Blocks a second in use now. */
     val used: Long get() = taken.load()
+
+    /**
+     * Whether what's in use is past what views that could do with keyframes may take: one that
+     * has to show every picture came since, and those holding a share they were spared give it back.
+     */
+    val overSpent: Boolean get() = taken.load() > capacity * SPARE
 
     /** A share of it for a view that has to show every picture, room or not. */
     fun take(cost: Long): Share = Share(cost).also { taken.addAndFetch(cost) }
@@ -56,11 +63,13 @@ internal class DecodeBudget(val capacity: Long) {
 
 /**
  * Which of a stream's frames a view decodes. A [smooth] one decodes them all. One that isn't, a
- * grid tile on a camera's full stream, decodes every frame while [budget] has room for that and a
+ * grid tile on a camera's full stream, decodes every frame while the budget for its codec, [budgetFor], has room for that and a
  * keyframe now and then otherwise, so that a weak phone still has decoding left for the rest of the
  * grid. Not thread-safe: one per decoding loop.
  */
-internal class FrameChoice(private val smooth: Boolean, private val budget: DecodeBudget?) {
+internal class FrameChoice(private val smooth: Boolean, private val budgetFor: (VideoCodec) -> DecodeBudget?) {
+    constructor(smooth: Boolean, budget: DecodeBudget?) : this(smooth, { budget })
+
     enum class Next {
         Decode,
         Skip,
@@ -69,6 +78,10 @@ internal class FrameChoice(private val smooth: Boolean, private val budget: Deco
         StartAgain,
     }
 
+    private var codec: VideoCodec? = null
+
+    /** What the stream's codec has to share, once there's a frame to tell. */
+    private var budget: DecodeBudget? = null
     private val rate = FrameRate()
     private var fps: Int? = null
     private var blocks = 0L
@@ -89,15 +102,22 @@ internal class FrameChoice(private val smooth: Boolean, private val budget: Deco
     }
 
     fun next(frame: VideoFrame): Next {
+        if (frame.codec != codec) {
+            codec = frame.codec
+            budget = budgetFor(frame.codec)
+        }
         val measured = rate.add(frame.timestamp)
         if (measured != null && measured != fps) {
             fps = measured
             if (blocks > 0) share?.resize(blocks * measured)
         }
+        // Checked once a second, as the rate is measured: what was spared is taken back.
+        if (measured != null && !smooth && budget?.overSpent == true) close()
         if (everyFrame) return Next.Decode
         // Asked once a second, as the rate is measured, rather than at the next keyframe, which
         // can be ten seconds off: the latest one is still at hand to start again from, unless
         // more frames have come since than the feed keeps, when it's the next one after all.
+        val budget = budget
         if (measured != null && budget != null && !refused && blocks > 0) {
             share = budget.spare(blocks * measured)
             if (share != null) return Next.StartAgain

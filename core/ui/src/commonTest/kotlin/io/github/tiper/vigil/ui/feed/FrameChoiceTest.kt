@@ -1,6 +1,7 @@
 package io.github.tiper.vigil.ui.feed
 
 import io.github.tiper.vigil.ui.feed.FrameChoice.Next
+import io.github.tiper.vigil.video.VideoCodec
 import io.github.tiper.vigil.video.VideoFrame
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -41,16 +42,34 @@ class FrameChoiceTest {
     }
 
     @Test
-    fun aViewThatMustShowEveryFrameIsServedFirst() {
+    fun aViewThatMustShowEveryFrameIsServedFirstWhenTheyStartTogether() {
         val budget = DecodeBudget(capacity = fullHd * 60)
         val viewer = FrameChoice(smooth = true, budget)
         val tile = FrameChoice(smooth = false, budget)
         // Both start together; the viewer asks for its share as soon as it knows the picture's size.
-        viewer.started(1920, 1080)
-        tile.started(1920, 1080)
+        listOf(viewer, tile).forEach {
+            it.next(VideoFrame(emptyList(), clock, isKeyframe = true))
+            it.started(1920, 1080)
+        }
         tile.play(fps = 25, seconds = 3, start = false)
         viewer.play(fps = 25, seconds = 3, start = false)
         assertTrue(!tile.everyFrame)
+    }
+
+    @Test
+    fun aViewThatMustShowEveryFrameTakesBackWhatAGridTileWasSpared() {
+        val budget = DecodeBudget(capacity = fullHd * 60)
+        val tile = FrameChoice(smooth = false, budget)
+        tile.play(fps = 25, seconds = 3)
+        assertTrue(tile.everyFrame)
+        // The viewer opens over the grid while the tile still decodes every frame.
+        val viewer = FrameChoice(smooth = true, budget)
+        viewer.play(fps = 25, seconds = 2)
+        // Within a second, it's back on keyframes.
+        val taken = tile.play(fps = 25, seconds = 2, start = false).takeLast(25)
+        assertTrue(!tile.everyFrame)
+        assertEquals(taken.indices.map { if (it == 0) Next.Decode else Next.Skip }, taken)
+        assertEquals(fullHd * 25, budget.used)
     }
 
     @Test
@@ -79,6 +98,16 @@ class FrameChoiceTest {
         // And stays there: the device said no.
         val taken = choice.play(fps = 15, seconds = 2)
         assertTrue(Next.StartAgain !in taken)
+    }
+
+    @Test
+    fun aGridTileKeepsToKeyframesOnACodecTheDeviceHasNoBudgetFor() {
+        val budget = DecodeBudget(capacity = fullHd * 120)
+        // H.265 on a phone that decodes it in software only.
+        val choice = FrameChoice(smooth = false) { codec -> budget.takeIf { codec == VideoCodec.H264 } }
+        val taken = choice.play(fps = 15, seconds = 3, codec = VideoCodec.H265)
+        assertEquals(taken.indices.map { if (it % 15 == 0) Next.Decode else Next.Skip }, taken)
+        assertEquals(0, budget.used)
     }
 
     @Test
@@ -119,13 +148,12 @@ class FrameChoiceTest {
      * Gives [choice] [seconds] of a stream at [fps] with a keyframe every [keyframeEvery] frames, starting a
      * decoder at the first keyframe when [start], as the decoder does; the answer to each frame.
      */
-    private fun FrameChoice.play(fps: Int, seconds: Int, start: Boolean = true, keyframeEvery: Int = fps): List<Next> {
+    private fun FrameChoice.play(fps: Int, seconds: Int, start: Boolean = true, keyframeEvery: Int = fps, codec: VideoCodec = VideoCodec.H264): List<Next> {
         val first = clock
         return (0 until fps * seconds).map { index ->
             val keyframe = index % keyframeEvery == 0
-            if (start && index == 0) started(1920, 1080)
             clock = first + index * 90_000L / fps
-            next(VideoFrame(emptyList(), clock, keyframe))
+            next(VideoFrame(emptyList(), clock, keyframe, codec)).also { if (start && index == 0) started(1920, 1080) }
         }.also { clock += 90_000L / fps }
     }
 

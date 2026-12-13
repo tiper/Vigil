@@ -12,9 +12,14 @@ import kotlin.time.Duration.Companion.milliseconds
 internal class DecoderFailures(private val stream: String) {
     private var total = 0
     private var inARow = 0
+    private var failedAt = 0
 
-    /** Counts [error]; how long to wait before starting the decoder again. */
-    fun failed(error: Throwable): Duration {
+    /**
+     * Counts [error], on the picture [at] that many after the keyframe the decoder started from;
+     * how long to wait before starting it again.
+     */
+    fun failed(error: Throwable, at: Int): Duration {
+        failedAt = at
         total++
         inARow++
         // The first few, then now and then: a stream can fail on every frame for hours.
@@ -28,9 +33,12 @@ internal class DecoderFailures(private val stream: String) {
         return if (inARow == 1) Duration.ZERO else (FIRST_WAIT * (1 shl (inARow - 2))).coerceAtMost(LONGEST_WAIT)
     }
 
-    /** A frame went through: the run of failures is over. */
-    fun decoded() {
-        inARow = 0
+    /**
+     * The picture [at] that many after the keyframe went through. Starting again replays those
+     * before the one that failed, so only one past it ends the run of failures.
+     */
+    fun decoded(at: Int) {
+        if (at > failedAt) inARow = 0
     }
 
     private companion object {
