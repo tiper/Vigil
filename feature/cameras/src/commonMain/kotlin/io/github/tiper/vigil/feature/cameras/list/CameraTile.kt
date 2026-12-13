@@ -85,7 +85,7 @@ internal fun CameraTile(
                 orientation = camera.orientation,
                 pictureKey = camera.id.value,
                 // A camera with a smaller stream of its own is light enough to show whole; one
-                // without is shown whole while the device has room, and a keyframe at a time
+                // without is shown whole while an Android device has room, and a keyframe at a time
                 // otherwise, so that a weak phone has decoding left for the other cameras.
                 smooth = camera.gridSource != null,
             )

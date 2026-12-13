@@ -96,7 +96,8 @@ internal class FrameChoice(private val smooth: Boolean, private val budget: Deco
         }
         if (everyFrame) return Next.Decode
         // Asked once a second, as the rate is measured, rather than at the next keyframe, which
-        // can be ten seconds off: the latest one is still at hand to start again from.
+        // can be ten seconds off: the latest one is still at hand to start again from, unless
+        // more frames have come since than the feed keeps, when it's the next one after all.
         if (measured != null && budget != null && !refused && blocks > 0) {
             share = budget.spare(blocks * measured)
             if (share != null) return Next.StartAgain

@@ -253,7 +253,8 @@ private suspend fun decode(
         var failures: DecoderFailures? = null
         try {
             // Each pass collects the frames once; a pass that ends early starts again from the
-            // latest keyframe, which the feed gives first, rather than waiting for the next.
+            // latest keyframe, which the feed gives first while it still keeps the frames since,
+            // rather than waiting for the next.
             collecting@ while (true) {
                 // Rendezvous, as collecting would be: the feed decides what a slow decoder misses.
                 val arriving = frames.buffer(Channel.RENDEZVOUS).produceIn(this)

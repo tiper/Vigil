@@ -7,7 +7,7 @@ import kotlin.time.Duration.Companion.milliseconds
 /**
  * A decoder's failures on [stream]: how long to wait before starting it again, and what's worth
  * saying in the log. A broken picture is put right by starting again from the latest keyframe;
- * a device with no decoder free fails again at once, so each failure in a row waits longer.
+ * a device with no decoder free fails again at once, so each failure in a row waits longer, up to 8 seconds.
  */
 internal class DecoderFailures(private val stream: String) {
     private var total = 0
