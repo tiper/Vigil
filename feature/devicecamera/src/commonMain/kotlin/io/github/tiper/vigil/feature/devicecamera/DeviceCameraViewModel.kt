@@ -53,6 +53,9 @@ class DeviceCameraViewModel(
 
     fun comeBack(comeBack: Boolean) = change { it.copy(comeBack = comeBack) }
 
+    /** The user has been through the maker's list of apps that may run in the background, or put it aside. */
+    fun makerListChecked() = change { it.copy(makerListChecked = true) }
+
     fun signIn(username: String, password: String) {
         // One that couldn't be saved isn't in use either.
         launchCatching(onFailure = { _invalidSignIn.value = true }) {

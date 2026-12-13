@@ -25,6 +25,21 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- Bringing the phone camera back by itself, which the user turns on: lets Vigil open from the background. -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- Asking to keep the phone camera running with the screen off, which phones may pause to save the battery. -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+
+    <!-- Phone makers' own lists of apps that may run in the background (MakerAppLists), which Android 11 and newer hide otherwise. -->
+    <queries>
+        <package android:name="com.huawei.systemmanager" />
+        <package android:name="com.hihonor.systemmanager" />
+        <package android:name="com.miui.securitycenter" />
+        <package android:name="com.coloros.safecenter" />
+        <package android:name="com.oppo.safe" />
+        <package android:name="com.vivo.permissionmanager" />
+        <package android:name="com.iqoo.secure" />
+        <package android:name="com.samsung.android.lool" />
+        <package android:name="com.samsung.android.sm" />
+    </queries>
 
     <!-- Android TV: same APK, no touchscreen required. -->
     <uses-feature android:name="android.software.leanback" android:required="false" />
@@ -80,6 +95,15 @@
             android:launchMode="singleInstance"
             android:noHistory="true"
             android:showWhenLocked="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <!-- The camera notification's "Keep running": asks Android, then updates the notification
+             once the user is back, which Android's own screens don't. -->
+        <activity
+            android:name=".devicecamera.KeepRunningActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
             android:taskAffinity=""
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 

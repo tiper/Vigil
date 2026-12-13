@@ -79,6 +79,7 @@ internal class DefaultDeviceCameraRepository(
             night = entity?.night ?: true,
             nightMono = entity?.nightMono ?: false,
             comeBack = entity?.comeBack ?: false,
+            makerListChecked = entity?.makerListChecked ?: false,
             credentials = Credentials(entity?.username ?: DeviceCameraSettings.DEFAULT_USERNAME, password ?: password()),
             cameraId = CameraId(entity?.cameraId ?: Uuid.random().toString()),
         )
@@ -102,6 +103,7 @@ internal class DefaultDeviceCameraRepository(
                         night = settings.night,
                         nightMono = settings.nightMono,
                         comeBack = settings.comeBack,
+                        makerListChecked = settings.makerListChecked,
                         username = settings.credentials.username,
                         cameraId = settings.cameraId.value,
                     ),
@@ -138,6 +140,7 @@ internal class DefaultDeviceCameraRepository(
         val night: Boolean = true,
         val nightMono: Boolean = false,
         val comeBack: Boolean = false,
+        val makerListChecked: Boolean = false,
         val username: String? = null,
         val cameraId: String? = null,
     )

@@ -26,6 +26,8 @@
     <string name="device_camera_nobody">Nobody is watching</string>
     <string name="device_camera_needs_opening">Open Vigil to start the camera again</string>
     <string name="device_camera_turn_off">Turn off</string>
+    <string name="device_camera_may_be_paused">With the screen off, the phone may pause Vigil to save the battery, and viewers then get no picture.</string>
+    <string name="device_camera_keep_running">Keep running</string>
     <plurals name="device_camera_viewers">
         <item quantity="one">%d watching</item>
         <item quantity="other">%d watching</item>
