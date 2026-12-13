@@ -23,6 +23,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Bringing the phone camera back by itself, which the user turns on: lets Vigil open from the background. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
     <!-- Android TV: same APK, no touchscreen required. -->
     <uses-feature android:name="android.software.leanback" android:required="false" />
@@ -68,6 +70,18 @@
             android:name=".devicecamera.DeviceCameraService"
             android:exported="false"
             android:foregroundServiceType="camera|microphone" />
+
+        <!-- On screen for a moment, showing nothing, so that Android gives the camera back to the
+             service it restarted in the background. Over the lock screen too. -->
+        <activity
+            android:name=".devicecamera.CameraReturnActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleInstance"
+            android:noHistory="true"
+            android:showWhenLocked="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
         <!-- Starting the process is all it takes: VigilApplication starts the service if it's wanted. -->
         <receiver

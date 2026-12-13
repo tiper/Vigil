@@ -14,6 +14,11 @@ data class DeviceCameraSettings(
     val night: Boolean = true,
     /** Whether the dark is in black and white, which hides the colour noise that dim pictures have. */
     val nightMono: Boolean = false,
+    /**
+     * Whether Vigil opens itself for a moment, where the platform allows it, to get the camera back
+     * when it was restarted in the background and the platform keeps the camera from it until then.
+     */
+    val comeBack: Boolean = false,
     /** What viewers sign in with. The password is made up when first needed; see [newDeviceCameraPassword]. */
     val credentials: Credentials = Credentials(DEFAULT_USERNAME, ""),
     /** The camera paired devices see this one as. */

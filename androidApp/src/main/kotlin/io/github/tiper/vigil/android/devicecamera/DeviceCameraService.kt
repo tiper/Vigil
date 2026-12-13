@@ -82,23 +82,31 @@ class DeviceCameraService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // Sent by the notification's button, which starts no foreground service: there may be none
+        // to turn off, only the notification of one Android didn't let start.
+        if (intent?.action == ACTION_TURN_OFF_DEVICE_CAMERA) {
+            val graph = graph
+            // A write that fails leaves the setting on: the service stops all the same, until Vigil
+            // next starts, and so does the notification, which the setting turning off would take away.
+            graph.appScope.launch { catching { graph.updateDeviceCamera { it.copy(enabled = false) } } }
+            cancelDeviceCameraNotification()
+            stopSelf()
+            return START_NOT_STICKY
+        }
         // Before anything else, however this ends, or Android stops the app.
         try {
             // Opening Vigil starts the service again: it stays as it was.
             notice.start()
         } catch (_: IllegalStateException) {
-            // Brought back by Android while it doesn't allow this. It's tried again when Vigil opens.
+            // Brought back by Android while it doesn't allow this, as after a restart on Android 12
+            // and newer. It's tried again when Vigil opens.
+            refusedInBackground(applicationContext, graph)
             stopSelf()
             return START_NOT_STICKY
         } catch (_: SecurityException) {
-            // The camera permission was taken back.
-            stopSelf()
-            return START_NOT_STICKY
-        }
-        if (intent?.action == ACTION_TURN_OFF_DEVICE_CAMERA) {
-            val graph = graph
-            // A write that fails leaves the setting on: the service stops all the same, until Vigil next starts.
-            graph.appScope.launch { catching { graph.updateDeviceCamera { it.copy(enabled = false) } } }
+            // The camera permission was taken back, or, on Android 14 and newer, a camera service
+            // was started in the background, which is refused here rather than at the camera.
+            if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) refusedInBackground(applicationContext, graph)
             stopSelf()
             return START_NOT_STICKY
         }
@@ -340,6 +348,7 @@ class DeviceCameraService : Service() {
                     onStreaming = { streams ->
                         controls.streaming(streams)
                         streaming.value = streams
+                        CameraReturn.cameraBack()
                     },
                     preview = previewServer,
                     previewWanted = { previewServer.wanted.value > 0 },
@@ -378,7 +387,11 @@ class DeviceCameraService : Service() {
                 logged = failure
                 graph.reportDeviceCamera(DeviceCameraStatus.Failed(reason))
                 // Nobody sees the app say so with the screen off: the notification asks to open it.
-                if (reason == DeviceCameraFailure.NeedsOpening && fresh) notice.needsOpening()
+                if (reason == DeviceCameraFailure.NeedsOpening) {
+                    if (fresh) notice.needsOpening()
+                    // Each retry, as opening too often may be allowed again by the next.
+                    reopen(applicationContext, graph)
+                }
             }
             // Another app may be done with the camera by then.
             delay(RETRY)
@@ -430,6 +443,28 @@ class DeviceCameraService : Service() {
 
         private val attempts = MutableStateFlow(0)
 
+        /** Starts the service, or has it look again at what it's allowed, as from an activity on screen. */
+        fun start(context: Context) {
+            val intent = Intent(context, DeviceCameraService::class.java)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent) else context.startService(intent)
+        }
+
+        /**
+         * Android didn't let the service start, as it does in the background since Android 12: no
+         * service shows a notification, so this one asks for Vigil to be opened, and Vigil opens
+         * itself where the user allows that.
+         */
+        private fun refusedInBackground(context: Context, graph: AppGraph) {
+            context.createDeviceCameraChannel()
+            catching { context.showDeviceCameraNotification(0, needsOpening = true) }
+            reopen(context, graph)
+        }
+
+        /** Android keeps the camera from Vigil until it's on screen: Vigil opens itself where the user allows that. */
+        private fun reopen(context: Context, graph: AppGraph) {
+            graph.appScope.launch { catching("open Vigil to get the camera back") { CameraReturn.bringBack(context, graph) } }
+        }
+
         /** With Vigil on screen, Android allows what it refuses in the background, such as after a restart. */
         fun tryAgain() {
             attempts.update { it + 1 }
@@ -447,6 +482,7 @@ class DeviceCameraService : Service() {
                     if (!enabled) {
                         if (wasOff) return@collect
                         context.stopService(intent)
+                        context.cancelDeviceCameraNotification()
                         // No longer a camera, on the paired devices either. One that couldn't be told still stops.
                         catching { graph.announceDeviceCamera.withdraw() }
                         return@collect
@@ -457,9 +493,10 @@ class DeviceCameraService : Service() {
                         return@collect
                     }
                     try {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent) else context.startService(intent)
+                        start(context)
                     } catch (_: IllegalStateException) {
                         // In the background, Android can refuse. It's tried again the next time Vigil opens.
+                        refusedInBackground(context.applicationContext, graph)
                     }
                 }
             }
@@ -473,7 +510,7 @@ class DeviceCameraService : Service() {
  *
  * @param what what was being attempted, for the log; left out where a failure needs no telling.
  */
-private inline fun catching(what: String? = null, block: () -> Unit) {
+internal inline fun catching(what: String? = null, block: () -> Unit) {
     try {
         block()
     } catch (e: CancellationException) {
