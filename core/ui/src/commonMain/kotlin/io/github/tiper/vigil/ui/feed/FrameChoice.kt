@@ -1,0 +1,151 @@
+package io.github.tiper.vigil.ui.feed
+
+import io.github.tiper.vigil.video.VideoFrame
+import kotlin.concurrent.atomics.AtomicLong
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
+
+/**
+ * How much a device's video decoder gets through, in 16×16 blocks a second, and how much of it the
+ * views decoding every picture are using. What a phone says of its decoder is for one stream, but
+ * the chip behind it is shared: a Redmi 7A's 244,800 blocks a second is one 1080p stream at 30.
+ */
+@OptIn(ExperimentalAtomicApi::class)
+internal class DecodeBudget(val capacity: Long) {
+    private val taken = AtomicLong(0)
+
+    /** Blocks a second in use now. */
+    val used: Long get() = taken.load()
+
+    /** A share of it for a view that has to show every picture, room or not. */
+    fun take(cost: Long): Share = Share(cost).also { taken.addAndFetch(cost) }
+
+    /** A share for a view that would like to, if what's in use leaves room for it within [SPARE]; otherwise `null`. */
+    fun spare(cost: Long): Share? {
+        while (true) {
+            val now = taken.load()
+            if (now + cost > capacity * SPARE) return null
+            if (taken.compareAndSet(now, now + cost)) return Share(cost)
+        }
+    }
+
+    inner class Share internal constructor(private var cost: Long) {
+        private var released = false
+
+        /** The view's stream turned out to cost [cost]. */
+        fun resize(cost: Long) {
+            if (released) return
+            taken.addAndFetch(cost - this.cost)
+            this.cost = cost
+        }
+
+        fun release() {
+            if (released) return
+            released = true
+            taken.addAndFetch(-cost)
+        }
+    }
+
+    private companion object {
+        /**
+         * How much of the decoder views that could do with keyframes may take: what a device says
+         * it manages is at its best, and its camera's encoder, when it is one, shares the chip.
+         */
+        const val SPARE = 0.75
+    }
+}
+
+/**
+ * Which of a stream's frames a view decodes. A [smooth] one decodes them all. One that isn't, a
+ * grid tile on a camera's full stream, decodes every frame while [budget] has room for that and a
+ * keyframe now and then otherwise, so that a weak phone still has decoding left for the rest of the
+ * grid. Not thread-safe: one per decoding loop.
+ */
+internal class FrameChoice(private val smooth: Boolean, private val budget: DecodeBudget?) {
+    enum class Next {
+        Decode,
+        Skip,
+
+        /** There's room now: start again from the latest keyframe, as the frames since were skipped. */
+        StartAgain,
+    }
+
+    private val rate = FrameRate()
+    private var fps: Int? = null
+    private var blocks = 0L
+    private var share: DecodeBudget.Share? = null
+
+    /** The decoder failed decoding every frame: the device has less room than it says. */
+    private var refused = false
+
+    /** Whether every frame is decoded now. */
+    val everyFrame: Boolean get() = smooth || share != null
+
+    /** A decoder started for pictures [width] by [height]: a view that must show every one asks for its share now. */
+    fun started(width: Int, height: Int) {
+        blocks = ((width + 15) / 16).toLong() * ((height + 15) / 16)
+        val cost = blocks * (fps ?: ASSUMED_FPS)
+        val held = share
+        if (held != null) held.resize(cost) else if (smooth) share = budget?.take(cost)
+    }
+
+    fun next(frame: VideoFrame): Next {
+        val measured = rate.add(frame.timestamp)
+        if (measured != null && measured != fps) {
+            fps = measured
+            if (blocks > 0) share?.resize(blocks * measured)
+        }
+        if (everyFrame) return Next.Decode
+        // Asked once a second, as the rate is measured, rather than at the next keyframe, which
+        // can be ten seconds off: the latest one is still at hand to start again from.
+        if (measured != null && budget != null && !refused && blocks > 0) {
+            share = budget.spare(blocks * measured)
+            if (share != null) return Next.StartAgain
+        }
+        return if (frame.isKeyframe) Next.Decode else Next.Skip
+    }
+
+    /** The decoder failed. If it was decoding every frame by choice, that's over. */
+    fun failed() {
+        if (smooth || share == null) return
+        refused = true
+        close()
+    }
+
+    fun close() {
+        share?.release()
+        share = null
+    }
+
+    private companion object {
+        /** Until a stream is measured, what most cameras send at most. */
+        const val ASSUMED_FPS = 30
+    }
+}
+
+/** Frames a second, from frames' 90 kHz timestamps, once a second of them has come. */
+internal class FrameRate {
+    private var first = -1L
+    private var last = -1L
+    private var count = 0
+
+    /** Counts a frame at [timestamp]; the rate so far once there's a second of them, otherwise `null`. */
+    fun add(timestamp: Long): Int? {
+        if (first < 0 || timestamp < last) {
+            first = timestamp
+            count = 0
+        }
+        last = timestamp
+        count++
+        val span = timestamp - first
+        if (span < CLOCK_RATE) return null
+        return (((count - 1) * CLOCK_RATE + span / 2) / span).toInt().also {
+            // Measured again over each second, as cameras change their rate with the light.
+            first = timestamp
+            count = 1
+        }
+    }
+
+    private companion object {
+        const val CLOCK_RATE = 90_000L
+    }
+}
