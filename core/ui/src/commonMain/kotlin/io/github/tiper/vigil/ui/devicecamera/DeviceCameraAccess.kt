@@ -14,7 +14,7 @@ class DeviceCameraAccess(
     val openSettings: () -> Unit,
     /** Vigil opening itself, so the camera comes back after a restart; `null` where that's never needed. */
     val reopening: Reopening? = null,
-    /** Vigil running on with the screen off, which phones may stop to save the battery; `null` where nothing does. */
+    /** Vigil running on with the screen off, which phones may stop to save the battery; `null` off Android. */
     val keepRunning: KeepRunning? = null,
 )
 

@@ -60,9 +60,12 @@ actual fun rememberDeviceCameraAccess(): DeviceCameraAccess? {
 @SuppressLint("BatteryLife")
 private fun keepRunning(context: Context, app: Uri, details: Intent): KeepRunning {
     val power = context.getSystemService(PowerManager::class.java)
-    val makerList = MakerAppLists.find(Build.MANUFACTURER) { screen ->
-        context.packageManager.resolveActivity(screen.intent(), 0) != null
-    }
+    val makerList = MakerAppLists.onThisPhone(Build.MANUFACTURER) { screen ->
+        // One that's there may still be the maker's alone: not exported, or behind its own permission.
+        val activity = context.packageManager.resolveActivity(screen.intent(), 0)?.activityInfo
+        activity != null && activity.exported &&
+            (activity.permission == null || context.checkSelfPermission(activity.permission) == PackageManager.PERMISSION_GRANTED)
+    }.map { it.intent() }
     return KeepRunning(
         allowed = { power.isIgnoringBatteryOptimizations(context.packageName) },
         allow = {
@@ -72,11 +75,8 @@ private fun keepRunning(context: Context, app: Uri, details: Intent): KeepRunnin
                 details,
             )
         },
-        openMakerList = when (makerList) {
-            null -> null
-            is MakerList.Screen -> { { context.startFirst(makerList.screen.intent(), details) } }
-            MakerList.AppDetails -> { { context.startFirst(details) } }
-        },
+        // The next where one still won't open; Vigil's own page last.
+        openMakerList = if (makerList.isEmpty()) null else { { context.startFirst(*makerList.toTypedArray(), details) } },
     )
 }
 

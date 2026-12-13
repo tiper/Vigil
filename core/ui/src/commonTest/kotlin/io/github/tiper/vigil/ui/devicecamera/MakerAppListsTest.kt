@@ -2,15 +2,14 @@ package io.github.tiper.vigil.ui.devicecamera
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class MakerAppListsTest {
     @Test
     fun aMakerWithoutAListGetsNoAsk() {
         assertTrue(MakerAppLists.screens("Google").isEmpty())
-        assertNull(MakerAppLists.find("Google") { true })
-        assertNull(MakerAppLists.find("") { true })
+        assertTrue(MakerAppLists.onThisPhone("Google") { true }.isEmpty())
+        assertTrue(MakerAppLists.onThisPhone("") { true }.isEmpty())
     }
 
     @Test
@@ -24,27 +23,24 @@ class MakerAppListsTest {
 
     @Test
     fun huaweiOpensAppLaunchFirst() {
-        val first = MakerAppLists.find("HUAWEI") { true }
         assertEquals(
-            MakerList.Screen(SystemScreen("com.huawei.systemmanager", "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity")),
-            first,
+            SystemScreen("com.huawei.systemmanager", "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity"),
+            MakerAppLists.onThisPhone("HUAWEI") { true }.first(),
         )
     }
 
     @Test
     fun xiaomiOpensAutostart() {
-        val found = MakerAppLists.find("Xiaomi") { true } as MakerList.Screen
-        assertEquals("com.miui.permcenter.autostart.AutoStartManagementActivity", found.screen.className)
+        val found = MakerAppLists.onThisPhone("Xiaomi") { true }.single()
+        assertEquals("com.miui.permcenter.autostart.AutoStartManagementActivity", found.className)
     }
 
     @Test
-    fun theFirstScreenThePhoneHasIsTheOneOpened() {
+    fun onlyTheScreensThePhoneHasAreTriedInTheirOrder() {
         val huawei = MakerAppLists.screens("HUAWEI")
-        val tried = mutableListOf<SystemScreen>()
-        val found = MakerAppLists.find("HUAWEI") { screen -> tried += screen; screen == huawei[1] }
+        val found = MakerAppLists.onThisPhone("HUAWEI") { it != huawei[0] }
 
-        assertEquals(MakerList.Screen(huawei[1]), found)
-        assertEquals(huawei.take(2), tried)
+        assertEquals(huawei.drop(1), found)
     }
 
     @Test
@@ -55,7 +51,7 @@ class MakerAppListsTest {
     }
 
     @Test
-    fun aMakerWhoseScreensAreMissingGetsVigilsOwnPage() {
-        assertEquals(MakerList.AppDetails, MakerAppLists.find("samsung") { false })
+    fun aPhoneWithNoneOfItsMakersScreensGetsNoAsk() {
+        assertTrue(MakerAppLists.onThisPhone("samsung") { false }.isEmpty())
     }
 }

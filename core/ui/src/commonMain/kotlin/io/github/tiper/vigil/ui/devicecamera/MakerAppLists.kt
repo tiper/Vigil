@@ -3,18 +3,10 @@ package io.github.tiper.vigil.ui.devicecamera
 /** Another app's screen, by its package and class. */
 internal data class SystemScreen(val packageName: String, val className: String)
 
-/** Where to send the user for the maker's own list of apps that may run in the background. */
-internal sealed interface MakerList {
-    data class Screen(val screen: SystemScreen) : MakerList
-
-    /** The maker keeps such a list, but none of its known screens is on this phone: Vigil's own page is the nearest. */
-    data object AppDetails : MakerList
-}
-
 /**
  * The screens where phone makers keep their own list of apps that may start and run in the
  * background, besides Android's battery optimisation. What they say can't be read. Versions move
- * them, so each maker's are tried in order, newest first. The manifest's `<queries>` names each
+ * them, so each maker's are tried in order, the likeliest first. The manifest's `<queries>` names each
  * package, or Android 11 and newer hide them.
  */
 internal object MakerAppLists {
@@ -68,11 +60,8 @@ internal object MakerAppLists {
     fun screens(manufacturer: String): List<SystemScreen> = byMaker[manufacturer.trim().lowercase()].orEmpty()
 
     /**
-     * Where [manufacturer]'s list is on this phone: the first of its screens that [opens], else
-     * Vigil's own page; `null` for a maker without one.
+     * [manufacturer]'s screens that this phone [has], in the order to try them; none where it has
+     * none of them, so the user isn't sent somewhere else under the list's name.
      */
-    fun find(manufacturer: String, opens: (SystemScreen) -> Boolean): MakerList? {
-        val screens = screens(manufacturer).ifEmpty { return null }
-        return screens.firstOrNull(opens)?.let(MakerList::Screen) ?: MakerList.AppDetails
-    }
+    fun onThisPhone(manufacturer: String, has: (SystemScreen) -> Boolean): List<SystemScreen> = screens(manufacturer).filter(has)
 }
