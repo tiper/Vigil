@@ -38,8 +38,9 @@ class KeepRunning(
     /** Asks the system to leave Vigil running. */
     val allow: () -> Unit,
     /**
-     * Opens the phone maker's own list of apps that may run in the background, on makers that keep
-     * one; `null` elsewhere. What it says can't be read, so the user says when it's done.
+     * Opens the phone maker's own list of apps that may run in the background, else Vigil's own page
+     * if that won't open; `null` where the phone has none of the makers' screens Vigil knows and may
+     * open. What it says can't be read, so the user says when it's done.
      */
     val openMakerList: (() -> Unit)? = null,
 )

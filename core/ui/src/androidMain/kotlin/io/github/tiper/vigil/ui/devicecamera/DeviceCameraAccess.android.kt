@@ -56,8 +56,6 @@ actual fun rememberDeviceCameraAccess(): DeviceCameraAccess? {
     }
 }
 
-// Asking in a dialog, where the phone has one: Google Play's policy limits it, and Vigil isn't on Play.
-@SuppressLint("BatteryLife")
 private fun keepRunning(context: Context, app: Uri, details: Intent): KeepRunning {
     val power = context.getSystemService(PowerManager::class.java)
     val makerList = MakerAppLists.onThisPhone(Build.MANUFACTURER) { screen ->
@@ -68,28 +66,40 @@ private fun keepRunning(context: Context, app: Uri, details: Intent): KeepRunnin
     }.map { it.intent() }
     return KeepRunning(
         allowed = { power.isIgnoringBatteryOptimizations(context.packageName) },
-        allow = {
-            context.startFirst(
-                Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, app),
-                Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
-                details,
-            )
-        },
+        allow = { context.askToKeepRunning() },
         // The next where one still won't open; Vigil's own page last.
         openMakerList = if (makerList.isEmpty()) null else { { context.startFirst(*makerList.toTypedArray(), details) } },
     )
 }
 
+/**
+ * Asks to let Vigil run in the background: in Android's dialog where the phone has one, else in its
+ * battery optimisation list (where Vigil is under all apps), else on Vigil's own page. `false` when
+ * none of them opens.
+ */
+// Asking in a dialog, where the phone has one: Google Play's policy limits it, and Vigil isn't on Play.
+@SuppressLint("BatteryLife")
+fun Context.askToKeepRunning(): Boolean {
+    val app = Uri.fromParts("package", packageName, null)
+    return startFirst(
+        Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, app),
+        Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
+        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, app),
+    )
+}
+
 private fun SystemScreen.intent() = Intent().setComponent(ComponentName(packageName, className))
 
-/** Opens the first of [intents] the phone has and lets Vigil open. */
-private fun Context.startFirst(vararg intents: Intent) {
+/** Opens the first of [intents] the phone has and lets Vigil open; `false` when none does. */
+private fun Context.startFirst(vararg intents: Intent): Boolean {
     for (intent in intents) {
         try {
-            return startActivity(intent)
+            startActivity(intent)
+            return true
         } catch (_: ActivityNotFoundException) {
         } catch (_: SecurityException) {
             // A maker's screen that resolves but isn't exported.
         }
     }
+    return false
 }

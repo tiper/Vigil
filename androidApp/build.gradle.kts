@@ -73,6 +73,8 @@ android {
 dependencies {
     implementation(projects.shared)
     implementation(projects.core.domain)
+    // The camera's notification asks to keep it running as Vigil's screen does.
+    implementation(projects.core.ui)
     // The server for using this device as a camera.
     implementation(projects.core.rtsp)
     implementation(libs.androidx.activity.compose)

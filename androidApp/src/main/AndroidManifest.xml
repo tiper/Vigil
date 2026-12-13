@@ -39,14 +39,6 @@
         <package android:name="com.iqoo.secure" />
         <package android:name="com.samsung.android.lool" />
         <package android:name="com.samsung.android.sm" />
-        <!-- Android's own screens the camera's notification may open: it shows the button only where one is. -->
-        <intent>
-            <action android:name="android.settings.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
-            <data android:scheme="package" />
-        </intent>
-        <intent>
-            <action android:name="android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS" />
-        </intent>
     </queries>
 
     <!-- Android TV: same APK, no touchscreen required. -->
@@ -103,6 +95,15 @@
             android:launchMode="singleInstance"
             android:noHistory="true"
             android:showWhenLocked="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <!-- The camera notification's "Keep running": asks Android, then updates the notification
+             once the user is back, which Android's own screens don't. -->
+        <activity
+            android:name=".devicecamera.KeepRunningActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
             android:taskAffinity=""
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
