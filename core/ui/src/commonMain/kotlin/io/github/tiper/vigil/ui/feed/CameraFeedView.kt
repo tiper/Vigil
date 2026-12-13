@@ -71,7 +71,6 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.scan
-import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
 /** How a camera's picture is doing, for screens that show it beside the picture. */
@@ -228,8 +227,8 @@ fun CameraFeedView(
         PictureArrives(!waiting, held, orientation, zoom, Modifier.matchParentSize())
         // One or the other: a held picture mustn't pass for live, so that's what gets said.
         when {
-            status == FeedStatus.Reconnecting -> HeldPicture(Res.string.feed_reconnecting, state.lastPicture, trying = true)
-            status == FeedStatus.Stalled -> HeldPicture(Res.string.feed_stalled, state.lastPicture, trying = false)
+            status == FeedStatus.Reconnecting -> HeldPicture(state.lastPicture, trying = true)
+            status == FeedStatus.Stalled -> HeldPicture(state.lastPicture, trying = false)
             waiting -> Connecting()
         }
     }
@@ -266,12 +265,12 @@ private fun PictureArrives(showing: Boolean, held: ImageBitmap?, orientation: Pi
 }
 
 /**
- * Says that a picture has stopped, leaving it as it was: [words], and a spinner while [trying] to
- * get it back. Small tiles get just the spinner, or a warning sign.
+ * Says that a picture has stopped, leaving it as it was: reconnecting, with a spinner, while
+ * [trying] to get it back, else stalled, with a warning sign. Small tiles get just the sign.
  */
 @OptIn(ExperimentalTime::class)
 @Composable
-private fun HeldPicture(words: StringResource, lastPicture: Instant?, trying: Boolean) {
+private fun HeldPicture(lastPicture: Instant?, trying: Boolean) {
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         val roomy = maxWidth >= ROOMY_WIDTH
         Column(
@@ -287,7 +286,7 @@ private fun HeldPicture(words: StringResource, lastPicture: Instant?, trying: Bo
                 } else {
                     Icon(Icons.Default.Warning, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
                 }
-                if (roomy) Text(stringResource(words), color = Color.White, style = MaterialTheme.typography.labelLarge)
+                if (roomy) Text(stringResource(if (trying) Res.string.feed_reconnecting else Res.string.feed_stalled), color = Color.White, style = MaterialTheme.typography.labelLarge)
             }
             if (roomy && lastPicture != null) {
                 Text(

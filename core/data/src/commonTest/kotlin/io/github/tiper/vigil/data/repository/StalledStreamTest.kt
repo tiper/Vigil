@@ -23,18 +23,20 @@ import kotlin.test.assertEquals
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
 
 /** What a feed does when pictures stop coming on a connection that stays open, and when the network changes. */
+@OptIn(ExperimentalCoroutinesApi::class)
 class StalledStreamTest {
     private val network = MutableSharedFlow<Unit>()
     private var requests = 0
@@ -145,7 +147,7 @@ class StalledStreamTest {
     fun aBurstOfNetworkChangesIsOneMove() = runTest {
         watch(feeds(rtsp = RtspConnector { _, _, _, _ -> connections++; awaitCancellation() }), rtsp)
         advanceTimeBy(1.seconds)
-        // A VPN going down and up again says so several times over.
+        // One change of network says so several times over.
         repeat(4) {
             network.emit(Unit)
             advanceTimeBy(100.milliseconds)

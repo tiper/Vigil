@@ -19,19 +19,13 @@ import kotlinx.coroutines.withTimeoutOrNull
  * request of its own, with its own timeout.
  */
 internal class PictureWatch(source: StreamSource) {
-    private val snapshots = source as? StreamSource.Snapshot
-    private val stallAfter = snapshots?.let { it.refreshInterval + STALL } ?: STALL
-    private val dropAfter = if (snapshots == null) DROP else null
+    private val stallAfter = (source as? StreamSource.Snapshot)?.let { it.refreshInterval + STALL } ?: STALL
+    private val dropAfter = if (source is StreamSource.Snapshot) Duration.INFINITE else DROP
     private val pictures = Channel<Unit>(Channel.CONFLATED)
 
     /** Whether pictures are coming now: one came, and not too long ago. */
     @Volatile
     var moving = false
-        private set
-
-    /** Whether the connection was ended for want of pictures. */
-    @Volatile
-    var stalled = false
         private set
 
     fun came() {
@@ -49,11 +43,7 @@ internal class PictureWatch(source: StreamSource) {
             if (withTimeoutOrNull(stallAfter) { pictures.receive() } != null) continue
             moving = false
             onStall()
-            val back = if (dropAfter == null) pictures.receive() else withTimeoutOrNull(dropAfter - stallAfter) { pictures.receive() }
-            if (back == null) {
-                stalled = true
-                throw Stalled(dropAfter ?: stallAfter)
-            }
+            withTimeoutOrNull(dropAfter - stallAfter) { pictures.receive() } ?: throw Stalled(dropAfter)
         }
     }
 
