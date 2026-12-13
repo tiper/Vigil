@@ -1,5 +1,6 @@
 package io.github.tiper.vigil.data.footage
 
+import io.github.tiper.vigil.data.network.NetworkChanges
 import io.github.tiper.vigil.data.PlatformContext
 import io.github.tiper.vigil.data.StorageLocation
 import io.github.tiper.vigil.data.media.MediaLibrary
@@ -73,7 +74,7 @@ class FakeCameraFootageTest {
         val camera = Camera(CameraId("fake"), "Fake camera", source)
         val library = Library(out)
         val footage = DefaultFootageRepository(StorageLocation(out.path), library, Dispatchers.IO)
-        val feeds = DefaultCameraFeedRepository(CameraHttpDataSource(AuthenticatedHttpClients(HttpClient())), rtspConnector(Dispatchers.IO), Dispatchers.IO)
+        val feeds = DefaultCameraFeedRepository(CameraHttpDataSource(AuthenticatedHttpClients(HttpClient())), rtspConnector(Dispatchers.IO), Dispatchers.IO, NetworkChanges.None)
         val recorder = FootageRecorder(Cameras(camera), feeds, footage, MotionActivity(), Settings(camera.id))
 
         val scope = CoroutineScope(Dispatchers.Default)

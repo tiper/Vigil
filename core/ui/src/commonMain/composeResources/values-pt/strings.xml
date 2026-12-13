@@ -37,6 +37,7 @@
     <string name="feed_retry">Tentar de novo</string>
     <string name="feed_edit">Editar câmara</string>
     <string name="feed_reconnecting">A ligar de novo…</string>
+    <string name="feed_stalled">Imagem parada</string>
     <string name="feed_last_picture">Última imagem %1$s</string>
     <string name="feed_rtsp_unsupported">RTSP ainda não é suportado nesta plataforma</string>
     <string name="location_photos">Fotografias</string>

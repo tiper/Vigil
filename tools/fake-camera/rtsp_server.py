@@ -1,5 +1,8 @@
 """A minimal RTSP server for the fake camera: loops a few seconds of H.264 test pattern on any path
 (H.265 on paths containing "hevc"), with a beep as sound: AAC, or G.711 μ-law on paths containing "pcmu", or Opus on paths containing "opus".
+A query of silent=A:B stops the video A seconds in, for B seconds (0: for good), as a camera whose
+encoder hangs does: the connection stays open, sound and answers keep coming. hang=A stops
+everything A seconds in, answers included, as a network that goes away without a word does.
 
 Supports RTP over UDP and interleaved over the RTSP connection (TCP), and no authentication (any
 credentials are accepted). Enough for players to connect and play; not a general-purpose server.
@@ -7,6 +10,7 @@ credentials are accepted). Enough for players to connect and play; not a general
 import base64
 import itertools
 import os
+import re
 import socket
 import ssl
 import subprocess
@@ -196,19 +200,36 @@ class Output:
 
 
 class Session:
-    def __init__(self, server: "RtspServer", pcmu: bool, hevc: bool = False, opus: bool = False, fps: int = FPS):
+    def __init__(self, server: "RtspServer", pcmu: bool, hevc: bool = False, opus: bool = False, fps: int = FPS,
+                 silent: tuple[float, float] | None = None, hang: float | None = None):
         self.id = uuid.uuid4().hex[:12]
         self.server = server
         self.pcmu = pcmu
         self.opus = opus
         self.hevc = hevc
         self.fps = fps
+        self.silent = silent
+        self.hang = hang
+        self.started = 0.0
         self.video: Output | None = None
         self.audio: Output | None = None
         self.ssrc = int.from_bytes(os.urandom(4), "big")
         self.stopped = threading.Event()
 
+    def hung(self) -> bool:
+        return self.hang is not None and self.started and time.monotonic() - self.started >= self.hang
+
+    def video_silent(self) -> bool:
+        if self.hung():
+            return True
+        if self.silent is None or not self.started:
+            return False
+        after, length = self.silent
+        elapsed = time.monotonic() - self.started
+        return elapsed >= after and (length == 0 or elapsed < after + length)
+
     def play(self):
+        self.started = time.monotonic()
         if self.video:
             threading.Thread(target=self._stream, args=(self.video,), daemon=True).start()
         if self.audio:
@@ -235,6 +256,9 @@ class Session:
             for payload, samples in itertools.cycle(packets):
                 if self.stopped.is_set():
                     break
+                if self.hung():
+                    time.sleep(0.1)
+                    continue
                 header = bytes([0x80, 0x80 | payload_type]) + (sequence & 0xFFFF).to_bytes(2, "big") + \
                     (timestamp & 0xFFFFFFFF).to_bytes(4, "big") + ssrc.to_bytes(4, "big")
                 out.send(header + payload)
@@ -259,7 +283,8 @@ class Session:
                 units = self.server.hevc_units if self.hevc else self.server.units
                 unit = units[frame % len(units)]
                 pack = packetise_hevc if self.hevc else packetise
-                for n, nal in enumerate(unit):
+                # Silent: the frames go by unsent, so what comes after is mid-way between keyframes, as it is from a camera.
+                for n, nal in enumerate([] if self.video_silent() else unit):
                     for payload, marker in pack(nal, last=n == len(unit) - 1):
                         header = bytes([0x80, (0x80 if marker else 0) | PAYLOAD_TYPE]) + \
                             (sequence & 0xFFFF).to_bytes(2, "big") + \
@@ -414,6 +439,8 @@ class RtspServer:
                     while len(buffer) < length:
                         buffer += client.recv(4096)
                     buffer = buffer[length:]
+                    if session is not None and session.hung():
+                        continue  # Gone without a word: nothing answers.
                     print(f"RTSP {address[0]} {method} {url}", flush=True)
                     if method == "SETUP" and self.backchannel and url.rstrip("/").endswith("speaker"):
                         speaking = {"channel": 0, "packets": 0, "sound": b""}
@@ -469,7 +496,13 @@ class RtspServer:
                 reply("200 OK", {"Transport": "RTP/AVP/TCP;unicast;interleaved=0-1", "Session": f"{session.id};timeout=60"})
                 return session
             if session is None:
-                session = Session(self, pcmu="pcmu" in url.lower(), hevc="hevc" in url.lower(), opus="opus" in url.lower(), fps=SLOW_FPS if "slow" in url.lower() else FPS)
+                # From the URL as a whole: the track's control is added after the query, as players do with the Content-Base.
+                quiet = re.search(r"silent=([\d.]+):([\d.]+)", url)
+                silent = (float(quiet[1]), float(quiet[2])) if quiet else None
+                gone = re.search(r"hang=([\d.]+)", url)
+                hang = float(gone[1]) if gone else None
+                session = Session(self, pcmu="pcmu" in url.lower(), hevc="hevc" in url.lower(), opus="opus" in url.lower(), fps=SLOW_FPS if "slow" in url.lower() else FPS,
+                                  silent=silent, hang=hang)
             if "interleaved" in transport or "TCP" in transport:
                 channel = 2 if is_audio else 0
                 output = Output(tcp_send=interleaved, channel=channel)

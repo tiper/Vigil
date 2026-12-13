@@ -66,6 +66,7 @@
     <string name="ptz_presets">Saved positions</string>
     <string name="status_live">Live</string>
     <string name="status_connecting">Connecting…</string>
+    <string name="status_stalled">Stalled</string>
     <string name="status_reconnecting">Reconnecting…</string>
     <string name="status_offline">Offline</string>
     <string name="ptz_pan_left">Turn left</string>

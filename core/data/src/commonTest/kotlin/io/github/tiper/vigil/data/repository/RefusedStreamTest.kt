@@ -1,5 +1,6 @@
 package io.github.tiper.vigil.data.repository
 
+import io.github.tiper.vigil.data.network.NetworkChanges
 import io.github.tiper.vigil.data.remote.AuthenticatedHttpClients
 import io.github.tiper.vigil.data.remote.CameraHttpDataSource
 import io.github.tiper.vigil.domain.model.Camera
@@ -47,6 +48,7 @@ class RefusedStreamTest {
             }
         },
         Dispatchers.Default,
+        NetworkChanges.None,
     )
 
     private suspend fun DefaultCameraFeedRepository.failure(source: StreamSource) =

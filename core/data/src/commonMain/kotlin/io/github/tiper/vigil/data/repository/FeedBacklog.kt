@@ -47,7 +47,7 @@ internal fun Flow<CameraFeed>.withVideoBacklog(capacity: Int): Flow<CameraFeed> 
  * Shares this feed: it starts with the first collector and stops 15 seconds after the last, so
  * moving between screens or glancing at another app doesn't reconnect and wait for a keyframe. The replay starts over at each keyframe, so a new
  * collector can show the picture at once and nothing older is kept. Without a picture to go on
- * from, the replay is just the latest status.
+ * from, the replay is just the latest status; a picture that has stalled stays, followed by that.
  */
 internal fun Flow<CameraFeed>.shareSinceKeyframe(scope: CoroutineScope, replay: Int): SharedFlow<CameraFeed> {
     val shared = MutableSharedFlow<CameraFeed>(replay)
@@ -55,7 +55,12 @@ internal fun Flow<CameraFeed>.shareSinceKeyframe(scope: CoroutineScope, replay: 
         SHARING.command(shared.subscriptionCount).collectLatest { command ->
             if (command != SharingCommand.START) return@collectLatest shared.resetReplayCache()
             collect { item ->
-                val startsOver = if (item is CameraFeed.Video) item.frame.isKeyframe else shared.replayCache.none { it is CameraFeed.Video }
+                val startsOver = when (item) {
+                    is CameraFeed.Video -> item.frame.isKeyframe
+                    // The picture it's about stays.
+                    CameraFeed.Stalled -> false
+                    else -> shared.replayCache.none { it is CameraFeed.Video }
+                }
                 if (startsOver) shared.resetReplayCache()
                 shared.emit(item)
             }
