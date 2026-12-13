@@ -79,6 +79,7 @@ internal class FeedWatch(
         is RtspException -> "RTSP"
         is CameraHttpException -> "HTTP $status"
         is CameraUnreachableException -> cause?.described() ?: "unreachable"
+        is DefaultCameraFeedRepository.NetworkMoved -> "another network"
         else -> cause(this)
     }
 

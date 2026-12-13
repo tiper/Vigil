@@ -60,7 +60,8 @@ class FeedWatchTest {
         watch.failed(FeedFailure.Busy, RtspException("503 from rtsp://192.0.2.5/live", RtspException.Reason.Busy))
         watch.failed(FeedFailure.NotFound, CameraHttpException(404))
         watch.failed(FeedFailure.Unreachable, CameraUnreachableException(IllegalStateException("192.0.2.5")))
-        assertEquals(listOf("RTSP", "HTTP 404", "IllegalStateException"), events.filterIsInstance<FeedEvent.Failed>().map { it.cause })
+        watch.failed(FeedFailure.Dropped, DefaultCameraFeedRepository.NetworkMoved())
+        assertEquals(listOf("RTSP", "HTTP 404", "IllegalStateException", "another network"), events.filterIsInstance<FeedEvent.Failed>().map { it.cause })
     }
 
     @Test

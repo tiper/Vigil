@@ -58,14 +58,11 @@ class FeedJournalTest {
 
     @Test
     fun aStateThatCameBackIsSaidAgainNotFoldedAboveTheOneBetween() {
-        journal.record(FeedEvent.NetworkChanged("Wi-Fi"))
-        journal.record(FeedEvent.NetworkChanged("mobile data"))
-        journal.record(FeedEvent.NetworkChanged("Wi-Fi"))
         journal.record(FeedEvent.Connecting("rtsp:554#1a2b"))
         journal.record(FeedEvent.Closed("rtsp:554#1a2b"))
         journal.record(FeedEvent.Connecting("rtsp:554#1a2b"))
         assertEquals(
-            listOf("network: Wi-Fi", "network: mobile data", "network: Wi-Fi", "rtsp:554#1a2b connecting", "rtsp:554#1a2b closed, nobody watching", "rtsp:554#1a2b connecting"),
+            listOf("rtsp:554#1a2b connecting", "rtsp:554#1a2b closed, nobody watching", "rtsp:554#1a2b connecting"),
             journal.lines().map { it.substringAfter(' ') },
         )
     }
@@ -102,7 +99,7 @@ class FeedJournalTest {
             FeedEvent.DecoderStarted("c2.android.avc.decoder", 1920, 1080),
             FeedEvent.DecoderFailed("c2.android.avc.decoder", "IllegalStateException"),
             FeedEvent.DecoderReleased("c2.android.avc.decoder", showedPictures = false),
-            FeedEvent.NetworkChanged("Wi-Fi, VPN"),
+            FeedEvent.NetworkMoved,
         )
         val journal = FeedJournal(capacity = 10, clock = clock)
         events.forEach(journal::record)
@@ -113,7 +110,7 @@ class FeedJournalTest {
                 "decoder c2.android.avc.decoder started, 1920x1080",
                 "decoder c2.android.avc.decoder failed: IllegalStateException",
                 "decoder c2.android.avc.decoder released without showing a picture",
-                "network: Wi-Fi, VPN",
+                "this device moved to another network",
             ),
             journal.lines().map { it.substringAfter(' ') },
         )

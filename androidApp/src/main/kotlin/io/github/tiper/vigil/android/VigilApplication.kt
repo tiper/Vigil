@@ -2,7 +2,6 @@ package io.github.tiper.vigil.android
 
 import android.app.Application
 import io.github.tiper.vigil.android.devicecamera.DeviceCameraService
-import io.github.tiper.vigil.android.diagnostics.NetworkKinds
 import io.github.tiper.vigil.android.shortcuts.CameraShortcuts
 import io.github.tiper.vigil.android.watch.WatchService
 import io.github.tiper.vigil.android.widget.CameraWidgets
@@ -22,6 +21,5 @@ class VigilApplication : Application() {
         DeviceCameraService.follow(graph, this)
         CameraShortcuts.follow(graph, this)
         CameraWidgets.follow(graph, this)
-        NetworkKinds.follow(this)
     }
 }

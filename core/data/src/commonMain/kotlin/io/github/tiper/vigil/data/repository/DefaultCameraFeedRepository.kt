@@ -15,6 +15,8 @@ import io.github.tiper.vigil.data.remote.CameraHttpException
 import io.github.tiper.vigil.data.rtsp.rtspConnector
 import io.github.tiper.vigil.data.rtsp.rtspPlaybackUrl
 import io.github.tiper.vigil.domain.diagnostics.Diagnostics
+import io.github.tiper.vigil.domain.diagnostics.FeedEvent
+import io.github.tiper.vigil.domain.diagnostics.FeedJournal
 import io.github.tiper.vigil.domain.diagnostics.feedLabel
 import io.github.tiper.vigil.domain.model.AudioChunk
 import io.github.tiper.vigil.domain.model.Camera
@@ -68,6 +70,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onCompletion
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
@@ -104,6 +107,7 @@ internal class DefaultCameraFeedRepository(
     @OptIn(FlowPreview::class)
     private val networkMoves: SharedFlow<Unit> = networkChanges.changes()
         .debounce(NETWORK_SETTLE)
+        .onEach { FeedJournal.shared.record(FeedEvent.NetworkMoved) }
         // Kept a while past the last watcher, so connections taking turns don't register again each time.
         .shareIn(scope, SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000))
 
@@ -340,7 +344,7 @@ internal class DefaultCameraFeedRepository(
     private data class Refusal(val failure: FeedFailure, val until: TimeMark)
 
     /** Ends a connection that this device's move to another network may have left behind. */
-    private class NetworkMoved : Exception("This device moved to another network")
+    internal class NetworkMoved : Exception("This device moved to another network")
 
     internal companion object {
         /** A picture, and that it has stalled, if it has. */

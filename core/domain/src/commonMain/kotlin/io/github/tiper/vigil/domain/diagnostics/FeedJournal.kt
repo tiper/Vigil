@@ -33,8 +33,8 @@ sealed interface FeedEvent {
     /** How many watch this device's own camera. */
     data class Viewers(val count: Int) : FeedEvent
 
-    /** The way this device reaches the network now, by kind alone: "Wi-Fi, VPN", "none". */
-    data class NetworkChanged(val transports: String) : FeedEvent
+    /** This device moved to another network, once the burst of callbacks that says so settled. */
+    data object NetworkMoved : FeedEvent
 }
 
 /**
@@ -109,7 +109,7 @@ private val FeedEvent.subject: String
         is FeedEvent.DecoderFailed -> "fail $decoder"
         is FeedEvent.DecoderReleased -> "release $decoder"
         is FeedEvent.Viewers -> "viewers"
-        is FeedEvent.NetworkChanged -> "network"
+        FeedEvent.NetworkMoved -> "network"
     }
 
 private fun FeedEvent.describe(): String = when (this) {
@@ -123,7 +123,7 @@ private fun FeedEvent.describe(): String = when (this) {
     is FeedEvent.DecoderFailed -> "decoder $decoder failed: $cause"
     is FeedEvent.DecoderReleased -> "decoder $decoder released" + if (showedPictures) "" else " without showing a picture"
     is FeedEvent.Viewers -> "phone camera viewers: $count"
-    is FeedEvent.NetworkChanged -> "network: $transports"
+    FeedEvent.NetworkMoved -> "this device moved to another network"
 }
 
 /** "1.2 s" under ten seconds, "12 s" under a minute, then "3 min 4 s" and "2 h 5 min". */
