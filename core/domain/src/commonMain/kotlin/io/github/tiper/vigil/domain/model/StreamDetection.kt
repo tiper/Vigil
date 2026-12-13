@@ -5,6 +5,7 @@ data class DetectedStream(
     val source: StreamSource,
     /** The ONVIF profile's name, or the brand whose address matched; `null` if the camera didn't say. */
     val name: String?,
+    /** Whether grids can show it in place of its channel's first stream: a smaller one, not known to play badly. */
     val isSubStream: Boolean = false,
     val width: Int? = null,
     val height: Int? = null,
@@ -13,6 +14,8 @@ data class DetectedStream(
     val channel: String? = null,
     /** The sign-in the camera gave with the stream's address, for a user who typed none. */
     val credentials: Credentials? = null,
+    /** How it did when tried; `null` for one nobody tried, such as one there was no time left for. */
+    val trial: StreamTrial? = null,
 )
 
 /** [this] split by channel, each main stream first; a camera's streams make one channel. */
@@ -48,11 +51,11 @@ fun OnvifDevice.streams(playsRtsp: Boolean): List<DetectedStream> {
 
 /** What looking for a camera's streams found. */
 sealed interface StreamDetection {
-    /**
-     * @param streams best first: the main stream, then smaller ones.
-     * @param camera what the camera calls itself, if it said.
-     */
-    data class Found(val streams: List<DetectedStream>, val camera: String? = null) : StreamDetection
+    /** What the camera says it is, when it answered and said. */
+    val model: CameraModel? get() = null
+
+    /** @param streams best first: the main stream, then smaller ones. */
+    data class Found(val streams: List<DetectedStream>, override val model: CameraModel? = null) : StreamDetection
 
     data object WrongCredentials : StreamDetection
 
@@ -65,8 +68,18 @@ sealed interface StreamDetection {
     /** The camera streams video Vigil can't play yet, such as H.265. */
     data class UnsupportedCodec(val codec: String) : StreamDetection
 
-    /** The camera answered, but not at any address Vigil knows. */
-    data object NotFound : StreamDetection
+    /**
+     * The camera answered and turned Vigil away, so nothing else was asked of it: [failure] is
+     * [FeedFailure.NotAllowed] or [FeedFailure.Busy].
+     */
+    data class TurnedAway(val failure: FeedFailure) : StreamDetection
+
+    /**
+     * The camera answered, but not at any address Vigil knows.
+     *
+     * @param model what it says it is, if it said.
+     */
+    data class NotFound(override val model: CameraModel? = null) : StreamDetection
 }
 
 /** What an RTSP address offers. */
@@ -77,6 +90,12 @@ sealed interface RtspProbeResult {
     }
 
     data object Unauthorized : RtspProbeResult
+
+    /** The camera knows the user but won't let them watch, or has locked them out for a while. */
+    data object Forbidden : RtspProbeResult
+
+    /** The camera can't take another viewer now. */
+    data object Busy : RtspProbeResult
 
     data object NotFound : RtspProbeResult
 

@@ -75,12 +75,8 @@ internal fun ConnectionFields(state: CameraEditorUiState, viewModel: CameraEdito
             onValueChange = { url -> onChange { it.copy(url = url) } },
             label = { Text(stringResource(Res.string.field_url)) },
             placeholder = { Text(form.protocol.urlHint) },
-            isError = state.errors.any { it == ValidationError.InvalidUrl || it == ValidationError.UrlSchemeMismatch },
-            supportingText = errorText(
-                state.errors,
-                ValidationError.InvalidUrl to stringResource(Res.string.error_url_invalid),
-                ValidationError.UrlSchemeMismatch to stringResource(Res.string.error_url_scheme, form.protocol.label),
-            ),
+            isError = streamFieldError(state, StreamRole.FullScreen) != null,
+            supportingText = streamFieldError(state, StreamRole.FullScreen)?.let { { Text(it) } },
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
             modifier = Modifier.fillMaxWidth(),
@@ -91,15 +87,8 @@ internal fun ConnectionFields(state: CameraEditorUiState, viewModel: CameraEdito
                 onValueChange = { url -> onChange { it.copy(previewUrl = url) } },
                 label = { Text(stringResource(Res.string.field_preview_url)) },
                 placeholder = { Text(form.protocol.urlHint) },
-                isError = ValidationError.InvalidPreviewUrl in state.errors,
-                supportingText = {
-                    Text(
-                        stringResource(
-                            if (ValidationError.InvalidPreviewUrl in state.errors) Res.string.error_preview_url_invalid
-                            else Res.string.field_preview_url_body,
-                        ),
-                    )
-                },
+                isError = streamFieldError(state, StreamRole.Grids) != null,
+                supportingText = { Text(streamFieldError(state, StreamRole.Grids) ?: stringResource(Res.string.field_preview_url_body)) },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                 modifier = Modifier.fillMaxWidth(),
@@ -155,6 +144,23 @@ internal fun ConnectionFields(state: CameraEditorUiState, viewModel: CameraEdito
     } else if (state.isNew) {
         TextButton(onClick = { viewModel.setAdvanced(false) }) { Text(stringResource(Res.string.simple_address)) }
     }
+}
+
+/**
+ * What's wrong with a stream's field, in red under it: the address it was given doesn't do, or
+ * detection couldn't find the stream and the field is still empty. `null` for nothing.
+ */
+@Composable
+internal fun streamFieldError(state: CameraEditorUiState, role: StreamRole): String? {
+    val invalid = when (role) {
+        StreamRole.FullScreen -> when {
+            ValidationError.InvalidUrl in state.errors -> stringResource(Res.string.error_url_invalid)
+            ValidationError.UrlSchemeMismatch in state.errors -> stringResource(Res.string.error_url_scheme, state.form.protocol.label)
+            else -> null
+        }
+        StreamRole.Grids -> stringResource(Res.string.error_preview_url_invalid).takeIf { ValidationError.InvalidPreviewUrl in state.errors }
+    }
+    return invalid ?: stringResource(role.unfoundWarning).takeIf { state.isMissing(role) }
 }
 
 private fun errorText(

@@ -8,7 +8,7 @@ Frames come from ffmpeg's test pattern, so ffmpeg must be on PATH.
 
     MJPEG:    http://localhost:8081/video.mjpg
     Snapshot: http://localhost:8081/snapshot.jpg
-    RTSP:     rtsp://localhost:8654/main  (any path; TCP or UDP; AAC sound, G.711 on /pcmu, Opus on /opus)
+    RTSP:     rtsp://localhost:8654/main  (any path, or only --only-paths; TCP or UDP; AAC sound, G.711 on /pcmu, Opus on /opus)
     Speaker:  --backchannel or --yi-hack; /speaker-log says what it was sent
     ONVIF:    http://localhost:8081/onvif/device_service  (user admin, password admin)
 
@@ -612,6 +612,7 @@ def main():
     parser.add_argument("--vehicles", action="store_true", help="say that it saw a vehicle, turn about with the rest")
     parser.add_argument("--reference-parameters", action="store_true", help="tell event subscriptions apart by a WS-Addressing reference parameter, as Axis does")
     parser.add_argument("--rtsp-port", type=int, default=8654, help="0 turns the RTSP server off")
+    parser.add_argument("--only-paths", help="comma-separated RTSP paths to serve, with any query; every other path is 404, ONVIF's too")
     parser.add_argument("--rtsps-port", type=int, default=0, help="also serve RTSP over TLS here, with a self-signed certificate")
     parser.add_argument("--yi-hack", action="store_true", help="answer as yi-hack firmware, with its speaker.sh")
     parser.add_argument("--backchannel", action="store_true", help="have a speaker on ONVIF's RTSP audio back channel, in G.711")
@@ -634,7 +635,8 @@ def main():
     RTSP_PORT = args.rtsp_port
     Handler.yi_hack = args.yi_hack
     if args.rtsp_port:
-        rtsp_server = RtspServer(args.rtsp_port, backchannel=args.backchannel, speaker_log=speaker_log, tls_port=args.rtsps_port, crying=args.crying)
+        rtsp_server = RtspServer(args.rtsp_port, backchannel=args.backchannel, speaker_log=speaker_log, tls_port=args.rtsps_port, crying=args.crying,
+                                  only_paths=args.only_paths.split(",") if args.only_paths else None)
         threading.Thread(target=rtsp_server.serve_forever, daemon=True).start()
         print(f"RTSP (H.264) on rtsp://localhost:{args.rtsp_port}/main", flush=True)
     Handler.frames = render_frames()

@@ -9,11 +9,14 @@ import io.github.tiper.vigil.data.network.deviceAddresses
 import io.github.tiper.vigil.data.network.otherNetwork
 import io.github.tiper.vigil.data.platform.IoDispatcher
 import io.github.tiper.vigil.data.rtsp.playsRtsp
+import io.github.tiper.vigil.data.rtsp.tryOut
 import io.github.tiper.vigil.domain.diagnostics.Diagnostics
 import io.github.tiper.vigil.domain.model.Credentials
 import io.github.tiper.vigil.domain.model.FeedFailure
 import io.github.tiper.vigil.domain.model.RtspProbeResult
+import io.github.tiper.vigil.domain.model.StreamTrial
 import io.github.tiper.vigil.domain.repository.RtspProbeRepository
+import io.github.tiper.vigil.domain.service.KeyframeDecoder
 import io.github.tiper.vigil.rtsp.RtspClient
 import io.github.tiper.vigil.rtsp.RtspConnector
 import io.github.tiper.vigil.rtsp.RtspProbe
@@ -29,6 +32,7 @@ import kotlinx.coroutines.withContext
 internal class DefaultRtspProbeRepository(
     private val connector: RtspConnector?,
     @param:IoDispatcher private val ioDispatcher: CoroutineDispatcher,
+    private val keyframes: KeyframeDecoder,
 ) : RtspProbeRepository {
     override val isSupported: Boolean get() = connector != null
 
@@ -40,7 +44,11 @@ internal class DefaultRtspProbeRepository(
             when (val probe = withContext(ioDispatcher) { client.probe() }) {
                 is RtspProbe.Video -> RtspProbeResult.Video(probe.codec, probe.width, probe.height)
                 RtspProbe.Unauthorized -> RtspProbeResult.Unauthorized
-                is RtspProbe.NotFound -> RtspProbeResult.NotFound
+                is RtspProbe.NotFound -> when (probe.status) {
+                    403 -> RtspProbeResult.Forbidden
+                    453, 503 -> RtspProbeResult.Busy
+                    else -> RtspProbeResult.NotFound
+                }
             }
         } catch (e: TimeoutCancellationException) {
             unreachable(url, "The camera didn't answer", FeedFailure.Unreachable)
@@ -49,6 +57,13 @@ internal class DefaultRtspProbeRepository(
         } catch (e: Exception) {
             unreachable(url, e.message ?: e::class.simpleName.orEmpty(), e.connectFailure() ?: FeedFailure.Unreachable)
         }
+    }
+
+    override suspend fun tryOut(url: String, credentials: Credentials?): StreamTrial? {
+        // Shorter than the wait for a first picture, so that only a camera that's there runs that out.
+        val client = RtspClient(url, credentials?.username, credentials?.password, checkNotNull(connector), timeout = 8.seconds)
+        return withContext(ioDispatcher) { client.tryOut(keyframes) }
+            .also { if (it !is StreamTrial.Played) Diagnostics.note("probe", "A stream didn't play: $it") }
     }
 
     private fun unreachable(url: String, reason: String, failure: FeedFailure): RtspProbeResult {

@@ -155,6 +155,10 @@ internal fun FeedProblem(
 @Composable
 fun FeedFailure.title(): String = stringResource(words().title)
 
+/** What to do about it. */
+@Composable
+fun FeedFailure.hint(): String = stringResource(words().hint)
+
 private class FailureWords(val icon: ImageVector, val title: StringResource, val hint: StringResource)
 
 private fun FeedFailure.words(): FailureWords = when (this) {

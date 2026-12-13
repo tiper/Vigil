@@ -18,12 +18,16 @@ fun signIn(address: String): Credentials? {
     return Credentials(userInfo.substringBefore(':').percentDecoded(), userInfo.substringAfter(':', "").percentDecoded())
 }
 
-/** The path in a pasted RTSP address, like `/Streaming/Channels/101`; `null` for a bare address. */
+/**
+ * The path in a pasted RTSP address, with any query, like `/Streaming/Channels/101` or `/?inst=1`;
+ * `null` for a bare address.
+ */
 fun rtspPath(address: String): String? {
     val trimmed = address.trim()
     if (!trimmed.startsWith("rtsp://", ignoreCase = true) && !trimmed.startsWith("rtsps://", ignoreCase = true)) return null
     val rest = trimmed.substringAfter("://")
-    return rest.indexOf('/').takeIf { it >= 0 }?.let { rest.substring(it) }?.takeIf { it.length > 1 }
+    val path = rest.indexOfFirst { it == '/' || it == '?' }.takeIf { it >= 0 }?.let { rest.substring(it) } ?: return null
+    return (if (path.startsWith('?')) "/$path" else path).takeIf { it.length > 1 }
 }
 
 private fun String.percentDecoded(): String = runCatching {

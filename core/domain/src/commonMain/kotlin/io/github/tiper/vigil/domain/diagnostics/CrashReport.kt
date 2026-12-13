@@ -39,36 +39,23 @@ object CrashReport {
 
     /** A new issue with [report] filled in, cut from the end when the address would be too long. */
     fun issueUrl(report: String): String {
-        val start = "$NEW_ISSUE&title=${encode(title(report))}&report="
+        val start = "$NEW_ISSUE&title=${urlEncoded(title(report))}&report="
         val cut = "\n(cut)"
-        val full = encode(report)
+        val full = urlEncoded(report)
         if (start.length + full.length <= MAX_URL) return start + full
-        val room = MAX_URL - start.length - encode(cut).length
+        val room = MAX_URL - start.length - urlEncoded(cut).length
         val kept = StringBuilder()
         var length = 0
         for (c in report) {
-            val encoded = encode(c.toString())
+            val encoded = urlEncoded(c.toString())
             if (length + encoded.length > room) break
             kept.append(c)
             length += encoded.length
         }
         // A lone half of a surrogate pair would encode as garbage.
         if (kept.isNotEmpty() && kept.last().isHighSurrogate()) kept.setLength(kept.length - 1)
-        return start + encode(kept.toString() + cut)
+        return start + urlEncoded(kept.toString() + cut)
     }
-
-    private fun encode(text: String): String = buildString {
-        for (byte in text.encodeToByteArray()) {
-            val c = byte.toInt() and 0xFF
-            if (c.toChar().isLetterOrDigit() && c < 0x80 || c.toChar() in "-._~") {
-                append(c.toChar())
-            } else {
-                append('%').append(HEX[c shr 4]).append(HEX[c and 0xF])
-            }
-        }
-    }
-
-    private const val HEX = "0123456789ABCDEF"
 }
 
 /** Where the last crash's report waits for the user. */
@@ -81,3 +68,17 @@ interface CrashRepository {
 
     suspend fun forget()
 }
+
+/** [text] as it goes in a URL's query, every byte but the unreserved ones escaped. */
+internal fun urlEncoded(text: String): String = buildString {
+    for (byte in text.encodeToByteArray()) {
+        val c = byte.toInt() and 0xFF
+        if (c.toChar().isLetterOrDigit() && c < 0x80 || c.toChar() in "-._~") {
+            append(c.toChar())
+        } else {
+            append('%').append(HEX[c shr 4]).append(HEX[c and 0xF])
+        }
+    }
+}
+
+private const val HEX = "0123456789ABCDEF"

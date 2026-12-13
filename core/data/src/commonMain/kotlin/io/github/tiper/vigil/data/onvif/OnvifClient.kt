@@ -69,6 +69,7 @@ internal class OnvifClient(private val soap: OnvifSoapClient) {
             manufacturer = info.await()?.child("Manufacturer")?.text?.ifEmpty { null },
             model = info.await()?.child("Model")?.text?.ifEmpty { null },
             profiles = found,
+            firmware = info.await()?.child("FirmwareVersion")?.text?.trim()?.ifEmpty { null },
         )
     }
 

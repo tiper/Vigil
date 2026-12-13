@@ -11,15 +11,19 @@ import io.github.tiper.vigil.domain.model.OnvifBinding
 import io.github.tiper.vigil.domain.model.OnvifDevice
 import io.github.tiper.vigil.domain.model.OnvifProfile
 import io.github.tiper.vigil.domain.model.RecordingMode
+import io.github.tiper.vigil.domain.model.RtspProbeResult
 import io.github.tiper.vigil.domain.model.SoundSensitivity
 import io.github.tiper.vigil.domain.model.StreamDetection
 import io.github.tiper.vigil.domain.model.StreamSource
+import io.github.tiper.vigil.domain.model.StreamTrial
 import io.github.tiper.vigil.domain.model.WebPtz
 import io.github.tiper.vigil.domain.model.WebPtzBrand
+import io.github.tiper.vigil.domain.repository.RtspProbeRepository
 import io.github.tiper.vigil.domain.usecase.AddCameraChannelsUseCase
 import io.github.tiper.vigil.domain.usecase.DeleteCameraUseCase
 import io.github.tiper.vigil.domain.usecase.DetectCameraStreamsUseCase
 import io.github.tiper.vigil.domain.usecase.FindStreamProblemUseCase
+import io.github.tiper.vigil.domain.usecase.LearnStreamPathsUseCase
 import io.github.tiper.vigil.domain.usecase.FindWebPtzUseCase
 import io.github.tiper.vigil.domain.usecase.GetDetectionKindsUseCase
 import io.github.tiper.vigil.domain.usecase.HearsSoundUseCase
@@ -30,6 +34,7 @@ import io.github.tiper.vigil.domain.usecase.RecordCameraUseCase
 import io.github.tiper.vigil.domain.usecase.RecordingResults
 import io.github.tiper.vigil.domain.usecase.RecordingSupportUseCase
 import io.github.tiper.vigil.domain.usecase.SaveCameraUseCase
+import io.github.tiper.vigil.domain.usecase.SaveCameraUseCase.ValidationError
 import io.github.tiper.vigil.domain.usecase.SetOwnAlertsUseCase
 import io.github.tiper.vigil.domain.usecase.SetRecordingModeUseCase
 import io.github.tiper.vigil.domain.usecase.SetWatchInBackgroundUseCase
@@ -45,6 +50,7 @@ import io.github.tiper.vigil.testing.FakeRtspProbe
 import io.github.tiper.vigil.testing.FakeSettings
 import io.github.tiper.vigil.testing.FakeSound
 import io.github.tiper.vigil.testing.FakeWebPtz
+import io.github.tiper.vigil.testing.InMemoryLearnedPaths
 import io.github.tiper.vigil.testing.camera
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -54,13 +60,16 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
+import io.github.tiper.vigil.domain.model.CameraModel
+import io.github.tiper.vigil.domain.model.StreamPaths
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.async
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -75,7 +84,9 @@ class CameraEditorViewModelTest {
     private val onvif = FakeOnvif()
     private val web = FakeWebPtz()
     private val feeds = FakeFeeds()
+    private var rtsp: RtspProbeRepository = FakeRtspProbe()
     private var decodesVideo = false
+    private val learned = InMemoryLearnedPaths()
 
     @BeforeTest
     fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
@@ -89,7 +100,7 @@ class CameraEditorViewModelTest {
         observeCamera = ObserveCameraUseCase(cameras),
         saveCamera = SaveCameraUseCase(cameras),
         deleteCamera = DeleteCameraUseCase(cameras),
-        detectStreams = DetectCameraStreamsUseCase(onvif, FakeRtspProbe()),
+        detectStreams = DetectCameraStreamsUseCase(onvif, rtsp, learned),
         addChannels = AddCameraChannelsUseCase(SaveCameraUseCase(cameras), FakeRtspProbe()),
         findWebPtz = FindWebPtzUseCase(web),
         getDetectionKinds = GetDetectionKindsUseCase(onvif),
@@ -104,6 +115,7 @@ class CameraEditorViewModelTest {
         setWatchInBackground = SetWatchInBackgroundUseCase(settings),
         takePicture = TakeCameraPictureUseCase(FakeFeeds(ending = true), onvif, FakeKeyframes(decodesVideo)),
         findStreamProblem = FindStreamProblemUseCase(feeds),
+        learnStreamPaths = LearnStreamPathsUseCase(learned),
     )
 
     /** A camera with a main stream and a smaller one for grids. */
@@ -188,6 +200,295 @@ class CameraEditorViewModelTest {
         runCurrent()
         assertEquals(3, opened)
         again.await()
+    }
+
+    @Test
+    fun aSmallerStreamThatDoesNotPlayIsKeptOutOfGrids() = runTest {
+        onvif.device = device
+        rtsp = Playing { if (it.endsWith("/main")) played(1920, 1080) else StreamTrial.NoPicture }
+        val editor = editor()
+        editor.updateForm { it.copy(address = "192.168.1.20") }
+        editor.detect()
+        advanceUntilIdle()
+
+        assertEquals("rtsp://192.168.1.20/main", editor.state.value.form.url)
+        assertEquals("", editor.state.value.form.previewUrl)
+        assertNull(editor.state.value.trying)
+    }
+
+    @Test
+    fun aStreamDetectionJustTriedIsNotOpenedAgainForItsProblem() = runTest {
+        onvif.device = device
+        rtsp = Playing { played(1920, 1080) }
+        feeds.feed = flowOf(CameraFeed.Connecting, CameraFeed.Failed(FeedFailure.WrongPassword))
+        val editor = editor()
+        editor.updateForm { it.copy(address = "192.168.1.20") }
+        editor.detect()
+        advanceUntilIdle()
+        assertNull(editor.streamProblem())
+
+        // An address typed over it is the user's, never tried.
+        editor.updateForm { it.copy(url = "rtsp://192.168.1.20/other") }
+        assertEquals(FeedFailure.WrongPassword, editor.streamProblem())
+    }
+
+    @Test
+    fun theSearchSaysWhichStreamItTriesAndStopsWhenAsked() = runTest {
+        onvif.device = device
+        var letGo = false
+        rtsp = Playing {
+            try {
+                awaitCancellation()
+            } finally {
+                letGo = true
+            }
+        }
+        val editor = editor()
+        editor.updateForm { it.copy(address = "192.168.1.20") }
+        editor.detect()
+        assertEquals(Trying(1, 2), editor.state.value.trying)
+
+        editor.stopDetecting()
+        assertTrue(letGo)
+        assertFalse(editor.state.value.isDetecting)
+        assertNull(editor.state.value.trying)
+        assertNull(editor.state.value.detection)
+    }
+
+    @Test
+    fun whenNothingPlaysBothStreamFieldsAreLeftEmptyAndSaySo() = runTest {
+        // It lists two streams, and neither sends a picture.
+        onvif.device = device
+        rtsp = Playing { StreamTrial.NoPicture }
+        val editor = editor()
+        editor.updateForm { it.copy(address = "192.168.1.20") }
+        editor.detect()
+        advanceUntilIdle()
+
+        val state = editor.state.value
+        assertEquals("", state.form.url)
+        assertEquals("", state.form.previewUrl)
+        assertNull(state.selectedStream)
+        assertTrue(state.isMissing(StreamRole.FullScreen))
+        assertTrue(state.isMissing(StreamRole.Grids))
+        assertEquals(Protocol.Rtsp, state.form.protocol)
+        assertFalse(state.isConnected)
+        // What failed is still listed, with why.
+        assertEquals(2, found(editor).size)
+    }
+
+    @Test
+    fun aCameraThatAnswersAtNoKnownAddressLeavesTheFieldsEmptyToo() = runTest {
+        rtsp = object : RtspProbeRepository {
+            override val isSupported = true
+            override val isPlayable = true
+            override suspend fun probe(url: String, credentials: Credentials?): RtspProbeResult = RtspProbeResult.NotFound
+        }
+        val editor = editor()
+        editor.updateForm { it.copy(address = "192.168.1.20") }
+        editor.detect()
+        advanceUntilIdle()
+
+        val state = editor.state.value
+        assertTrue(state.detection is StreamDetection.NotFound)
+        assertEquals("", state.form.url)
+        assertTrue(state.isMissing(StreamRole.FullScreen))
+        assertTrue(state.isMissing(StreamRole.Grids))
+    }
+
+    @Test
+    fun onlyTheStreamNotFoundIsSaidToBeMissing() = runTest {
+        onvif.device = device
+        rtsp = Playing { if (it.endsWith("/main")) played(1920, 1080) else StreamTrial.NoPicture }
+        val editor = editor()
+        editor.updateForm { it.copy(address = "192.168.1.20") }
+        editor.detect()
+        advanceUntilIdle()
+
+        val state = editor.state.value
+        assertEquals("rtsp://192.168.1.20/main", state.form.url)
+        assertFalse(state.isMissing(StreamRole.FullScreen))
+        assertTrue(state.isMissing(StreamRole.Grids))
+    }
+
+    @Test
+    fun aCameraWithJustOneStreamIsMissingNothing() = runTest {
+        onvif.device = device.copy(profiles = device.profiles.filter { it.token == "main" })
+        rtsp = Playing { played(1920, 1080) }
+        val editor = editor()
+        editor.updateForm { it.copy(address = "192.168.1.20") }
+        editor.detect()
+        advanceUntilIdle()
+
+        assertEquals(emptySet(), editor.state.value.unfound)
+    }
+
+    @Test
+    fun aTypedUrlStaysThroughAnotherSearchAndEndsTheWarning() = runTest {
+        onvif.device = device
+        rtsp = Playing { StreamTrial.NoPicture }
+        val editor = editor()
+        editor.updateForm { it.copy(address = "192.168.1.20") }
+        editor.detect()
+        advanceUntilIdle()
+
+        editor.typeStreamUrl(StreamRole.FullScreen, "rtsp://192.168.1.20/typed")
+        assertFalse(editor.state.value.isMissing(StreamRole.FullScreen))
+        assertTrue(editor.state.value.isConnected)
+        assertEquals("Acme Dome", editor.state.value.form.name)
+        editor.detect()
+        advanceUntilIdle()
+
+        assertEquals("rtsp://192.168.1.20/typed", editor.state.value.form.url)
+        assertFalse(editor.state.value.isMissing(StreamRole.FullScreen))
+        assertTrue(editor.state.value.isMissing(StreamRole.Grids))
+    }
+
+    @Test
+    fun aStreamFilledInByOneSearchGoesWhenTheNextFindsNothing() = runTest {
+        onvif.device = device
+        var playing = true
+        rtsp = Playing { if (playing) played(1920, 1080) else StreamTrial.NoPicture }
+        val editor = editor()
+        editor.updateForm { it.copy(address = "192.168.1.20") }
+        editor.detect()
+        advanceUntilIdle()
+        assertEquals("rtsp://192.168.1.20/main", editor.state.value.form.url)
+
+        playing = false
+        editor.detect()
+        advanceUntilIdle()
+        assertEquals("", editor.state.value.form.url)
+        assertTrue(editor.state.value.isMissing(StreamRole.FullScreen))
+    }
+
+    @Test
+    fun aCameraWithNoStreamCantBeSaved() = runTest {
+        onvif.device = device
+        rtsp = Playing { StreamTrial.NoPicture }
+        val editor = editor()
+        editor.updateForm { it.copy(address = "192.168.1.20", name = "Porch") }
+        editor.detect()
+        advanceUntilIdle()
+
+        editor.save()
+        advanceUntilIdle()
+        assertTrue(ValidationError.InvalidUrl in editor.state.value.errors)
+        assertFalse(editor.state.value.isSaved)
+        assertTrue(cameras.cameras.value.isEmpty())
+    }
+
+    @Test
+    fun aTypedStreamThatPlaysIsLearnedForTheModelWithoutItsAddressOrSignIn() = runTest {
+        onvif.device = device
+        rtsp = Playing { StreamTrial.NoPicture }
+        feeds.feed = flowOf(CameraFeed.PlatformPlayback("rtsp://192.168.1.20/typed"))
+        val editor = editor()
+        editor.updateForm { it.copy(address = "192.168.1.20", username = "admin", password = "hunter22", name = "Porch") }
+        editor.detect()
+        advanceUntilIdle()
+        editor.typeStreamUrl(StreamRole.FullScreen, "rtsp://admin:hunter22@192.168.1.20:8554/live/main?pwd=hunter22")
+        editor.typeStreamUrl(StreamRole.Grids, "rtsp://192.168.1.20:8554/live/sub")
+
+        // Not until the preview has seen it play.
+        assertNull(editor.state.value.pathsToShare)
+        assertNull(editor.streamProblem())
+        val paths = StreamPaths("/live/main?pwd={password}", "/live/sub", 8554)
+        assertEquals(PathsToShare(CameraModel("Acme", "Dome"), paths), editor.state.value.pathsToShare)
+
+        editor.save()
+        advanceUntilIdle()
+        assertEquals(mapOf(CameraModel("Acme", "Dome") to listOf(paths)), learned.all)
+    }
+
+    @Test
+    fun aStreamDetectionFoundIsNeitherSharedNorLearned() = runTest {
+        onvif.device = device
+        rtsp = Playing { played(1920, 1080) }
+        feeds.feed = flowOf(CameraFeed.PlatformPlayback("rtsp://192.168.1.20/main"))
+        val editor = editor()
+        editor.updateForm { it.copy(address = "192.168.1.20") }
+        editor.detect()
+        advanceUntilIdle()
+        assertNull(editor.streamProblem())
+
+        // Vigil finds it again by itself: there's nothing to tell others.
+        assertNull(editor.state.value.pathsToShare)
+        editor.save()
+        advanceUntilIdle()
+        assertTrue(editor.state.value.isSaved)
+        assertTrue(learned.all.isEmpty())
+    }
+
+    @Test
+    fun aStreamChosenAfterItFailedIsTestedAgainAndNeitherSharedNorLearned() = runTest {
+        onvif.device = device
+        rtsp = Playing { url -> if (url.endsWith("/main")) played(1920, 1080) else StreamTrial.NoPicture }
+        feeds.feed = flowOf(CameraFeed.Connecting, CameraFeed.Failed(FeedFailure.NotAllowed))
+        val editor = editor()
+        editor.updateForm { it.copy(address = "192.168.1.20", name = "Porch") }
+        editor.detect()
+        advanceUntilIdle()
+        editor.selectStream(found(editor).single { it.source.url.endsWith("/sub") })
+
+        assertEquals(FeedFailure.NotAllowed, editor.streamProblem())
+        assertNull(editor.state.value.pathsToShare)
+    }
+
+    @Test
+    fun aTypedStreamTheCameraDoesntSayTheModelOfIsNotLearned() = runTest {
+        onvif.device = device.copy(model = null)
+        rtsp = Playing { StreamTrial.NoPicture }
+        feeds.feed = flowOf(CameraFeed.PlatformPlayback("rtsp://192.168.1.20/typed"))
+        val editor = editor()
+        editor.updateForm { it.copy(address = "192.168.1.20", name = "Porch") }
+        editor.detect()
+        advanceUntilIdle()
+        editor.typeStreamUrl(StreamRole.FullScreen, "rtsp://192.168.1.20/typed")
+        editor.streamProblem()
+
+        assertNull(editor.state.value.pathsToShare)
+        editor.save()
+        advanceUntilIdle()
+        assertTrue(learned.all.isEmpty())
+    }
+
+    @Test
+    fun whatWasLearnedIsTriedFirstForTheNextCameraOfTheModel() = runTest {
+        // Its ONVIF addresses are wrong; the user's typed path, learned, is right.
+        onvif.device = device
+        learned.all[CameraModel("Acme", "Dome")] = listOf(StreamPaths("/live/main", "/live/sub"))
+        val described = mutableListOf<String>()
+        rtsp = object : RtspProbeRepository {
+            override val isSupported = true
+            override val isPlayable = true
+            override suspend fun probe(url: String, credentials: Credentials?): RtspProbeResult {
+                described += url
+                return if ("/live/" in url) RtspProbeResult.Video("H264", null, null) else RtspProbeResult.NotFound
+            }
+            override suspend fun tryOut(url: String, credentials: Credentials?): StreamTrial =
+                if (url.endsWith("/live/main")) played(1920, 1080) else if (url.endsWith("/live/sub")) played(640, 360) else StreamTrial.NoPicture
+        }
+        val editor = editor()
+        editor.updateForm { it.copy(address = "192.168.1.20") }
+        editor.detect()
+        advanceUntilIdle()
+
+        assertEquals("rtsp://192.168.1.20:554/live/main", described.first())
+        assertEquals("rtsp://192.168.1.20:554/live/main", editor.state.value.form.url)
+        assertEquals("rtsp://192.168.1.20:554/live/sub", editor.state.value.form.previewUrl)
+        assertEquals(emptySet(), editor.state.value.unfound)
+    }
+
+    private fun played(width: Int, height: Int) =
+        StreamTrial.Played("H264", width, height, 25.0, 250_000, firstPicture = 1.seconds, watched = 4.seconds)
+
+    /** RTSP that does as [trial] says when a stream is tried. */
+    private class Playing(private val trial: suspend (String) -> StreamTrial) : RtspProbeRepository {
+        override val isSupported = true
+        override val isPlayable = true
+        override suspend fun probe(url: String, credentials: Credentials?): RtspProbeResult = RtspProbeResult.NotFound
+        override suspend fun tryOut(url: String, credentials: Credentials?): StreamTrial = trial(url)
     }
 
     @Test

@@ -148,6 +148,7 @@ fun CameraEditorScreen(
                     ConnectionFields(state, viewModel)
                     if (state.isConnected) {
                         CameraPreview(form, viewModel::picture, viewModel::streamProblem)
+                        state.pathsToShare?.let { SharePathsButton(it) }
                         IdentityFields(form, state.errors, viewModel::updateForm)
                         Settings(state, viewModel) { paintingZones = true }
                     }

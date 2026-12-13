@@ -89,6 +89,9 @@ private val retract = shrinkHorizontally(tween(300), Alignment.End) + fadeOut(tw
 
 private val DETAILS_FOR = 5.seconds
 
+/** All of it on one line, as the label opened shows it. */
+fun StreamStats.summary(): String = details() + rates()
+
 private fun StreamStats.details(): String = listOfNotNull(
     codec,
     if (width != null && height != null) "$width×$height" else null,

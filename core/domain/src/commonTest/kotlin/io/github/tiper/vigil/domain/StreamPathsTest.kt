@@ -1,0 +1,143 @@
+package io.github.tiper.vigil.domain
+
+import io.github.tiper.vigil.domain.diagnostics.StreamPathsReport
+import io.github.tiper.vigil.domain.model.CameraBrand
+import io.github.tiper.vigil.domain.model.CameraModel
+import io.github.tiper.vigil.domain.model.Credentials
+import io.github.tiper.vigil.domain.model.StreamPaths
+import io.github.tiper.vigil.domain.model.rtspPath
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** A camera's stream paths, kept and shared with nothing of the camera itself. */
+class StreamPathsTest {
+    private val admin = Credentials("operator", "s3cr3t-pass")
+
+    @Test
+    fun theAddressAndSignInAreLeftOut() {
+        val paths = StreamPaths.of("rtsp://operator:s3cr3t-pass@192.0.2.20:8554/live/main", "rtsp://192.0.2.20:8554/live/sub", admin)
+
+        assertEquals(StreamPaths("/live/main", "/live/sub", 8554), paths)
+    }
+
+    @Test
+    fun theUsualPortIsntKept() {
+        assertEquals(StreamPaths("/stream1"), StreamPaths.of("rtsp://camera.local/stream1", null, null))
+        assertEquals(StreamPaths("/"), StreamPaths.of("rtsp://192.0.2.5:554", "", null))
+        assertEquals(StreamPaths("/?inst=1"), StreamPaths.of("rtsp://192.0.2.5?inst=1", null, null))
+        // Detection tries a pasted one the same way.
+        assertEquals("/?inst=1", rtspPath("rtsp://192.0.2.5?inst=1"))
+        assertEquals(null, rtspPath("rtsp://192.0.2.5/"))
+    }
+
+    @Test
+    fun aSignInInTheAddressBecomesPlaceholders() {
+        val query = StreamPaths.of("rtsp://192.0.2.5/videostream.cgi?user=operator&pwd=s3cr3t-pass&ch=1", null, admin)
+        assertEquals("/videostream.cgi?user={user}&pwd={password}&ch=1", query?.main)
+
+        // Some recorders put it in the path, and passwords have underscores too.
+        val path = StreamPaths.of("rtsp://192.0.2.5/user=operator_password=pa_ss_channel=1_stream=0.sdp", null, Credentials("operator", "pa_ss"))
+        assertEquals("/user={user}_password={password}_channel=1_stream=0.sdp", path?.main)
+
+        // One the user didn't type is still never kept.
+        assertEquals("/live?password={password}", StreamPaths.of("rtsp://192.0.2.5/live?password=other", null, null)?.main)
+    }
+
+    @Test
+    fun theCamerasOwnAddressInThePathBecomesAPlaceholder() {
+        assertEquals("/{host}/live", StreamPaths.of("rtsp://192.0.2.5/192.0.2.5/live", null, null)?.main)
+        // Only where it's the whole of a part: a camera named like a path's word keeps the path.
+        assertEquals("/cam/realmonitor?channel=1", StreamPaths.of("rtsp://cam/cam/realmonitor?channel=1", null, null)?.main)
+    }
+
+    @Test
+    fun aSignInWithNoUserNameIsStillTakenOut() {
+        // Typed in the address, or a password-only camera.
+        assertEquals(
+            "/user={user}_password={password}_channel=1_stream=0.sdp",
+            StreamPaths.of("rtsp://admin:pa_ss@192.0.2.5/user=admin_password=pa_ss_channel=1_stream=0.sdp", null, null)?.main,
+        )
+        assertEquals("/live?pwd={password}", StreamPaths.of("rtsp://192.0.2.5/live?pwd=pa_ss", null, Credentials("", "pa_ss"))?.main)
+    }
+
+    @Test
+    fun pathsThatMayStillHoldASignInArentKept() {
+        // Where a password Vigil wasn't told ends can't be known: an underscore may be part of it.
+        assertNull(StreamPaths.of("rtsp://192.0.2.5/user=admin_password=ab_cd_channel=1.sdp", null, null))
+        // A query's field ends where the next begins, so it's taken out whole.
+        assertEquals("/live?password={password}&ch=1", StreamPaths.of("rtsp://192.0.2.5/live?password=a_b&ch=1", null, null)?.main)
+        // Too short a password to swap out everywhere, which shows up in the path.
+        assertNull(StreamPaths.of("rtsp://192.0.2.5/Streaming/Channels/101", null, Credentials("admin", "10")))
+        assertEquals(StreamPaths("/live/main"), StreamPaths.of("rtsp://192.0.2.5/live/main", null, Credentials("admin", "9z")))
+        // Nor anything that points at a device: another address, or a MAC.
+        assertNull(StreamPaths.of("rtsp://192.0.2.5/relay/198.51.100.7/live", null, null))
+        assertNull(StreamPaths.of("rtsp://192.0.2.5/live/00:11:22:33:44:55", null, null))
+        // Nor the grid stream's.
+        assertNull(StreamPaths.of("rtsp://192.0.2.5/live", "rtsp://192.0.2.5/sub_password=x_y", null))
+    }
+
+    @Test
+    fun placeholdersAreFilledForAnotherCamera() {
+        val paths = StreamPaths("/live?user={user}&pwd={password}", "/sub", 8554)
+
+        assertEquals("rtsp://198.51.100.9:8554/live?user=admin&pwd=pw", paths.mainUrl("198.51.100.9", 8554, Credentials("admin", "pw")))
+        assertEquals("rtsp://[fe80::1]:554/sub", paths.subUrl("fe80::1", 554, null))
+    }
+
+    @Test
+    fun onlyRtspHasPaths() {
+        assertNull(StreamPaths.of("http://192.0.2.5/video.cgi", null, null))
+        // A smaller stream on another port isn't one the paths can say.
+        assertEquals(StreamPaths("/main"), StreamPaths.of("rtsp://192.0.2.5/main", "rtsp://192.0.2.5:8554/sub", null))
+    }
+
+    @Test
+    fun theSharedIssueHoldsTheModelAndPathsAndNothingElse() {
+        val camera = CameraModel("Acme", "Dome X1", "V5.7.3 build 220112")
+        val paths = StreamPaths.of(
+            "rtsp://operator:s3cr3t-pass@192.0.2.20:8554/live/main?usr=operator&pwd=s3cr3t-pass",
+            "rtsp://operator:s3cr3t-pass@192.0.2.20:8554/live/sub",
+            admin,
+        )!!
+
+        val text = StreamPathsReport.describe(camera, paths)
+        val url = StreamPathsReport.issueUrl(camera, paths)
+
+        assertEquals(
+            """
+            Camera: Acme Dome X1
+            Firmware: V5.7.3 build 220112
+            Full screen: /live/main?usr={user}&pwd={password}
+            Grids: /live/sub
+            RTSP port: 8554
+            """.trimIndent(),
+            text,
+        )
+        assertTrue(url.startsWith("https://github.com/tiper/Vigil/issues/new?template=stream-paths.yml&title=Stream%20paths%3A%20Acme%20Dome%20X1&camera="))
+        for (secret in listOf("192.0.2.20", "192%2E0%2E2", "operator", "s3cr3t")) {
+            assertFalse(secret in text, secret)
+            assertFalse(secret in url, secret)
+        }
+    }
+
+    @Test
+    fun aCameraIsMatchedByItsMakerAndModel() {
+        val catalog = listOf(
+            CameraBrand("Acme", "/acme/main", "/acme/sub", makers = listOf("Acme")),
+            CameraBrand("Acme Dome X1", "/x1", port = 8554, makers = listOf("Acme"), models = listOf("Dome X1")),
+            CameraBrand("Other", "/other", makers = listOf("Other")),
+        )
+
+        // The model's own first, however the firmware writes its name, then the maker's.
+        assertEquals(
+            listOf(StreamPaths("/x1", port = 8554), StreamPaths("/acme/main", "/acme/sub")),
+            CameraBrand.pathsFor(CameraModel("ACME Corp.", "dome-x1"), catalog),
+        )
+        assertEquals(listOf(StreamPaths("/acme/main", "/acme/sub")), CameraBrand.pathsFor(CameraModel("Acme", "Bullet"), catalog))
+        assertEquals(emptyList(), CameraBrand.pathsFor(CameraModel("Nobody", "Dome X1"), catalog))
+        assertEquals("/Streaming/Channels/101", CameraBrand.pathsFor(CameraModel("HIKVISION", "DS-2CD2143G2-I")).first().main)
+    }
+}

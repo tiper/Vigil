@@ -2,6 +2,8 @@ package io.github.tiper.vigil.feature.cameras.editor
 
 import io.github.tiper.vigil.domain.model.BackgroundRecording
 import io.github.tiper.vigil.domain.model.Camera
+import io.github.tiper.vigil.domain.model.Credentials
+import io.github.tiper.vigil.domain.model.CameraModel
 import io.github.tiper.vigil.domain.model.DetectedStream
 import io.github.tiper.vigil.domain.model.Detection
 import io.github.tiper.vigil.domain.model.MotionSettings
@@ -9,11 +11,13 @@ import io.github.tiper.vigil.domain.model.OnvifBinding
 import io.github.tiper.vigil.domain.model.PictureOrientation
 import io.github.tiper.vigil.domain.model.RecordingMode
 import io.github.tiper.vigil.domain.model.StreamDetection
+import io.github.tiper.vigil.domain.model.StreamPaths
 import io.github.tiper.vigil.domain.model.StreamSource
 import io.github.tiper.vigil.domain.model.TalkLoudness
 import io.github.tiper.vigil.domain.model.WebPtz
 import io.github.tiper.vigil.domain.model.canSpotMotion
 import io.github.tiper.vigil.domain.model.isDeviceCameraAddress
+import io.github.tiper.vigil.domain.model.isWorking
 import io.github.tiper.vigil.domain.usecase.SaveCameraUseCase.ValidationError
 
 data class CameraEditorUiState(
@@ -38,8 +42,17 @@ data class CameraEditorUiState(
     /** New cameras start from their IP address; existing ones, and anyone who asks, edit the full stream URL. */
     val isAdvanced: Boolean = !isNew,
     val isDetecting: Boolean = false,
+    /** While detecting, which of the streams found so far is being tried, and how many there are. */
+    val trying: Trying? = null,
     val detection: StreamDetection? = null,
     val selectedStream: DetectedStream? = null,
+    /**
+     * The streams detection looked for and couldn't find, so their fields were left for the
+     * user rather than filled with a guess.
+     */
+    val unfound: Set<StreamRole> = emptySet(),
+    /** The address of the last stream the preview saw play, as the form had it then. */
+    val playedUrl: String? = null,
     /** The camera's ONVIF device, kept from the stored camera so editing the form doesn't unlink it. */
     val onvif: OnvifBinding? = null,
     /** What the camera can tell apart from plain motion, to choose what alerts from. */
@@ -50,7 +63,30 @@ data class CameraEditorUiState(
     val hasChanges: Boolean get() = form != savedForm
 
     /** Whether there's a camera to save: a new one has to be found first. */
-    val isConnected: Boolean get() = isAdvanced || selectedStream != null
+    val isConnected: Boolean get() = isAdvanced || selectedStream != null || form.url.isNotBlank()
+
+    /** Whether to say, under the stream's field, that it couldn't be found. */
+    fun isMissing(role: StreamRole): Boolean = role in unfound && when (role) {
+        StreamRole.FullScreen -> form.url.isBlank()
+        StreamRole.Grids -> form.previewUrl.isBlank()
+    }
+
+    /**
+     * The camera's stream paths, to share for others with its model, once the preview saw them
+     * play: `null` until then, for streams detection finds by itself, or when the camera didn't say what it is.
+     */
+    val pathsToShare: PathsToShare?
+        get() {
+            val model = model?.takeIf { it.isKnown } ?: return null
+            val url = form.url.trim()
+            if (form.protocol != Protocol.Rtsp || url.isEmpty() || url != playedUrl) return null
+            // What detection found, it finds again by itself.
+            if ((detection as? StreamDetection.Found)?.streams.orEmpty().any { it.source.url == url && it.isWorking }) return null
+            return StreamPaths.of(form.url, form.previewUrl, Credentials(form.username.trim(), form.password))?.let { PathsToShare(model, it) }
+        }
+
+    /** What detection learned the camera is, if it said. */
+    val model: CameraModel? get() = detection?.model
 
     /** Whether motion can be spotted on the camera as the form has it. */
     val canSpotMotion: Boolean
@@ -66,6 +102,12 @@ data class CameraEditorUiState(
 }
 
 enum class WebPtzSearch { Searching, NotFound }
+
+/** A camera's stream [paths], and what it is, to share for others with its [model]. */
+data class PathsToShare(val model: CameraModel, val paths: StreamPaths)
+
+/** A camera's two streams: the one shown full screen, and a smaller one for grids. */
+enum class StreamRole { FullScreen, Grids }
 
 enum class Protocol(val label: String, val urlHint: String) {
     Mjpeg("MJPEG", "http://192.168.1.20/video.cgi"),
@@ -120,3 +162,6 @@ internal fun Camera.toForm(recording: RecordingMode, alerts: MotionSettings = mo
     refreshSeconds = ((source as? StreamSource.Snapshot)?.refreshInterval ?: StreamSource.Snapshot.DEFAULT_REFRESH_INTERVAL)
         .inWholeSeconds.toString(),
 )
+
+/** Stream [number], counting from 1, of [of]. */
+data class Trying(val number: Int, val of: Int)
