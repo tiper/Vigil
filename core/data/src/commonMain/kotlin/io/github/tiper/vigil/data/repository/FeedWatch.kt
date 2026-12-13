@@ -6,7 +6,7 @@ import io.github.tiper.vigil.domain.diagnostics.cause
 import io.github.tiper.vigil.domain.model.FeedFailure
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
-import kotlin.time.TimeMark
+import kotlin.time.ComparableTimeMark
 import kotlin.time.TimeSource
 
 /**
@@ -20,14 +20,14 @@ import kotlin.time.TimeSource
 internal class FeedWatch(
     private val feed: String,
     private val cadence: Duration = Duration.ZERO,
-    private val clock: TimeSource = TimeSource.Monotonic,
+    private val clock: TimeSource.WithComparableMarks = TimeSource.Monotonic,
     private val record: (FeedEvent) -> Unit = FeedJournal.shared::record,
 ) {
     private var attempts = 0
-    private var attemptStarted = clock.markNow()
+    private lateinit var attemptStarted: ComparableTimeMark
     private var playing: Playing? = null
 
-    private class Playing(val since: TimeMark) {
+    private class Playing(val since: ComparableTimeMark) {
         var lastPicture = since
     }
 
@@ -44,9 +44,11 @@ internal class FeedWatch(
             this.playing = Playing(clock.markNow())
             return
         }
-        val gap = playing.lastPicture.elapsedNow()
+        // One clock read a picture: this runs for every frame.
+        val now = clock.markNow()
+        val gap = now - playing.lastPicture
         if (gap >= cadence + GAP) record(FeedEvent.Stalled(feed, gap))
-        playing.lastPicture = clock.markNow()
+        playing.lastPicture = now
     }
 
     /** The connection ended with [failure], thrown as [error], or with none when the camera closed it. */

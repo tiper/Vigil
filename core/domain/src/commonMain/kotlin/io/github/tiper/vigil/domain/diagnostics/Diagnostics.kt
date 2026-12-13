@@ -24,7 +24,7 @@ object Diagnostics {
     }
 
     private fun keep(line: String) {
-        val stamped = "${Clock.System.now().toString().substringAfter('T').take(12)} $line"
+        val stamped = "${Clock.System.now().timeOfDay()} $line"
         lines.update { (it + stamped).takeLast(KEPT) }
     }
 }

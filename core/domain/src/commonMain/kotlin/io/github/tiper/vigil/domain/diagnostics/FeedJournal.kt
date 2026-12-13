@@ -1,6 +1,7 @@
 package io.github.tiper.vigil.domain.diagnostics
 
 import io.github.tiper.vigil.domain.model.FeedFailure
+import io.github.tiper.vigil.domain.model.hostAndPort
 import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
@@ -76,12 +77,11 @@ class FeedJournal(private val capacity: Int = CAPACITY, private val clock: Clock
 fun feedLabel(url: String): String {
     val scheme = url.substringBefore("://", "").lowercase()
     val rest = url.substringAfter("://")
-    val authority = rest.substringBefore('/').substringBefore('?').substringAfterLast('@')
-    val host = if (authority.startsWith('[')) authority.substringBefore(']') + "]" else authority.substringBefore(':')
-    val port = authority.removePrefix(host).removePrefix(":").toIntOrNull() ?: DEFAULT_PORTS[scheme]
-    val place = host.lowercase() + rest.removePrefix(rest.substringBefore('/').substringBefore('?'))
+    val authority = rest.substringBefore('/').substringBefore('?')
+    val (host, port) = hostAndPort(authority)
+    val place = host.lowercase() + rest.removePrefix(authority)
     val fingerprint = (place.hashCode() and 0xFFFF).toString(16).padStart(4, '0')
-    return "$scheme:${port ?: "?"}#$fingerprint"
+    return "$scheme:${port ?: DEFAULT_PORTS[scheme] ?: "?"}#$fingerprint"
 }
 
 /** What went wrong, by its kind alone: its message can hold an address or a sign-in. */
@@ -110,10 +110,11 @@ private fun Duration.forLog(): String = when {
     else -> "$inWholeHours h ${inWholeMinutes % 60} min"
 }
 
-private fun Instant.timeOfDay(): String {
+/** "10:00:01.200", in UTC, always the same width: `Instant.toString()` leaves out a fraction of zero. */
+internal fun Instant.timeOfDay(): String {
     val ms = toEpochMilliseconds().mod(86_400_000L)
-    fun two(n: Long) = n.toString().padStart(2, '0')
-    return "${two(ms / 3_600_000)}:${two(ms / 60_000 % 60)}:${two(ms / 1000 % 60)}.${(ms % 1000).toString().padStart(3, '0')}"
+    fun pad(n: Long, width: Int = 2) = n.toString().padStart(width, '0')
+    return "${pad(ms / 3_600_000)}:${pad(ms / 60_000 % 60)}:${pad(ms / 1000 % 60)}.${pad(ms % 1000, 3)}"
 }
 
 /** GitHub takes at most 65,536 characters in an issue, and the log is pasted into one. */
@@ -121,24 +122,17 @@ const val COPIED_LOG_LIMIT = 60_000
 
 /**
  * What Settings > Copy log copies: the version, the [feeds] journal, then the [notes]. When it's
- * too long for an issue, each part loses its oldest lines, the notes first, as they're the longer.
+ * too long for an issue, the part with more lines left loses its oldest, until it fits.
  */
 fun copiedLog(
     version: String?,
     feeds: List<String> = FeedJournal.shared.lines(),
     notes: List<String> = Diagnostics.recent,
 ): String {
-    var feedsFrom = 0
-    var notesFrom = 0
-    fun text() = (listOf("Vigil ${version.orEmpty()}", "Feeds (UTC):") + feeds.drop(feedsFrom) + "Notes (UTC):" + notes.drop(notesFrom)).joinToString("\n")
-    var length = text().length
-    while (length > COPIED_LOG_LIMIT) {
-        // From whichever has more lines left, so neither empties for the other.
-        length -= if (notesFrom < notes.size && (notes.size - notesFrom) >= (feeds.size - feedsFrom)) {
-            notes[notesFrom++].length + 1
-        } else {
-            feeds[feedsFrom++].length + 1
-        }
-    }
+    val feeds = feeds.toMutableList()
+    val notes = notes.toMutableList()
+    fun text() = (listOf("Vigil ${version.orEmpty()}", "Feeds (UTC):") + feeds + "Notes (UTC):" + notes).joinToString("\n")
+    // From whichever has more lines left, so neither empties for the other.
+    while (text().length > COPIED_LOG_LIMIT && (feeds.isNotEmpty() || notes.isNotEmpty())) (if (notes.size >= feeds.size) notes else feeds).removeAt(0)
     return text()
 }
