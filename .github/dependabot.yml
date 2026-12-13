@@ -1,0 +1,55 @@
+# Weekly updates, grouped so that versions that have to move together arrive in one pull request.
+# A dependency joins the first group whose pattern matches its name, so the order matters.
+version: 2
+updates:
+  - package-ecosystem: gradle
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    # Lets a release settle for a week before it's proposed.
+    cooldown:
+      default-days: 7
+    groups:
+      # Metro is a compiler plugin, so it follows Kotlin.
+      kotlin:
+        patterns:
+          - 'org.jetbrains.kotlin:*'
+          - 'org.jetbrains.kotlin.*'
+          - 'dev.zacsweers.metro*'
+      android-gradle-plugin:
+        patterns:
+          - 'com.android*'
+      # Compose Multiplatform and JetBrains' ports of the AndroidX libraries released alongside it.
+      compose:
+        patterns:
+          - 'org.jetbrains.compose*'
+          - 'org.jetbrains.androidx*'
+      androidx:
+        patterns:
+          - 'androidx.*'
+      kotlin-libraries:
+        patterns:
+          - 'org.jetbrains.kotlinx*'
+          - 'io.ktor*'
+      # A major version of anything else gets a pull request of its own.
+      other:
+        patterns:
+          - '*'
+        update-types:
+          - minor
+          - patch
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 2
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns:
+          - '*'
