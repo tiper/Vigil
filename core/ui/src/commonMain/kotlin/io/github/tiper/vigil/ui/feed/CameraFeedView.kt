@@ -301,7 +301,7 @@ private fun HeldPicture(lastPicture: Instant?, trying: Boolean) {
 
 /** What's on screen, and whether the camera is (re)connecting or failed while it stays up. */
 @OptIn(ExperimentalTime::class)
-private data class FeedUiState(
+internal data class FeedUiState(
     val content: FeedContent? = null,
     val connecting: Boolean = content == null,
     val failure: FeedFailure? = null,
@@ -324,7 +324,7 @@ private data class FeedUiState(
         }
 }
 
-private sealed interface FeedContent {
+internal sealed interface FeedContent {
     /** Pictures have started: [LivePicture] holds the newest. */
     data object Live : FeedContent
 

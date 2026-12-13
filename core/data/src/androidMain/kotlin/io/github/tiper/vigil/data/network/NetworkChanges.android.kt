@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import io.github.tiper.vigil.data.PlatformContext
+import io.github.tiper.vigil.domain.diagnostics.Diagnostics
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.conflate
@@ -29,8 +30,12 @@ internal actual fun networkChanges(context: PlatformContext): NetworkChanges {
                     if (network == current) current = null
                 }
             }
-            connectivity.registerDefaultNetworkCallback(callback)
-            awaitClose { connectivity.unregisterNetworkCallback(callback) }
+            // Some builds turn it down, or an app holds too many: feeds still find out by themselves, only later.
+            val registered = runCatching { connectivity.registerDefaultNetworkCallback(callback) }
+                .onFailure { Diagnostics.note("network", "No word on network changes: ${it::class.simpleName}: ${it.message}") }
+                .isSuccess
+            if (!registered) close()
+            awaitClose { if (registered) connectivity.unregisterNetworkCallback(callback) }
         }.conflate()
     }
 }

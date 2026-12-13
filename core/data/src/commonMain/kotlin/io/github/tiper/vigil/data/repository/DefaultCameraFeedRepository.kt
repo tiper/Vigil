@@ -81,6 +81,8 @@ internal class DefaultCameraFeedRepository(
     private val rtspConnector: RtspConnector?,
     @param:IoDispatcher private val ioDispatcher: CoroutineDispatcher,
     private val networkChanges: NetworkChanges,
+    /** How long a connection played, and how long a refusal holds: a test's own clock, in tests. */
+    private val clock: TimeSource = TimeSource.Monotonic,
 ) : CameraFeedRepository {
 
     init {
@@ -132,11 +134,12 @@ internal class DefaultCameraFeedRepository(
             if (stream in feeds) feeds else feeds + (stream to connect(stream).shareSinceKeyframe(scope, replay))
         }.getValue(stream)
         // Each collector drops frames it's too slow for, without holding up the others. A JPEG
-        // stands alone, so only the newest one matters.
+        // stands alone, so only the newest one matters, with room for the replay: a stalled
+        // picture and the word that it stalled, which a late collector must get both of.
         return if (source is StreamSource.Rtsp) {
             feed.withVideoBacklog(capacity = VIDEO_REPLAY + 30)
         } else {
-            feed.buffer(1, BufferOverflow.DROP_OLDEST)
+            feed.buffer(PICTURE_REPLAY, BufferOverflow.DROP_OLDEST)
         }
     }
 
@@ -174,7 +177,7 @@ internal class DefaultCameraFeedRepository(
             var network: String? = null
             val pictures = PictureWatch(stream.source)
             val emitMeasured: suspend (CameraFeed) -> Unit = { item ->
-                val since = playing ?: TimeSource.Monotonic.markNow().also { playing = it }
+                val since = playing ?: clock.markNow().also { playing = it }
                 // A camera that sends a frame and drops isn't back yet.
                 if (since.elapsedNow() >= STEADY) reconnection.lasted()
                 meter.measure(item)?.let { measured -> stats.update { it + (stream to measured) } }
@@ -182,7 +185,6 @@ internal class DefaultCameraFeedRepository(
                 send(item)
             }
             var moved = false
-            var stalled = false
             try {
                 coroutineScope {
                     launch { pictures.watch { send(CameraFeed.Stalled) } }
@@ -209,7 +211,6 @@ internal class DefaultCameraFeedRepository(
                 moved = true
                 Diagnostics.note("stream", "$label: this device moved to another network, connecting again")
             } catch (e: Exception) {
-                stalled = e is PictureWatch.Stalled
                 failure = e.toFeedFailure(stream)
                 certificate = (e as? RtspException)?.certificate
                 network = failure.otherNetwork(stream.source.url)
@@ -225,8 +226,8 @@ internal class DefaultCameraFeedRepository(
             stats.update { it - stream }
             // Only a picture that was up needs saying it's gone; a connection on its way just starts again.
             if (!moved || playing != null) send(CameraFeed.Failed(failure, certificate, network))
-            if (moved || stalled) {
-                // It's on another network, or has waited for pictures long enough already.
+            if (moved) {
+                // It's on another network: worth trying there at once.
                 reconnection.startOver()
                 send(CameraFeed.Connecting)
                 continue
@@ -235,7 +236,7 @@ internal class DefaultCameraFeedRepository(
             // Each refused sign-in counts towards locking the camera's account.
             val wait = if (failure.isSignInRefused) WRONG_PASSWORD_BACKOFF else reconnection.next()
             if (failure.isSignInRefused) {
-                refused.update { it + (stream to Refusal(failure, TimeSource.Monotonic.markNow() + wait)) }
+                refused.update { it + (stream to Refusal(failure, clock.markNow() + wait)) }
                 // However long it played before, what fails after this wait isn't tried again at once.
                 reconnection.startOver()
             }

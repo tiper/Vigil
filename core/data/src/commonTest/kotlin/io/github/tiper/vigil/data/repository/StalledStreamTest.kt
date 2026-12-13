@@ -34,6 +34,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.testTimeSource
 
 /** What a feed does when pictures stop coming on a connection that stays open, and when the network changes. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -74,7 +75,7 @@ class StalledStreamTest {
                 }
             },
         )
-        return DefaultCameraFeedRepository(CameraHttpDataSource(AuthenticatedHttpClients(HttpClient(engine))), rtsp, dispatcher, NetworkChanges { network })
+        return DefaultCameraFeedRepository(CameraHttpDataSource(AuthenticatedHttpClients(HttpClient(engine))), rtsp, dispatcher, NetworkChanges { network }, testTimeSource)
     }
 
     private fun TestScope.watch(feeds: DefaultCameraFeedRepository, source: StreamSource) {
@@ -98,12 +99,29 @@ class StalledStreamTest {
     fun aStreamWhosePicturesStopIsSaidToHaveStalledThenConnectedAgain() = runTest {
         watch(feeds(pictures = 3), mjpeg)
         advanceTimeBy(10.seconds)
-        // The last picture at 200 ms: stalled 2.5 s later, a new connection 6 s after it.
+        // The last picture at 200 ms: stalled 2.5 s later, dropped 6 s after it, and a new
+        // connection after the first wait, as it hadn't played long enough to try at once.
         assertEquals(
-            listOf(0L to "Connecting", 0L to "picture", 2_700L to "Stalled", 6_200L to "failed Dropped", 6_200L to "Connecting", 6_200L to "picture", 8_900L to "Stalled"),
+            listOf(0L to "Connecting", 0L to "picture", 2_700L to "Stalled", 6_200L to "failed Dropped", 7_200L to "Connecting", 7_200L to "picture", 9_900L to "Stalled"),
             seen,
         )
         assertEquals(2, requests)
+    }
+
+    @Test
+    fun aCameraThatStallsOnEveryConnectionIsTriedLessOften() = runTest {
+        watch(feeds(pictures = 3), mjpeg)
+        advanceTimeBy(26.seconds)
+        // Dropped 6 s after each last picture, then 1, 2 and 4 s of waiting, as for any failure.
+        assertEquals(listOf(0L, 7_200L, 15_400L, 25_600L), seen.filter { it.second == "Connecting" }.map { it.first })
+    }
+
+    @Test
+    fun aCameraThatStallsAfterPlayingAWhileIsConnectedAgainAtOnce() = runTest {
+        watch(feeds(pictures = 120), mjpeg)
+        advanceTimeBy(20.seconds)
+        // Twelve seconds of pictures, the last at 11.9 s: dropped 6 s later, and straight back.
+        assertEquals(listOf(0L, 17_900L), seen.filter { it.second == "Connecting" }.map { it.first })
     }
 
     @Test
@@ -174,6 +192,19 @@ class StalledStreamTest {
         advanceTimeBy(1.seconds)
         assertEquals(listOf(0L to "Connecting", 0L to "picture", 2_700L to "Stalled", 3_500L to "failed Dropped", 3_500L to "Connecting", 3_500L to "picture"), seen)
         assertEquals(2, requests)
+    }
+
+    @Test
+    fun aScreenOpenedOnAStalledCameraShowsItsLastPictureAndThatItStalled() = runTest {
+        val feeds = feeds(pictures = 3)
+        watch(feeds, mjpeg)
+        advanceTimeBy(4.seconds)
+        val late = ArrayList<String>()
+        backgroundScope.launch(StandardTestDispatcher(testScheduler)) {
+            feeds.frames(Camera(CameraId("1"), "Door", mjpeg)).collect { late += if (it is CameraFeed.Frame) "picture" else it.toString() }
+        }
+        advanceTimeBy(1.seconds)
+        assertEquals(listOf("picture", "Stalled"), late)
     }
 
     @Test
