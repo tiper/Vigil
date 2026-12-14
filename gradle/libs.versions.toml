@@ -18,6 +18,7 @@ androidx-activity = "1.13.0"
 androidx-car-app = "1.7.0"
 
 android-compileSdk = "37"
+android-compileSdkMinor = "1"
 android-targetSdk = "36"
 android-minSdk = "24"
 
