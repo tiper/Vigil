@@ -1,0 +1,25 @@
+package io.github.tiper.vigil.domain.diagnostics
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+class CopiedLogTest {
+    @Test
+    fun feedsComeBeforeTheNotes() {
+        assertEquals(
+            "Vigil 1.0\nFeeds (UTC):\n10:00:00.000 phone camera viewers: 1\nNotes (UTC):\n10:00:01.000 rtsp: hello",
+            copiedLog("1.0", feeds = listOf("10:00:00.000 phone camera viewers: 1"), notes = listOf("10:00:01.000 rtsp: hello")),
+        )
+    }
+
+    @Test
+    fun theOldestGoSoItFitsAnIssue() {
+        val line = "x".repeat(99)
+        val log = copiedLog("1.0", feeds = List(400) { "feed $it $line" }, notes = List(400) { "note $it $line" })
+        assertTrue(log.length <= COPIED_LOG_LIMIT, "${log.length}")
+        assertTrue("note 399 " in log && "feed 399 " in log, "the newest of each stay")
+        assertTrue("note 0 " !in log && "feed 0 " !in log, "the oldest of each go")
+        assertTrue(log.length > COPIED_LOG_LIMIT - 200, "no more go than needed")
+    }
+}

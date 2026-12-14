@@ -3,6 +3,7 @@ package io.github.tiper.vigil.data.repository
 import io.github.tiper.vigil.data.network.NetworkChanges
 import io.github.tiper.vigil.data.remote.AuthenticatedHttpClients
 import io.github.tiper.vigil.data.remote.CameraHttpDataSource
+import io.github.tiper.vigil.domain.diagnostics.FeedJournal
 import io.github.tiper.vigil.domain.model.Camera
 import io.github.tiper.vigil.domain.model.CameraFeed
 import io.github.tiper.vigil.domain.model.CameraId
@@ -173,6 +174,23 @@ class StalledStreamTest {
         advanceTimeBy(1.seconds)
         assertEquals(2, connections)
     }
+
+    @Test
+    fun aMoveIsSaidOnceInTheFeedJournal() = runTest {
+        val before = journaledMoves()
+        watch(feeds(rtsp = RtspConnector { _, _, _, _ -> connections++; awaitCancellation() }), rtsp)
+        advanceTimeBy(1.seconds)
+        repeat(4) {
+            network.emit(Unit)
+            advanceTimeBy(100.milliseconds)
+        }
+        advanceTimeBy(1.seconds)
+        assertEquals(before + 1, journaledMoves())
+    }
+
+    /** Moves in the shared journal so far, other tests' included: a line, or a line that says how many times. */
+    private fun journaledMoves() = FeedJournal.shared.lines().filter { "moved to another network" in it }
+        .sumOf { line -> Regex(", (\\d+) times").find(line)?.groupValues?.get(1)?.toInt() ?: 1 }
 
     @Test
     fun aStreamThatKeepsPlayingIsLeftAloneWhenTheNetworkChanges() = runTest {

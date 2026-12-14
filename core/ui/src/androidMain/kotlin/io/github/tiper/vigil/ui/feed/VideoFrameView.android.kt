@@ -31,6 +31,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.viewinterop.AndroidView
+import io.github.tiper.vigil.domain.diagnostics.FeedEvent
+import io.github.tiper.vigil.domain.diagnostics.FeedJournal
+import io.github.tiper.vigil.domain.diagnostics.cause
 import io.github.tiper.vigil.domain.model.PictureOrientation
 import io.github.tiper.vigil.video.VideoCodec
 import io.github.tiper.vigil.video.VideoFrame
@@ -215,6 +218,7 @@ private suspend fun decode(
         var newestInputUs = 0L
         var newestArrival = TimeSource.Monotonic.markNow()
         var inBurst = false
+        var pictured = false
 
         /** The decoder's stream, for the log: its size and codec. */
         var stream: String? = null
@@ -228,6 +232,7 @@ private suspend fun decode(
                     // Live: show each picture now. When catching up from a keyframe, skip the old ones.
                     index >= 0 -> {
                         wait = 0
+                        pictured = true
                         decoder.releaseOutputBuffer(index, !inBurst || newestInputUs - info.presentationTimeUs < CATCH_UP_US)
                     }
                     index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> decoder.outputFormat.let { format ->
@@ -284,7 +289,7 @@ private suspend fun decode(
                         }
                         try {
                             parameterSets.changed(frame)?.let { sets ->
-                                codec?.release()
+                                codec?.let { FeedJournal.shared.record(FeedEvent.DecoderReleased(it.name, pictured)); it.release() }
                                 codec = null
                                 val (width, height) = pictureSize(frame.codec, sets[sets.size - 2])
                                 padded = runCatching { paddingBelow(frame.codec, sets[sets.size - 2]) > 0 }.getOrDefault(false)
@@ -294,6 +299,7 @@ private suspend fun decode(
                                 val started = (width.takeIf { it > 0 } ?: 1920) to (height.takeIf { it > 0 } ?: 1080)
                                 stream = "${started.first}x${started.second} ${frame.codec}"
                                 codec = startDecoder(mime, started.first, started.second, surface)
+                                    .also { pictured = false; FeedJournal.shared.record(FeedEvent.DecoderStarted(it.name, width, height)) }
                                 choice.started(started.first, started.second)
                             }
                             val decoder = codec ?: continue // Waiting for a keyframe.
@@ -320,6 +326,7 @@ private suspend fun decode(
                             // No decoder free, or a picture the decoder couldn't handle: a new
                             // decoder, from the latest keyframe. One that was decoding every
                             // frame of a grid tile by choice goes back to keyframes.
+                            FeedJournal.shared.record(FeedEvent.DecoderFailed(codec?.name ?: "starting", cause(e)))
                             codec?.release()
                             codec = null
                             parameterSets.reset()
@@ -335,7 +342,7 @@ private suspend fun decode(
                 }
             }
         } finally {
-            codec?.release()
+            codec?.let { FeedJournal.shared.record(FeedEvent.DecoderReleased(it.name, pictured)); it.release() }
             choice.close()
         }
     }

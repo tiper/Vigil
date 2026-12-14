@@ -1,5 +1,7 @@
 package io.github.tiper.vigil.android.devicecamera
 
+import io.github.tiper.vigil.domain.diagnostics.FeedEvent
+import io.github.tiper.vigil.domain.diagnostics.FeedJournal
 import kotlin.concurrent.Volatile
 
 /**
@@ -22,6 +24,7 @@ internal class CameraNotice(
     fun viewers(count: Int) {
         if (count == shown) return
         shown = count
+        FeedJournal.shared.record(FeedEvent.Viewers(count))
         update(count, false)
     }
 

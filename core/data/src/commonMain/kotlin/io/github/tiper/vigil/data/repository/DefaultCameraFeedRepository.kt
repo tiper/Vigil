@@ -15,6 +15,9 @@ import io.github.tiper.vigil.data.remote.CameraHttpException
 import io.github.tiper.vigil.data.rtsp.rtspConnector
 import io.github.tiper.vigil.data.rtsp.rtspPlaybackUrl
 import io.github.tiper.vigil.domain.diagnostics.Diagnostics
+import io.github.tiper.vigil.domain.diagnostics.FeedEvent
+import io.github.tiper.vigil.domain.diagnostics.FeedJournal
+import io.github.tiper.vigil.domain.diagnostics.feedLabel
 import io.github.tiper.vigil.domain.model.AudioChunk
 import io.github.tiper.vigil.domain.model.Camera
 import io.github.tiper.vigil.domain.model.CameraFeed
@@ -67,9 +70,11 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onCompletion
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -102,6 +107,7 @@ internal class DefaultCameraFeedRepository(
     @OptIn(FlowPreview::class)
     private val networkMoves: SharedFlow<Unit> = networkChanges.changes()
         .debounce(NETWORK_SETTLE)
+        .onEach { FeedJournal.shared.record(FeedEvent.NetworkMoved) }
         // Kept a while past the last watcher, so connections taking turns don't register again each time.
         .shareIn(scope, SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000))
 
@@ -161,6 +167,8 @@ internal class DefaultCameraFeedRepository(
         val reconnection = Reconnection(INITIAL_BACKOFF, MAX_BACKOFF)
         // One client for every attempt, so a reconnect signs in at once the way the camera last accepted.
         val rtsp by lazy { (stream.source as StreamSource.Rtsp).let { rtspClient(it, stream, checkNotNull(rtspConnector)) } }
+        val watch = FeedWatch(feedLabel(stream.source.url), cadence = (stream.source as? StreamSource.Snapshot)?.refreshInterval ?: Duration.ZERO)
+        coroutineContext.job.invokeOnCompletion { watch.closed() }
         while (true) {
             // Watching again doesn't make the camera forgive the last refused sign-in.
             refused.value[stream]?.takeIf { it.until.hasNotPassedNow() }?.let { (failure, until) ->
@@ -176,10 +184,13 @@ internal class DefaultCameraFeedRepository(
             var certificate: String? = null
             var network: String? = null
             val pictures = PictureWatch(stream.source)
+            var error: Exception? = null
+            watch.connecting()
             val emitMeasured: suspend (CameraFeed) -> Unit = { item ->
                 val since = playing ?: clock.markNow().also { playing = it }
                 // A camera that sends a frame and drops isn't back yet.
                 if (since.elapsedNow() >= STEADY) reconnection.lasted()
+                watch.picture()
                 meter.measure(item)?.let { measured -> stats.update { it + (stream to measured) } }
                 pictures.came()
                 send(item)
@@ -209,8 +220,10 @@ internal class DefaultCameraFeedRepository(
                 throw e
             } catch (e: NetworkMoved) {
                 moved = true
+                error = e
                 Diagnostics.note("stream", "$label: this device moved to another network, connecting again")
             } catch (e: Exception) {
+                error = e
                 failure = e.toFeedFailure(stream)
                 certificate = (e as? RtspException)?.certificate
                 network = failure.otherNetwork(stream.source.url)
@@ -223,6 +236,7 @@ internal class DefaultCameraFeedRepository(
                 // Every other failure is the camera's or the network's; this one may be Vigil's.
                 if (failure == FeedFailure.Unsupported) Diagnostics.problem(e, "stream")
             }
+            watch.failed(failure, error)
             stats.update { it - stream }
             // Only a picture that was up needs saying it's gone; a connection on its way just starts again.
             if (!moved || playing != null) send(CameraFeed.Failed(failure, certificate, network))
@@ -330,7 +344,7 @@ internal class DefaultCameraFeedRepository(
     private data class Refusal(val failure: FeedFailure, val until: TimeMark)
 
     /** Ends a connection that this device's move to another network may have left behind. */
-    private class NetworkMoved : Exception("This device moved to another network")
+    internal class NetworkMoved : Exception("This device moved to another network")
 
     internal companion object {
         /** A picture, and that it has stalled, if it has. */
