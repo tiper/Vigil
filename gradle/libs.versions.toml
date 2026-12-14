@@ -1,6 +1,6 @@
 [versions]
 kotlin = "2.5.0"
-agp = "9.4.1"
+agp = "9.5.3"
 desugar = "2.1.5"
 compose-multiplatform = "1.13.0"
 compose-material3 = "1.13.0"
