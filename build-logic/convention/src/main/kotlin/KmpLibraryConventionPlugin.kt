@@ -39,7 +39,11 @@ internal fun Project.configureKmpLibrary(js: Boolean) {
     extensions.configure<KotlinMultiplatformExtension> {
         extensions.configure<KotlinMultiplatformAndroidLibraryTarget> {
             namespace = defaultNamespace
-            compileSdk = libs.version("android-compileSdk").toInt()
+            compileSdk {
+                version = release(libs.version("android-compileSdk").toInt()) {
+                    minorApiLevel = libs.version("android-compileSdkMinor").toInt()
+                }
+            }
             minSdk = libs.version("android-minSdk").toInt()
             withHostTest {}
         }
