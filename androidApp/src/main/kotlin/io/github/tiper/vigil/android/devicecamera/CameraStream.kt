@@ -23,6 +23,7 @@ import io.github.tiper.vigil.domain.model.LightLevel
 import io.github.tiper.vigil.domain.model.DeviceCameraSettings
 import io.github.tiper.vigil.domain.model.chooseMode
 import io.github.tiper.vigil.domain.model.deviceCameraBitRate
+import io.github.tiper.vigil.domain.model.modesForStandIn
 import io.github.tiper.vigil.rtsp.server.RtspServer
 import java.io.IOException
 import kotlin.coroutines.resume
@@ -67,7 +68,9 @@ internal suspend fun <T> againIfSurfaceLost(onLost: (SurfaceLostException) -> Un
 
 /**
  * The device's camera, encoded as H.264 by its own encoder and handed to [server]. The camera
- * draws straight onto the encoder's surface, so no picture passes through the app.
+ * draws straight onto the encoder's surface, so no picture passes through the app, except for a
+ * software encoder, whose pictures the GPU draws again. One stands in, at 480p at most or the
+ * nearest the camera has, when the chip's can't be had or won't start, until the camera next starts.
  *
  * @param lens the camera to use and what it can do, as [CameraCapabilities] knows it, so that
  * waking doesn't ask Android's camera service again; `null` while it can't be asked.
@@ -77,7 +80,7 @@ internal class CameraStream(
     private val settings: DeviceCameraSettings,
     private val server: RtspServer,
     private val lens: () -> CameraCapabilities.Lens?,
-    /** How it streams, once known: the nearest the lens has to what was asked. */
+    /** How it streams, once known: the nearest the lens and its encoder manage to what was asked. */
     private val onStreaming: (DeviceCameraMode) -> Unit,
     /** Where the smaller stream goes, for grids; `null` on a device that serves only the one. */
     private val preview: RtspServer? = null,
@@ -165,17 +168,18 @@ internal class CameraStream(
         val handler = Handler(thread.looper)
         val broken = CompletableDeferred<Nothing>()
         var codec: MediaCodec? = null
-        var surface: Surface? = null
+        var input: EncoderInput? = null
         var camera: CameraDevice? = null
         var meter: ImageReader? = null
         var stillReader: ImageReader? = null
-        var smaller: Pair<Surface, MediaCodec>? = null
+        var smaller: EncoderInput? = null
         try {
             val manager = context.getSystemService(CameraManager::class.java)
             val found = lens() ?: throw CameraUnavailableException("The cameras can't be asked about")
             val id = found.id ?: throw CameraUnavailableException("No camera")
             val characteristics = found.characteristics ?: throw CameraUnavailableException("No camera")
-            codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+            var opened = openAvcEncoder(encodersToTry())
+            codec = opened.codec
             val configurations = characteristics.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
             // Where the camera will hold a picture open for as long as Vigil asks and still meter
             // the gain itself, that's the better way to the same long exposures: a camera left
@@ -192,61 +196,70 @@ internal class CameraStream(
             // Encoders and cameras say they take sizes their hardware then refuses: the Galaxy S6's
             // encoder takes 4K when the camera starts, but not always when switching to it, and its
             // front camera won't record its biggest picture at all. The next smaller size it is.
-            var untried = found.modes
+            fun modes() = if (opened.encoder.standsIn) modesForStandIn(found.modes) else found.modes
+            var untried = modes()
             var streaming: Pair<DeviceCameraMode, CameraCaptureSession>? = null
             while (streaming == null) {
-                val mode = chooseMode(untried, settings.mode) ?: throw CameraUnavailableException("No picture size the camera and encoder both take")
+                val mode = chooseMode(untried, settings.mode)
+                if (mode == null) {
+                    if (opened.others.isEmpty()) throw CameraUnavailableException("No picture size the camera and encoder both take")
+                    // Other apps may have left the chip's encoder too little to run on, at any size.
+                    opened.codec.release()
+                    opened = openAvcEncoder(opened.others)
+                    codec = opened.codec
+                    untried = modes()
+                    continue
+                }
                 val (width, height, frameRate) = mode
                 untried = untried.filter { it.pixels < mode.pixels }
                 try {
-                    codec.setCallback(EncoderOutput(server, broken), handler)
-                    codec.configure(format(width, height, frameRate), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-                } catch (e: IllegalStateException) { // MediaCodec.CodecException
+                    input = opened.start(server, mode, broken, handler)
+                } catch (e: RuntimeException) { // MediaCodec.CodecException, or a size it won't take.
                     Log.w(TAG, "The encoder won't take ${width}x$height", e)
-                    codec.reset()
+                    // One that's gone for good takes no smaller size either.
+                    if (runCatching { opened.codec.reset() }.isFailure) untried = emptyList()
                     continue
                 }
-                val input = codec.createInputSurface().also { surface = it }
-                codec.start()
+                val drawn = input.surface
                 // The camera draws the grid's small pictures itself, on a second encoder, rather
                 // than anything shrinking the big ones afterwards. It is only fed while watched.
                 if (smaller == null) smaller = preview?.let { small ->
                     chooseMode(found.modes, DEVICE_CAMERA_PREVIEW_MODE)?.let { mode ->
-                        startPreview(small, mode, broken, handler)?.also { previewEncoder = it.second }
+                        startPreview(small, mode, broken, handler)?.also { previewEncoder = it.codec }
                     }
                 }
                 runCatching { stillReader?.close() }
                 stillReader = StillCapture.readerFor(configurations, mode)
                 // Stills are the first thing given up: a camera that won't draw them still streams.
-                val session = camera.session(listOfNotNull(input, smaller?.first, meter?.surface, stillReader?.surface), handler)
-                    ?: camera.session(listOfNotNull(input, smaller?.first, meter?.surface), handler)?.also {
+                val session = camera.session(listOfNotNull(drawn, smaller?.surface, meter?.surface, stillReader?.surface), handler)
+                    ?: camera.session(listOfNotNull(drawn, smaller?.surface, meter?.surface), handler)?.also {
                         if (stillReader != null) Log.i(TAG, "The camera won't draw stills as well: snapshots come from the stream instead")
                         stillReader?.close()
                         stillReader = null
                     }
-                    ?: camera.session(listOfNotNull(input, smaller?.first), handler)?.also {
+                    ?: camera.session(listOfNotNull(drawn, smaller?.surface), handler)?.also {
                         if (meter != null) Log.i(TAG, "The camera won't measure the picture: no long exposures")
                         meter?.close()
                         meter = null
                         stillReader?.close()
                         stillReader = null
                     }
-                    ?: camera.session(listOf(input), handler)?.also {
+                    ?: camera.session(listOf(drawn), handler)?.also {
                         if (smaller != null) Log.i(TAG, "The camera won't draw the smaller stream as well: grids get the whole one")
                         stillReader?.close()
                         stillReader = null
-                        smaller?.let { (surface, encoder) ->
-                            surface.release()
-                            runCatching { encoder.release() }
+                        smaller?.let {
+                            it.release()
+                            runCatching { it.codec.release() }
                         }
                         smaller = null
                         previewEncoder = null
                     }
                 if (session == null) {
                     Log.w(TAG, "The camera won't record ${width}x$height")
-                    codec.reset()
                     input.release()
-                    surface = null
+                    input = null
+                    opened.codec.reset()
                     continue
                 }
                 Log.i(TAG, "Streaming ${width}x$height at $frameRate a second, ${deviceCameraBitRate(width, height, frameRate) / 1000} kbit/s")
@@ -255,10 +268,10 @@ internal class CameraStream(
             val (mode, session) = streaming
             encoder = codec
             val control = ExposureControl(
-                settings, characteristics, camera, session, surface!!, meter, longExposure, mode.frameRate, handler,
+                settings, characteristics, camera, session, input!!.surface, meter, longExposure, mode.frameRate, handler,
                 light = { light },
                 lightLevel = { lightLevel },
-                preview = { smaller?.first?.takeIf { previewWanted() } },
+                preview = { smaller?.surface?.takeIf { previewWanted() } },
             )
             exposure = control
             stills = stillReader?.let { StillCapture(camera, session, it, handler) }
@@ -283,10 +296,10 @@ internal class CameraStream(
             previewEncoder = null
             exposure = null
             runCatching { camera?.close() }
-            smaller?.let { (input, codec) ->
-                runCatching { codec.stop() }
-                runCatching { codec.release() }
-                runCatching { input.release() }
+            smaller?.let {
+                runCatching { it.release() }
+                runCatching { it.codec.stop() }
+                runCatching { it.codec.release() }
             }
             stills = null
             drawsStills.value = null
@@ -294,45 +307,61 @@ internal class CameraStream(
             stillReader = null
             runCatching { meter?.close() }
             meter = null
+            runCatching { input?.release() }
             runCatching { codec?.stop() }
             runCatching { codec?.release() }
-            runCatching { surface?.release() }
             thread.quitSafely()
         }
     }
 
     /**
-     * A started encoder for the smaller stream and the surface the camera draws it on, or `null`
-     * where the device won't make a second one: the big stream matters more than the grid's.
+     * A started encoder for the smaller stream, or `null` where the device won't make a second one:
+     * the big stream matters more than the grid's.
      */
-    private fun startPreview(
-        server: RtspServer,
-        mode: DeviceCameraMode,
-        broken: CompletableDeferred<Nothing>,
-        handler: Handler,
-    ): Pair<Surface, MediaCodec>? = runCatching {
-        val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+    private fun startPreview(server: RtspServer, mode: DeviceCameraMode, broken: CompletableDeferred<Nothing>, handler: Handler): EncoderInput? {
+        var encoders = encodersToTry()
+        while (true) {
+            val opened = try {
+                openAvcEncoder(encoders)
+            } catch (e: IOException) {
+                Log.i(TAG, "No second encoder for the smaller stream: grids get the whole one", e)
+                return null
+            }
+            try {
+                val input = opened.start(server, mode, broken, handler)
+                Log.i(TAG, "Grids are served ${mode.width}x${mode.height} at ${mode.frameRate} a second")
+                return input
+            } catch (e: RuntimeException) { // MediaCodec.CodecException, or a size it won't take.
+                Log.i(TAG, "${opened.encoder.name} won't start for the smaller stream", e)
+                opened.codec.release()
+                encoders = opened.others
+            }
+        }
+    }
+
+    /** Starts the encoder on pictures as [mode] has them, and gives what the camera draws them on. */
+    private fun OpenedEncoder<MediaCodec>.start(server: RtspServer, mode: DeviceCameraMode, broken: CompletableDeferred<Nothing>, handler: Handler): EncoderInput {
+        codec.setCallback(EncoderOutput(server, broken), handler)
+        codec.configure(format(mode, paced = encoder.software), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+        val input = EncoderInput(codec, redraws = encoder.software, mode, broken::fail)
         try {
-            codec.setCallback(EncoderOutput(server, broken), handler)
-            codec.configure(format(mode.width, mode.height, mode.frameRate), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-            val surface = codec.createInputSurface()
             codec.start()
-            Log.i(TAG, "Grids are served ${mode.width}x${mode.height} at ${mode.frameRate} a second")
-            surface to codec
         } catch (e: RuntimeException) {
-            codec.release()
+            input.release()
             throw e
         }
-    }.onFailure { Log.i(TAG, "No second encoder for the smaller stream: grids get the whole one", it) }.getOrNull()
+        return input
+    }
 
-    private fun format(width: Int, height: Int, frameRate: Int) = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
+    /** @param paced whether the pictures come at the mode's rate already, as [PictureRedrawer]'s do: choosing among them twice loses too many. */
+    private fun format(mode: DeviceCameraMode, paced: Boolean) = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, mode.width, mode.height).apply {
         setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-        setInteger(MediaFormat.KEY_BIT_RATE, deviceCameraBitRate(width, height, frameRate))
-        setInteger(MediaFormat.KEY_FRAME_RATE, frameRate)
+        setInteger(MediaFormat.KEY_BIT_RATE, deviceCameraBitRate(mode.width, mode.height, mode.frameRate))
+        setInteger(MediaFormat.KEY_FRAME_RATE, mode.frameRate)
         // How long a viewer that fell behind waits to see again.
         setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, KEYFRAME_SECONDS)
         // A camera that can't go as slow as asked: the encoder skips the extra pictures.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) setFloat(MediaFormat.KEY_MAX_FPS_TO_ENCODER, frameRate.toFloat())
+        if (!paced && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) setFloat(MediaFormat.KEY_MAX_FPS_TO_ENCODER, mode.frameRate.toFloat())
     }
 
     private companion object {
@@ -342,6 +371,11 @@ internal class CameraStream(
 
 /** Seconds from one keyframe to the next: how long a viewer that fell behind waits to see again. */
 internal const val KEYFRAME_SECONDS = 2
+
+/** Pictures stopped reaching the encoder: the camera starts over. */
+private fun CompletableDeferred<Nothing>.fail(e: Exception) {
+    completeExceptionally(CameraUnavailableException("Pictures can't be drawn for the encoder", e))
+}
 
 /** Opens the camera. Whatever goes wrong with it after that completes [broken]. */
 @SuppressLint("MissingPermission") // The service doesn't start without it.

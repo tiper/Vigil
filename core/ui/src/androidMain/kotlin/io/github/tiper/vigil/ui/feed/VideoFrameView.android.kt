@@ -392,7 +392,8 @@ private fun decodeCapacity(): Long? {
     }?.takeIf { it > 0 }
 }
 
-private val MediaCodecInfo.isHardware: Boolean
+/** Whether the chip does the work; before Android 10 only Android's own software codecs are known not to, by name. */
+val MediaCodecInfo.isHardware: Boolean
     get() = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
         isHardwareAccelerated
     } else {

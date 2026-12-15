@@ -15,7 +15,7 @@ Nothing has been released yet. This is what Vigil does today.
 - Motion and sound alerts, each device's own, with areas to ignore and quiet hours.
 - Home-screen widgets on Android and iOS, and a camera list with stills in Android Auto.
 - Sync between your devices on the same network, encrypted, with no server.
-- An old Android phone or tablet as a camera, over RTSP and ONVIF, with a smaller stream for grids where its camera will draw both at once.
+- An old Android phone or tablet as a camera, over RTSP and ONVIF, with a smaller stream for grids where its camera will draw both at once. While another app holds the phone's video chip and Android won't take it back, it encodes in software instead, at 480p at most or the nearest its camera has.
 - A phone camera can start again by itself after Android restarts Vigil in the background, on Android 11 and newer: turn on Start again by itself and allow Vigil to display over other apps. It's off unless you turn it on. Without it, the notification asks you to open Vigil, now also on Android 12 and newer, where it used to show nothing.
 - While a phone is a camera, its screen in Vigil and the camera's notification ask for Vigil to be left out of battery optimisation, so the phone doesn't pause it with the screen off and leave viewers connected to nothing. On Huawei, Honor, Xiaomi, Oppo, Realme, Vivo and Samsung phones, the screen also offers the maker's own settings for apps that run in the background, where it finds them.
 - An app lock, and crash reports that stay on the device unless you file them.

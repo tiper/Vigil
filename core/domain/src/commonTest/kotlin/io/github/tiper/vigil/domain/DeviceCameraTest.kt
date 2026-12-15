@@ -25,6 +25,7 @@ import io.github.tiper.vigil.domain.model.newDeviceCameraPassword
 import io.github.tiper.vigil.domain.repository.DeviceCameraRepository
 import io.github.tiper.vigil.domain.usecase.AnnounceDeviceCameraUseCase
 import io.github.tiper.vigil.domain.usecase.UpdateDeviceCameraUseCase
+import io.github.tiper.vigil.domain.model.modesForStandIn
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -396,5 +397,22 @@ class DeviceCameraTest {
             DeviceCameraParameters.controls(mapOf("mode" to "1920x1080@30", "modes" to DeviceCameraParameters.modes(modes))),
         )
         assertEquals(CameraControls.None, DeviceCameraParameters.controls(mapOf("mode" to "big")))
+    }
+
+    private val wide = DeviceCameraMode(1920, 1080, 30)
+    private val small30 = DeviceCameraMode(864, 480, 30)
+    private val small15 = DeviceCameraMode(864, 480, 15)
+    private val small10 = DeviceCameraMode(864, 480, 10)
+
+    @Test
+    fun anEncoderStandingInIsSparedBigAndFastPictures() {
+        assertEquals(listOf(small15, small10), modesForStandIn(listOf(wide, small30, small15, small10)))
+    }
+
+    @Test
+    fun aCameraWithOnlyBigPicturesGivesItsSmallest() {
+        val medium = DeviceCameraMode(1280, 720, 30)
+        assertEquals(listOf(medium), modesForStandIn(listOf(wide, medium)))
+        assertEquals(emptyList(), modesForStandIn(emptyList()))
     }
 }

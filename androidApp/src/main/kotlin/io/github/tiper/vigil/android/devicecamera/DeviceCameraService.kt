@@ -182,6 +182,8 @@ class DeviceCameraService : Service() {
         val streaming = MutableStateFlow<DeviceCameraMode?>(null)
         // Raised while a still is being fetched: that keeps the camera running, as a viewer does.
         val stillWanted = MutableStateFlow(0)
+        // Counts the times a viewer asked for the mode the device is set to but doesn't stream in.
+        val askedAgain = MutableStateFlow(0)
 
         val isLocal: (InetAddress) -> Boolean = { it.isLoopbackAddress || it in local.value }
         launch { localAddresses().collect { local.value = it } }
@@ -306,7 +308,13 @@ class DeviceCameraService : Service() {
             controls.mode.value.collect { value ->
                 val chosen = controls.viewersMode(value) ?: return@collect
                 Log.i("VigilCamera", "A viewer asked for ${chosen.width}x${chosen.height} at ${chosen.frameRate} a second")
-                graph.updateDeviceCamera { if (it.mode == chosen) it else it.copy(mode = chosen) }
+                var already = false
+                graph.updateDeviceCamera {
+                    already = it.mode == chosen
+                    if (already) it else it.copy(mode = chosen)
+                }
+                // It's what the device was asked for and couldn't do, so it tries once more.
+                if (already) askedAgain.update { it + 1 }
             }
         }
         launch { announceOnNetwork(deviceName()) }
@@ -331,12 +339,13 @@ class DeviceCameraService : Service() {
                 deviceName(),
             )
         }
-        awake
-            .combine(
-                graph.observeDeviceCamera().distinctUntilChanged { a, b ->
-                    a.lens == b.lens && a.mode == b.mode && a.night == b.night && a.nightMono == b.nightMono
-                },
-            ) { wanted, picture -> wanted to picture }
+        combine(
+            awake,
+            graph.observeDeviceCamera().distinctUntilChanged { a, b ->
+                a.lens == b.lens && a.mode == b.mode && a.night == b.night && a.nightMono == b.nightMono
+            },
+            askedAgain,
+        ) { wanted, picture, _ -> wanted to picture }
             .collectLatest { (wanted, picture) ->
                 controls.lensChosen(picture.lens)
                 if (!wanted) return@collectLatest

@@ -7,7 +7,7 @@ data class DeviceCameraSettings(
     /** Whether the device is being a camera, with Vigil closed too. */
     val enabled: Boolean = false,
     val lens: DeviceCameraLens = DeviceCameraLens.Back,
-    /** The picture asked for; it streams the nearest the lens has. */
+    /** The picture asked for; it streams the nearest the lens and the encoder manage. */
     val mode: DeviceCameraMode = DeviceCameraMode.Default,
     val sound: Boolean = false,
     /** Whether pictures take longer in the dark, at fewer a second, to see more. */
@@ -83,6 +83,17 @@ fun chooseMode(modes: List<DeviceCameraMode>, wanted: DeviceCameraMode): DeviceC
     return same.filter { it.frameRate <= wanted.frameRate }.maxByOrNull { it.frameRate } ?: same.minByOrNull { it.frameRate }
 }
 
+/**
+ * The [modes] to ask of a software encoder standing in for the chip's: small and slow, as an old
+ * phone's processor has to keep up with it, twice over while a grid is watched too.
+ */
+fun modesForStandIn(modes: List<DeviceCameraMode>): List<DeviceCameraMode> =
+    modes.filter { it.height <= STAND_IN_HEIGHT && it.frameRate <= STAND_IN_RATE }
+        .ifEmpty { listOfNotNull(modes.minWithOrNull(compareBy({ it.pixels }, { it.frameRate }))) }
+
+private const val STAND_IN_HEIGHT = 480
+private const val STAND_IN_RATE = 15
+
 private val USUAL_HEIGHTS = setOf(2160, 1440, 1080, 720, 480)
 private val USUAL_RATES = listOf(60, 30, 15, 10)
 
@@ -109,7 +120,7 @@ sealed interface DeviceCameraStatus {
      * @param address where viewers find the stream, like `rtsp://192.168.1.20:8554/camera`; `null`
      * while the device is on no Wi-Fi or cable network.
      * @param viewers how many are watching right now.
-     * @param mode how it streams, which is the nearest the lens has to what was asked.
+     * @param mode how it streams, which is the nearest the lens and the encoder manage to what was asked.
      * @param modes the ways the lens can stream.
      */
     data class Streaming(
