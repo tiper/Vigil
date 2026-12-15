@@ -11,6 +11,8 @@ import io.github.tiper.vigil.domain.model.DeviceCameraLens
 import io.github.tiper.vigil.domain.model.DeviceCameraMode
 import io.github.tiper.vigil.domain.model.DeviceCameraSettings
 import io.github.tiper.vigil.domain.model.DeviceCameraStatus
+import io.github.tiper.vigil.domain.model.interruptionSeen
+import io.github.tiper.vigil.domain.model.makerListChecked
 import io.github.tiper.vigil.domain.usecase.ObserveDeviceCameraUseCase
 import io.github.tiper.vigil.domain.usecase.UpdateDeviceCameraUseCase
 import io.github.tiper.vigil.ui.launchCatching
@@ -53,8 +55,10 @@ class DeviceCameraViewModel(
 
     fun comeBack(comeBack: Boolean) = change { it.copy(comeBack = comeBack) }
 
-    /** The user has been through the maker's list of apps that may run in the background, or put it aside. */
-    fun makerListChecked() = change { it.copy(makerListChecked = true) }
+    /** Whether the user has let Vigil run in the maker's list of apps that may run in the background. */
+    fun makerListChecked(checked: Boolean) = change { it.makerListChecked(checked) }
+
+    fun interruptionSeen() = change { it.interruptionSeen() }
 
     fun signIn(username: String, password: String) {
         // One that couldn't be saved isn't in use either.

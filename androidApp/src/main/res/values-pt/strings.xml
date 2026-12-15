@@ -24,7 +24,10 @@
     <string name="device_camera_nobody">Ninguém está a ver</string>
     <string name="device_camera_needs_opening">Abra o Vigil para voltar a ligar a câmara</string>
     <string name="device_camera_turn_off">Desativar</string>
-    <string name="device_camera_may_be_paused">Com o ecrã desligado, o telefone pode pôr o Vigil em pausa para poupar bateria, e quem estiver a ver não recebe imagem.</string>
+    <string name="device_camera_may_be_paused">Com o ecrã desligado, o telemóvel pode pôr o Vigil em pausa para poupar bateria, e quem estiver a ver não recebe imagem.</string>
+    <string name="device_camera_was_paused">O Vigil esteve em pausa (%1$s)</string>
+    <string name="device_camera_was_closed">O Vigil foi fechado (%1$s)</string>
+    <string name="device_camera_interrupted">Veja o que fazer no Vigil, em Definições › Usar este dispositivo como câmara.</string>
     <string name="device_camera_keep_running">Manter a funcionar</string>
     <plurals name="device_camera_viewers">
         <item quantity="one">%d a ver</item>

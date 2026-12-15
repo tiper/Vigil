@@ -3,11 +3,14 @@ package io.github.tiper.vigil.ui.devicecamera
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.BatteryManager
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
@@ -16,6 +19,11 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 @Composable
 actual fun rememberDeviceCameraAccess(): DeviceCameraAccess? {
@@ -63,14 +71,31 @@ private fun keepRunning(context: Context, app: Uri, details: Intent): KeepRunnin
         val activity = context.packageManager.resolveActivity(screen.intent(), 0)?.activityInfo
         activity != null && activity.exported &&
             (activity.permission == null || context.checkSelfPermission(activity.permission) == PackageManager.PERMISSION_GRANTED)
-    }.map { it.intent() }
+    }
     return KeepRunning(
+        onCharger = context.onCharger(),
         allowed = { power.isIgnoringBatteryOptimizations(context.packageName) },
         allow = { context.askToKeepRunning() },
         // The next where one still won't open; Vigil's own page last.
-        openMakerList = if (makerList.isEmpty()) null else { { context.startFirst(*makerList.toTypedArray(), details) } },
+        makerList = makerList.firstOrNull()?.let { first ->
+            MakerList(
+                open = { context.startFirst(*makerList.map { it.intent() }.toTypedArray(), details) },
+                isAppLaunch = first.isAppLaunch,
+            )
+        },
     )
 }
+
+/** Whether the device is on a charger: now, as Android keeps the last answer, then at each change. */
+private fun Context.onCharger(): Flow<Boolean> = callbackFlow {
+    val receiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            trySend(intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0)
+        }
+    }
+    registerReceiver(receiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+    awaitClose { unregisterReceiver(receiver) }
+}.conflate().distinctUntilChanged()
 
 /**
  * Asks to let Vigil run in the background: in Android's dialog where the phone has one, else in its

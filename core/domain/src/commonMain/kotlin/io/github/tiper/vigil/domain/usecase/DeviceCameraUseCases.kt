@@ -10,6 +10,7 @@ import io.github.tiper.vigil.domain.model.StreamSource
 import io.github.tiper.vigil.domain.model.deviceCameraAddress
 import io.github.tiper.vigil.domain.model.deviceCameraOnvif
 import io.github.tiper.vigil.domain.model.deviceCameraPreviewAddress
+import io.github.tiper.vigil.domain.model.interruptionSeen
 import io.github.tiper.vigil.domain.model.isValidDeviceCameraSignIn
 import io.github.tiper.vigil.domain.repository.CameraRepository
 import io.github.tiper.vigil.domain.repository.DeviceCameraRepository
@@ -29,7 +30,10 @@ class ObserveDeviceCameraUseCase(private val repository: DeviceCameraRepository)
 
 @Inject
 class UpdateDeviceCameraUseCase(private val repository: DeviceCameraRepository) {
-    suspend operator fun invoke(transform: (DeviceCameraSettings) -> DeviceCameraSettings) = repository.update(transform)
+    /** What interrupted the camera goes with it when it's turned off: it says nothing of the next time it's on. */
+    suspend operator fun invoke(transform: (DeviceCameraSettings) -> DeviceCameraSettings) = repository.update { settings ->
+        transform(settings).let { if (it.enabled) it else it.interruptionSeen() }
+    }
 
     /** Changes what viewers sign in with; `false`, changing nothing, if [credentials] won't do. */
     suspend fun signIn(credentials: Credentials): Boolean {

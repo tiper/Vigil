@@ -1,6 +1,6 @@
 <resources>
     <string name="device_camera_title">Este dispositivo como câmara</string>
-    <string name="device_camera_intro">Transforme um telemóvel ou tablet antigo numa câmara. Transmite só para a sua rede, e continua com o ecrã desligado. Mantenha-o ligado à corrente.</string>
+    <string name="device_camera_intro">Transforme um telemóvel ou tablet antigo numa câmara. Transmite só para a sua rede, e continua com o ecrã desligado, a não ser que o telemóvel o ponha em pausa. Mantenha-o ligado ao carregador.</string>
     <string name="device_camera_use">Usar este dispositivo como câmara</string>
     <string name="device_camera_starting">A iniciar a câmara…</string>
     <string name="device_camera_streaming">A transmitir a %1$d×%2$d, %3$d fps</string>
@@ -15,11 +15,23 @@
     <string name="device_camera_unavailable">Não é possível usar a câmara agora. Outra aplicação pode estar a usá-la. O Vigil continua a tentar.</string>
     <string name="device_camera_needs_opening">O Android só volta a deixar o Vigil usar a câmara depois de o abrir, após reiniciar ou atualizar. O Vigil continua a tentar.</string>
     <string name="device_camera_port_in_use">Outra aplicação neste dispositivo está a usar a porta %1$d. Feche-a e o Vigil continua.</string>
-    <string name="device_camera_keep_running">Com o ecrã desligado, o telefone pode pôr o Vigil em pausa para poupar bateria. Quem estiver a ver liga-se e não recebe imagem.</string>
+    <string name="device_camera_section_checklist">Manter este dispositivo a funcionar como câmara</string>
+    <string name="device_camera_check_done">Feito</string>
+    <string name="device_camera_check_missing">Por fazer</string>
+    <string name="device_camera_paused">Este dispositivo pôs o Vigil em pausa (%1$s)</string>
+    <string name="device_camera_paused_body">Quem estava a ver ficou sem imagem até o Vigil voltar a funcionar. Pode voltar a acontecer: verifique os pontos abaixo.</string>
+    <string name="device_camera_closed">O Vigil foi fechado (%1$s)</string>
+    <string name="device_camera_closed_body">Este dispositivo deixou de ser uma câmara até o Vigil voltar a iniciar. Se não foi você a fechá-lo, verifique os pontos abaixo.</string>
+    <string name="device_camera_interruption_seen">Dispensar</string>
+    <string name="device_camera_charger">Mantê-lo ligado ao carregador</string>
+    <string name="device_camera_charger_missing">Está a funcionar com a bateria. Com o ecrã desligado, alguns telemóveis congelam o Vigil, mesmo quando está fora da otimização da bateria, e quem estiver a ver não recebe imagem.</string>
+    <string name="device_camera_keep_running_title">Deixar o Vigil fora da otimização da bateria</string>
+    <string name="device_camera_keep_running">Com o ecrã desligado, o telemóvel pode pôr o Vigil em pausa para poupar bateria. Quem estiver a ver liga-se e não recebe imagem.</string>
     <string name="device_camera_keep_running_allow">Deixar o Vigil funcionar em segundo plano</string>
-    <string name="device_camera_maker_list">O fabricante deste telefone tem também as suas próprias definições para as aplicações que podem iniciar e funcionar em segundo plano, que o Vigil não consegue ler. Abra-as e deixe o Vigil funcionar em segundo plano.</string>
+    <string name="device_camera_maker_list_title">Deixar o Vigil funcionar nas definições do fabricante</string>
+    <string name="device_camera_maker_list">O fabricante deste telemóvel tem também as suas próprias definições para as aplicações que podem iniciar e funcionar em segundo plano. Deixe o Vigil funcionar aí. O Vigil não as consegue ler, por isso assinale-o quando estiver feito.</string>
+    <string name="device_camera_app_launch">Em Iniciação de aplicações, desligue a Gestão automática do Vigil e ligue Iniciação automática, Iniciação secundária e Execução em segundo plano. O Vigil não consegue ler isto, por isso assinale-o quando estiver feito.</string>
     <string name="device_camera_maker_list_open">Abrir as definições do fabricante</string>
-    <string name="device_camera_maker_list_done">Feito</string>
     <string name="device_camera_come_back">Voltar a ligar sozinha</string>
     <string name="device_camera_come_back_body">Quando o Android reinicia o Vigil em segundo plano, depois de uma atualização, de reiniciar ou para libertar memória, não o deixa usar a câmara até o Vigil ser aberto. Com isto ligado, o Vigil abre-se sozinho por um momento, por cima do que estiver no ecrã e do ecrã de bloqueio, para a câmara voltar sozinha.</string>
     <string name="device_camera_come_back_not_allowed">Para isto, o Vigil precisa de autorização para se sobrepor a outras aplicações. Até lá, a notificação pede-lhe para abrir o Vigil.</string>
