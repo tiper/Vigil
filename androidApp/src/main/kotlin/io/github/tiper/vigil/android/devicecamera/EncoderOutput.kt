@@ -2,6 +2,7 @@ package io.github.tiper.vigil.android.devicecamera
 
 import android.media.MediaCodec
 import android.media.MediaFormat
+import android.os.Bundle
 import io.github.tiper.vigil.rtsp.server.RtspServer
 import io.github.tiper.vigil.video.NalType
 import io.github.tiper.vigil.video.nalType
@@ -13,6 +14,7 @@ import kotlinx.coroutines.CompletableDeferred
 internal class EncoderOutput(private val server: RtspServer, private val broken: CompletableDeferred<Nothing>) : MediaCodec.Callback() {
     /** From the camera's clock, which starts wherever, to the time of day, which viewers line sound up by. */
     private var clockOffset = Long.MIN_VALUE
+    private val keyframes = Keyframes()
 
     /** Where each picture is copied out of the encoder to, before it's split: one for them all, as they come one at a time. */
     private var scratch = ByteArray(0)
@@ -28,7 +30,9 @@ internal class EncoderOutput(private val server: RtspServer, private val broken:
                     learn(nals)
                 } else {
                     if (clockOffset == Long.MIN_VALUE) clockOffset = System.currentTimeMillis() * 1000 - info.presentationTimeUs
-                    server.videoFrame(nals, info.presentationTimeUs + clockOffset, info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME != 0)
+                    val keyframe = info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME != 0
+                    server.videoFrame(nals, info.presentationTimeUs + clockOffset, keyframe)
+                    if (keyframes.late(info.presentationTimeUs, keyframe)) codec.requestKeyframe()
                 }
             }
             codec.releaseOutputBuffer(index, false)
@@ -58,5 +62,35 @@ internal class EncoderOutput(private val server: RtspServer, private val broken:
         copy.position(offset)
         copy.get(scratch, 0, size)
         return splitAnnexB(scratch, 0, size)
+    }
+}
+
+/**
+ * Notices when an encoder leaves out the keyframes it was told to make every [KEYFRAME_SECONDS].
+ * Android 8's own made only the first on a Huawei Y7. A viewer that starts asks for its own, but
+ * one that fell behind can only wait for the next.
+ */
+internal class Keyframes {
+    /** When the next is late, by the camera's clock: from the start, as the first picture should be one. */
+    private var due = 0L
+
+    /**
+     * Whether to ask for one, after the picture taken [atUs] microseconds in. It has twice the time,
+     * as encoders that do make them count pictures, and the dark makes those come slower. Below half
+     * the rate those are asked too, which only brings their next one forward.
+     */
+    fun late(atUs: Long, keyframe: Boolean): Boolean {
+        if (!keyframe && atUs < due) return false
+        due = atUs + 2 * KEYFRAME_SECONDS * 1_000_000L
+        return !keyframe
+    }
+}
+
+/** Makes the next picture a keyframe. */
+internal fun MediaCodec.requestKeyframe() {
+    try {
+        setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0) })
+    } catch (_: IllegalStateException) {
+        // Stopping, or not started yet: the first picture is a keyframe anyway.
     }
 }

@@ -40,8 +40,8 @@ internal fun chipFirst(encoders: List<AvcEncoder>): List<AvcEncoder> {
 
 /**
  * The first of [encoders] that can be had. They're asked for by name because Android 8's
- * [MediaCodec.createEncoderByType] quietly gives a software one while other apps hold the chip's;
- * asked by name, it first tries to take that back from an app that matters less right now.
+ * [MediaCodec.createEncoderByType] quietly gives a software one while the chip's is refused;
+ * asked by name, it first tries to make room by taking a codec from an app that matters less right now.
  *
  * @throws IOException when there's none to be had.
  */
@@ -57,7 +57,7 @@ internal fun <T> openFirst(encoders: List<AvcEncoder>, onRefused: (AvcEncoder, E
     encoders.forEachIndexed { index, encoder ->
         try {
             return OpenedEncoder(open(encoder.name), encoder, others = encoders.drop(index + 1))
-        } catch (e: Exception) { // An IOException, or a CodecException, as when other apps have it.
+        } catch (e: Exception) { // An IOException, or a CodecException, as when other apps leave the chip no room.
             onRefused(encoder, e)
             last = e
         }
