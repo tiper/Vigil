@@ -49,4 +49,11 @@ class UrlCredentialsTest {
 
         assertEquals("secret", moved.password)
     }
+
+    @Test
+    fun aNamePastedWithItsPasswordLosesIt() {
+        val named = camera.copy(name = "rtsp://admin:hunter22@192.0.2.5/live 1", group = "rtsp://admin:hunter22@192.0.2.5/live", username = "admin", password = "hunter22").withCredentialsOutOfUrls()
+        assertEquals("192.0.2.5 1" to "192.0.2.5", named.name to named.group)
+        assertEquals("admin" to "hunter22", named.username to named.password)
+    }
 }

@@ -1,6 +1,7 @@
 package io.github.tiper.vigil.data.local
 
 import io.github.tiper.vigil.domain.model.Credentials
+import io.github.tiper.vigil.domain.model.nameWithoutSignIn
 import io.ktor.http.decodeURLPart
 
 /** [url] without any `user:password@`, and what that said. Some cameras put them in the addresses they hand out. */
@@ -19,15 +20,21 @@ private fun String.decoded(): String = runCatching { decodeURLPart() }.getOrDefa
 
 /**
  * Credentials found in the camera's addresses, moved to where the rest are kept: addresses are
- * stored in the clear and shown in the editor. A password already stored wins.
+ * stored in the clear and shown in the editor. A password already stored wins. The name, which is
+ * shown in more places still, is left without any.
  */
 internal fun CameraEntity.withCredentialsOutOfUrls(): CameraEntity {
     val (url, fromUrl) = splitCredentials(url)
     val (previewUrl, fromPreview) = previewUrl?.let(::splitCredentials) ?: (null to null)
     val found = fromUrl ?: fromPreview
-    if (found == null && url == this.url && previewUrl == this.previewUrl) return this
+    val name = nameWithoutSignIn(name)
+    // A recorder's channels are grouped under its name.
+    val group = group?.let(::nameWithoutSignIn)
+    if (found == null && url == this.url && previewUrl == this.previewUrl && name == this.name && group == this.group) return this
     val keep = !password.isNullOrEmpty() || found == null
     return copy(
+        name = name,
+        group = group,
         url = url,
         previewUrl = previewUrl,
         username = if (keep) username else found.username,

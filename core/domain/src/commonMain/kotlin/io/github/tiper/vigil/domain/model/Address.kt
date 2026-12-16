@@ -11,12 +11,31 @@ fun hostAndPort(address: String): Pair<String, Int?> {
     return authority.substringBefore(':') to port
 }
 
-/** The user name and password in a pasted address like `rtsp://admin:pass@10.0.0.5/live`, if it has them. */
+/** The user name and password in a pasted address like `rtsp://admin:pass@10.0.0.5/live`, with or without its start, if it has them. */
 fun signIn(address: String): Credentials? {
-    val authority = address.trim().substringAfter("://", "").substringBefore('/')
-    val userInfo = authority.substringBeforeLast('@', "").takeIf { it.isNotEmpty() } ?: return null
+    val authority = address.trim().substringAfter("://").substringBefore('/')
+    val userInfo = authority.substringBeforeLast('@', "").takeIf { it.isNotEmpty() && ("://" in address || ':' in it) } ?: return null
     return Credentials(userInfo.substringBefore(':').percentDecoded(), userInfo.substringAfter(':', "").percentDecoded())
 }
+
+/**
+ * A camera's [name], or only its host where the name is an address: Vigil once named cameras after
+ * the one pasted for them, password included, and names go on notifications, widgets and files.
+ * A recorder's channels keep the number that tells them apart.
+ */
+fun nameWithoutSignIn(name: String): String {
+    val channel = CHANNEL.find(name)?.value.orEmpty()
+    val address = name.removeSuffix(channel)
+    // To the last "@", since a password as pasted can hold any of the marks that end a host.
+    val host = hostAndPort(address.substringAfterLast('@')).first
+    val isAddress = "://" in address || (BARE_SIGN_IN.matches(address) && ('.' in host || ':' in host))
+    return if (isAddress) host.ifBlank { address.substringBefore("://") } + channel else name
+}
+
+/** An address without its scheme but with a sign-in, like "admin:secret@192.0.2.5". */
+private val BARE_SIGN_IN = Regex("""[^\s:/]+:\S+@\S+""")
+
+private val CHANNEL = Regex("""\s\d+$""")
 
 /**
  * The path in a pasted RTSP address, with any query, like `/Streaming/Channels/101` or `/?inst=1`;

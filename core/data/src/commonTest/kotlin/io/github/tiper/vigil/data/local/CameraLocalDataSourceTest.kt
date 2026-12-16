@@ -3,13 +3,13 @@ package io.github.tiper.vigil.data.local
 import io.github.tiper.vigil.data.platform.KeyValueStore
 import io.github.tiper.vigil.data.platform.SecretStore
 import io.github.tiper.vigil.data.sync.SyncStamp
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.test.runTest
-import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
 
 class CameraLocalDataSourceTest {
     private val files = MapStore()
@@ -66,6 +66,17 @@ class CameraLocalDataSourceTest {
         restarted.write(cameras.map { it.copy(password = it.password.orEmpty()) }, emptyMap())
 
         assertEquals("x", secrets.values["camera.a.password"])
+    }
+
+    @Test
+    fun aPasswordThatCantBeReadSurvivesMovingAnothers() = runTest {
+        dataSource.write(listOf(camera("a", password = "x"), camera("b", password = "y").copy(name = "rtsp://admin:hunter22@192.0.2.5/live")), emptyMap())
+        val restarted = CameraLocalDataSource(files, secrets, Json, Dispatchers.Unconfined)
+        secrets.readable = false
+
+        assertEquals("192.0.2.5", restarted.read().cameras.last().name)
+        assertEquals("x", secrets.values["camera.a.password"])
+        assertFalse(files.values.values.any { "hunter22" in it })
     }
 
     @Test

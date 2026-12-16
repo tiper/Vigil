@@ -9,6 +9,7 @@ import io.github.tiper.vigil.data.local.CameraEntity
 import io.github.tiper.vigil.data.local.CameraLocalDataSource
 import io.github.tiper.vigil.data.local.toDomain
 import io.github.tiper.vigil.data.local.toEntity
+import io.github.tiper.vigil.data.local.withCredentialsOutOfUrls
 import io.github.tiper.vigil.data.sync.CameraRecords
 import io.github.tiper.vigil.data.sync.SyncLocalDataSource
 import io.github.tiper.vigil.data.sync.SyncStamp
@@ -89,7 +90,7 @@ internal class DefaultCameraRepository(
         // Only what was applied takes the peer's stamp, or the old value would go out as the newer one.
         val taken = newer.filter { it.key in applied.keys }
         if (taken.isEmpty() && copies.isEmpty()) return@withLock
-        val entities = applied.cameras.filterNot { it.id in copies }
+        val entities = applied.cameras.filterNot { it.id in copies }.map { it.withCredentialsOutOfUrls() }
         val stamps = snapshot.stamps + taken.associate { it.key to SyncStamp(it.updatedAt, it.deviceId, it.removed) }
         val now = SyncRecords.stamp(Clock.System.now().toEpochMilliseconds(), stamps.values.map { it.updatedAt })
         val removed = copies.associate { cameraRecords.key(it) to SyncStamp(now, snapshot.deviceId, removed = true) }
