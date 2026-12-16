@@ -1,40 +1,64 @@
 package io.github.tiper.vigil.data.repository
 
 import io.github.tiper.vigil.data.platform.KeyValueStore
+import io.github.tiper.vigil.data.platform.Secret
 import io.github.tiper.vigil.data.platform.SecretStore
 import io.github.tiper.vigil.domain.model.DeviceCameraInterruption
 import io.github.tiper.vigil.domain.model.DeviceCameraLens
 import io.github.tiper.vigil.domain.model.DeviceCameraMode
 import io.github.tiper.vigil.domain.model.DeviceCameraSettings
+import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 
 class DeviceCameraRepositoryTest {
-    private class MapStore : KeyValueStore, SecretStore {
+    private class MapStore : KeyValueStore {
         val values = mutableMapOf<String, String>()
         override suspend fun read(key: String) = values[key]
         override suspend fun write(key: String, value: String) { values[key] = value }
         override suspend fun delete(key: String) { values.remove(key) }
     }
 
+    private class MapSecrets : SecretStore {
+        val values = mutableMapOf<String, String>()
+        var isOpen = true
+
+        /** What was written with a key the device no longer has. */
+        val lost = mutableSetOf<String>()
+        override suspend fun lookUp(key: String) = values[key]?.let { if (isOpen && key !in lost) Secret.Found(it) else Secret.Unreadable } ?: Secret.Missing
+        override suspend fun write(key: String, value: String) {
+            check(isOpen) { "keystore unavailable" }
+            values[key] = value
+            lost -= key
+        }
+        override suspend fun delete(key: String) { values.remove(key) }
+    }
+
     private val files = MapStore()
-    private val secrets = MapStore()
-    private var seed = 0
+    private val secrets = MapSecrets()
+    private val random = Random(0)
 
     private fun TestScope.repository() = DefaultDeviceCameraRepository(
         files,
         secrets,
         Json { ignoreUnknownKeys = true },
-        { count -> ByteArray(count) { (seed++ * 7).toByte() } },
+        random::nextBytes,
         StandardTestDispatcher(testScheduler),
     )
 
@@ -56,6 +80,91 @@ class DeviceCameraRepositoryTest {
     fun thePasswordAndTheCameraStayTheSame() = runTest {
         val first = repository().observeSettings().first()
         assertEquals(first, repository().observeSettings().first())
+    }
+
+    @Test
+    fun aPasswordTheDeviceWontOpenForNowStays() = runTest {
+        val password = repository().observeSettings().first().credentials.password
+        secrets.isOpen = false
+        backgroundScope.launch {
+            delay(1.seconds)
+            secrets.isOpen = true
+        }
+        assertEquals(password, repository().observeSettings().first().credentials.password)
+    }
+
+    @Test
+    fun theCameraWorksWhereThePasswordCantBeKept() = runTest {
+        val password = repository().observeSettings().first().credentials.password
+        secrets.isOpen = false
+        assertEquals(16, repository().observeSettings().first().credentials.password.length)
+        assertEquals(listOf(password), secrets.values.values.toList())
+    }
+
+    @Test
+    fun aPasswordTheDeviceWontOpenIsNeverWrittenOverAndComesBack() = runTest {
+        val before = repository().observeSettings().first()
+        secrets.isOpen = false
+        val repository = repository()
+        assertNotEquals(before.credentials, repository.observeSettings().first().credentials)
+        repository.update { it.copy(sound = true) }
+
+        secrets.isOpen = true
+        repository.update { it.copy(night = false) }
+        assertEquals(before.copy(sound = true, night = false), repository.observeSettings().first())
+        assertEquals(before.copy(sound = true, night = false), repository().observeSettings().first())
+    }
+
+    @Test
+    fun aNewPasswordAskedForReplacesOneTheDeviceWontOpen() = runTest {
+        repository().observeSettings().first()
+        secrets.isOpen = false
+        val repository = repository()
+        repository.observeSettings().first()
+        assertFailsWith<IllegalStateException> { repository.newPassword() }
+
+        secrets.isOpen = true
+        repository.newPassword()
+        assertEquals(repository.observeSettings().first(), repository().observeSettings().first())
+    }
+
+    @Test
+    fun aNewNameSavedWithTheStandInLeavesThePassword() = runTest {
+        val before = repository().observeSettings().first().credentials
+        secrets.isOpen = false
+        val repository = repository()
+        val standIn = repository.observeSettings().first().credentials
+
+        secrets.isOpen = true
+        repository.update { it.copy(credentials = standIn.copy(username = "me")) }
+        assertEquals(before.copy(username = "me"), repository().observeSettings().first().credentials)
+    }
+
+    @Test
+    fun thePasswordComesBackByItselfForWhoIsWatching() = runTest {
+        val before = repository().observeSettings().first()
+        secrets.isOpen = false
+        val seen = mutableListOf<DeviceCameraSettings>()
+        val repository = repository()
+        backgroundScope.launch { repository.observeSettings().toList(seen) }
+        advanceTimeBy(1.minutes)
+        assertNotEquals(before, seen.single())
+        secrets.isOpen = true
+        advanceTimeBy(2.minutes)
+        assertEquals(before, seen.last())
+    }
+
+    @Test
+    fun withThePasswordLostForGoodEveryStartHasTheSameOne() = runTest {
+        val before = repository().observeSettings().first()
+        secrets.lost += secrets.values.keys
+        val first = repository().observeSettings().first()
+        assertNotEquals(before, first)
+        assertEquals(first, repository().observeSettings().first())
+
+        val repository = repository()
+        repository.newPassword()
+        assertEquals(repository.observeSettings().first(), repository().observeSettings().first())
     }
 
     @Test

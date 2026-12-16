@@ -24,7 +24,10 @@ class ObserveVisibleCamerasUseCaseTest {
             override suspend fun setPin(pin: String?) {
                 this@ObserveVisibleCamerasUseCaseTest.pin.value = pin
             }
+            override suspend fun canRead(): Boolean = true
             override suspend fun matches(pin: String) = pin == this@ObserveVisibleCamerasUseCaseTest.pin.value
+            override suspend fun failures() = 0
+            override suspend fun setFailures(count: Int) = Unit
         },
     )
     private val visible = ObserveVisibleCamerasUseCase(cameras, lock)

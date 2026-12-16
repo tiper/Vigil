@@ -1,6 +1,7 @@
 package io.github.tiper.vigil.data.local
 
 import io.github.tiper.vigil.data.platform.KeyValueStore
+import io.github.tiper.vigil.data.platform.Secret
 import io.github.tiper.vigil.data.platform.SecretStore
 import io.github.tiper.vigil.data.sync.SyncStamp
 import kotlin.test.Test
@@ -172,7 +173,7 @@ class CameraLocalDataSourceTest {
     private class MapSecrets : SecretStore {
         val values = mutableMapOf<String, String>()
         var readable = true
-        override suspend fun read(key: String) = values[key].takeIf { readable }
+        override suspend fun lookUp(key: String) = if (readable) values[key]?.let(Secret::Found) ?: Secret.Missing else Secret.Unreadable
         override suspend fun write(key: String, value: String) { values[key] = value }
         override suspend fun delete(key: String) { values.remove(key) }
     }

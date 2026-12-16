@@ -60,9 +60,11 @@ class DeviceCameraTest {
     /** Counts the saves: each one is an edit that sync sends to every paired device. */
     private class Cameras(private val all: FakeCameraRepository = FakeCameraRepository()) : io.github.tiper.vigil.domain.repository.CameraRepository by all {
         var saves = 0
+        var canSave = true
         val list: List<Camera> get() = all.cameras.value
 
         override suspend fun save(camera: Camera) {
+            check(canSave) { "keystore unavailable" }
             saves++
             all.save(camera)
         }
@@ -168,6 +170,17 @@ class DeviceCameraTest {
         cameras.save(announced.copy(credentials = Credentials("vigil", "old-password"), onvif = null))
         runCurrent()
         assertEquals(announced, cameras.list.single())
+    }
+
+    @Test
+    fun aSignInThatCantBeSavedDoesntStopTheNextOne() = runTest {
+        cameras.canSave = false
+        backgroundScope.launch { announce.keep(flowOf("192.168.1.20"), "Old phone") }
+        runCurrent()
+        cameras.canSave = true
+        device.newPassword()
+        runCurrent()
+        assertEquals("another-password", cameras.list.single().credentials?.password)
     }
 
     @Test

@@ -26,6 +26,8 @@ import platform.Foundation.dataUsingEncoding
 import platform.Security.SecItemAdd
 import platform.Security.SecItemCopyMatching
 import platform.Security.SecItemDelete
+import platform.Security.SecItemUpdate
+import platform.Security.errSecItemNotFound
 import platform.Security.errSecSuccess
 import platform.Security.kSecAttrAccessible
 import platform.Security.kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
@@ -43,24 +45,34 @@ internal actual fun createSecretStore(fallback: KeyValueStore): SecretStore = Ke
 /** Generic-password items in the iOS Keychain, readable after first unlock and never synced. */
 private class KeychainSecretStore : SecretStore {
 
-    override suspend fun read(key: String): String? = memScoped {
+    override suspend fun lookUp(key: String): Secret = memScoped {
         val query = query(key)
         CFDictionaryAddValue(query, kSecReturnData, kCFBooleanTrue)
         CFDictionaryAddValue(query, kSecMatchLimit, kSecMatchLimitOne)
         val result = alloc<CFTypeRefVar>()
         val status = SecItemCopyMatching(query, result.ptr)
         CFRelease(query)
-        if (status != errSecSuccess) return null
-        val data = CFBridgingRelease(result.value) as? NSData ?: return null
-        NSString.create(data = data, encoding = NSUTF8StringEncoding)?.toString()
+        if (status == errSecItemNotFound) return Secret.Missing
+        // A device not unlocked since it started up keeps its keychain closed.
+        if (status != errSecSuccess) return Secret.Unreadable
+        val data = CFBridgingRelease(result.value) as? NSData
+        data?.let { NSString.create(data = it, encoding = NSUTF8StringEncoding) }?.let { Secret.Found(it.toString()) } ?: Secret.Unreadable
     }
 
     override suspend fun write(key: String, value: String) {
-        delete(key)
         val query = query(key)
-        CFDictionaryAddValue(query, kSecAttrAccessible, kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly)
-        query.put(kSecValueData, NSString.create(string = value).dataUsingEncoding(NSUTF8StringEncoding))
-        val status = SecItemAdd(query, null)
+        val new = CFDictionaryCreateMutable(null, 0, kCFTypeDictionaryKeyCallBacks.ptr, kCFTypeDictionaryValueCallBacks.ptr)!!
+        val data = NSString.create(string = value).dataUsingEncoding(NSUTF8StringEncoding)
+        new.put(kSecValueData, data)
+        CFDictionaryAddValue(new, kSecAttrAccessible, kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly)
+        // Changed in place: deleted first, one that then can't be added would be lost.
+        var status = SecItemUpdate(query, new)
+        if (status == errSecItemNotFound) {
+            query.put(kSecValueData, data)
+            CFDictionaryAddValue(query, kSecAttrAccessible, kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly)
+            status = SecItemAdd(query, null)
+        }
+        CFRelease(new)
         CFRelease(query)
         check(status == errSecSuccess) { "Keychain write failed: $status" }
     }

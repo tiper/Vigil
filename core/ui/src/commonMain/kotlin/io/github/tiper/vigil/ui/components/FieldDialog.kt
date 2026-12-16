@@ -18,7 +18,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -30,9 +29,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.tiper.vigil.core.ui.resources.Res
 import io.github.tiper.vigil.core.ui.resources.cancel
+import io.github.tiper.vigil.ui.focus.requestOnceShown
 import io.github.tiper.vigil.ui.window.LARGE_TEXT
 import io.github.tiper.vigil.ui.window.windowIsShort
-import kotlinx.coroutines.flow.first
 import org.jetbrains.compose.resources.stringResource
 
 /**
@@ -54,9 +53,7 @@ fun FieldDialog(
         val focus = remember { FocusRequester() }
         val window = LocalWindowInfo.current
         LaunchedEffect(Unit) {
-            // Asked any sooner, the dialog isn't there yet to take it.
-            snapshotFlow { window.isWindowFocused }.first { it }
-            runCatching { focus.requestFocus() }
+            focus.requestOnceShown(window)
         }
         Surface(shape = AlertDialogDefaults.shape, color = AlertDialogDefaults.containerColor, tonalElevation = AlertDialogDefaults.TonalElevation) {
             Column(
