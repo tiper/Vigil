@@ -10,6 +10,7 @@ import android.media.ImageReader
 import android.os.Handler
 import android.util.Log
 import io.github.tiper.vigil.domain.model.DeviceCameraMode
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.coroutines.resume
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -44,6 +45,8 @@ internal class StillCapture(
 
     private suspend fun capture(): ByteArray? {
         val taken = CompletableDeferred<ByteArray?>()
+        // One that came too late for whoever asked would be taken for this one.
+        runCatching { reader.acquireLatestImage()?.close() }
         reader.setOnImageAvailableListener({ ready ->
             val bytes = runCatching {
                 ready.acquireLatestImage()?.use { image ->
@@ -85,6 +88,8 @@ internal class StillCapture(
                 return null
             }
             return taken.await()
+        } catch (e: CancellationException) {
+            throw e // An IllegalStateException too.
         } catch (e: IllegalStateException) {
             // The camera closed while this was being asked for; the caller gets no picture.
             Log.d(TAG, "The camera went away before it could take a still", e)

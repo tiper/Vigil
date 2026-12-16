@@ -3,7 +3,6 @@
     <string name="device_camera_intro">Turn an old phone or tablet into a camera. It streams to your own network and nowhere else, and keeps going with the screen off, unless the phone pauses it. Keep it on a charger.</string>
     <string name="device_camera_use">Use this device as a camera</string>
     <string name="device_camera_starting">Starting the camera…</string>
-    <string name="device_camera_streaming">Streaming at %1$d×%2$d, %3$d fps</string>
     <string name="device_camera_nobody">Nobody is watching</string>
     <plurals name="device_camera_viewers">
         <item quantity="one">%1$d watching</item>
@@ -15,7 +14,7 @@
     <string name="device_camera_unavailable">The camera can't be used right now. Another app may have it. Vigil keeps trying.</string>
     <string name="device_camera_needs_opening">Android lets Vigil use the camera again once Vigil has been opened, after a restart or an update. Vigil keeps trying.</string>
     <string name="device_camera_port_in_use">Another app on this device is using port %1$d. Close it and Vigil carries on.</string>
-    <string name="device_camera_section_checklist">Keep this device working as a camera</string>
+    <string name="device_camera_section_checklist">Keep it working</string>
     <string name="device_camera_check_done">Done</string>
     <string name="device_camera_check_missing">To do</string>
     <string name="device_camera_paused">This device paused Vigil at %1$s</string>
@@ -24,16 +23,16 @@
     <string name="device_camera_closed_body">This device stopped being a camera until Vigil started again. Unless you closed it yourself, go through what's below.</string>
     <string name="device_camera_interruption_seen">Dismiss</string>
     <string name="device_camera_charger">Keep it on a charger</string>
-    <string name="device_camera_charger_missing">It's running on its battery. With the screen off, some phones then freeze Vigil, even when it's left out of battery optimisation, and viewers get no picture.</string>
-    <string name="device_camera_keep_running_title">Leave Vigil out of battery optimisation</string>
+    <string name="device_camera_charger_missing">It's running on its battery. With the screen off, some phones then freeze Vigil, even when it's left out of battery optimization, and viewers get no picture.</string>
+    <string name="device_camera_keep_running_title">Leave Vigil out of battery optimization</string>
     <string name="device_camera_keep_running">With the screen off, the phone may pause Vigil to save the battery. Viewers then connect and get no picture.</string>
     <string name="device_camera_keep_running_allow">Let Vigil run in the background</string>
     <string name="device_camera_maker_list_title">Let Vigil run in the maker's settings</string>
     <string name="device_camera_maker_list">This phone's maker also has its own settings for which apps may start and run in the background. Let Vigil run there. Vigil can't read them, so tick it yourself.</string>
     <string name="device_camera_app_launch">Under Launch, or App launch, turn off Manage automatically for Vigil, then turn on Auto-launch, Secondary launch and Run in background. Vigil can't read these, so tick it yourself.</string>
     <string name="device_camera_maker_list_open">Open the maker's settings</string>
-    <string name="device_camera_come_back">Start again by itself</string>
-    <string name="device_camera_come_back_body">When Android restarts Vigil in the background, after an update, a restart or to free memory, it keeps the camera from Vigil until Vigil is opened. With this on, Vigil opens itself for a moment instead, over whatever is on screen and over the lock screen, so the camera comes back by itself.</string>
+    <string name="device_camera_come_back">Restart on its own</string>
+    <string name="device_camera_come_back_body">Android sometimes restarts Vigil, after an update for example, and then keeps the camera from it. With this on, Vigil opens for a moment by itself to get the camera back, even over the lock screen.</string>
     <string name="device_camera_come_back_not_allowed">This needs Vigil to be allowed to display over other apps. Until it is, the notification asks you to open Vigil.</string>
     <string name="device_camera_come_back_allow">Allow display over other apps</string>
     <string name="device_camera_section_picture">Picture</string>
@@ -48,12 +47,12 @@
     <string name="device_camera_night">Brighter in the dark</string>
     <string name="device_camera_night_body">Fewer, longer pictures a second when it's dark, to see more</string>
     <string name="device_camera_night_mono">Black and white in the dark</string>
-    <string name="device_camera_night_mono_body">Hides the coloured speckles of dim pictures</string>
+    <string name="device_camera_night_mono_body">Hides the colored speckles of dim pictures</string>
     <string name="device_camera_no_microphone">Vigil isn't allowed to use the microphone, so the stream has no sound.</string>
     <string name="device_camera_section_viewers">Watching it</string>
     <string name="device_camera_viewers_hint">Devices paired with this one show the camera by themselves. Other apps, such as VLC or Home Assistant, need the address and this sign-in.</string>
     <string name="device_camera_address">Address</string>
-    <string name="device_camera_username">User name</string>
+    <string name="device_camera_username">Username</string>
     <string name="device_camera_password">Password</string>
     <string name="device_camera_show_password">Show the password</string>
     <string name="device_camera_hide_password">Hide the password</string>
@@ -61,4 +60,11 @@
     <string name="device_camera_new_password">New password</string>
     <string name="device_camera_new_password_body">Apps using the old password stop seeing the camera. Paired devices get the new one by themselves.</string>
     <string name="device_camera_invalid_sign_in">Use letters and digits for the name, and at least %1$d characters without spaces for the password.</string>
+    <string name="device_camera_sees">What this device sees</string>
+    <string name="device_camera_sees_nothing">No picture to show here yet. Viewers may already have one.</string>
+    <string name="device_camera_ready">Ready</string>
+    <plurals name="device_camera_to_do">
+        <item quantity="one">%1$d thing to do</item>
+        <item quantity="other">%1$d things to do</item>
+    </plurals>
 </resources>

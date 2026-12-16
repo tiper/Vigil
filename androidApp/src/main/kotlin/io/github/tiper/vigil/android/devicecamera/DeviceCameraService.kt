@@ -44,6 +44,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -244,6 +245,15 @@ class DeviceCameraService : Service() {
             password = settings.credentials.password,
             nonce = { ByteArray(16).also(random::nextBytes).joinToString("") { "%02x".format(it) } },
         )
+        launch {
+            // Taken here, so that leaving the screen gives up the wait for a picture and not the taking of one, halfway.
+            graph.reportDeviceCamera.offerPictures {
+                val taking = async { runCatching { stills.jpeg() }.getOrNull() }
+                taking.join()
+                // Stopped with the camera, where that starts over: the screen asks again.
+                if (taking.isCancelled) null else taking.await()
+            }
+        }
         launch { catching("answer ONVIF") { serveOnvif(onvif, isLocal, stillSignIn, stills::jpeg) } }
         launch { catching("answer discovery probes") { answerDiscoveryProbes(onvif, local) } }
         // The camera, and the microphone with it, only run while something wants them, and a little

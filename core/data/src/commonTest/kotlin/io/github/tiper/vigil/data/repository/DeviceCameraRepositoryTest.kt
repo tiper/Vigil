@@ -9,14 +9,17 @@ import io.github.tiper.vigil.domain.model.DeviceCameraMode
 import io.github.tiper.vigil.domain.model.DeviceCameraSettings
 import kotlin.random.Random
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
@@ -24,6 +27,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 
@@ -74,6 +78,19 @@ class DeviceCameraRepositoryTest {
         assertEquals("vigil", settings.credentials.username)
         assertEquals(16, settings.credentials.password.length)
         assertTrue(settings.cameraId.value.isNotEmpty())
+    }
+
+    @Test
+    fun showsWhatTheCameraSeesWhileItRuns() = runTest {
+        val repository = repository()
+        assertNull(repository.picture())
+
+        val camera = launch { repository.offerPictures { byteArrayOf(1) } }
+        runCurrent()
+        assertContentEquals(byteArrayOf(1), repository.picture())
+
+        camera.cancelAndJoin()
+        assertNull(repository.picture())
     }
 
     @Test

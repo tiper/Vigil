@@ -3,7 +3,6 @@
     <string name="device_camera_intro">Transforme um telemóvel ou tablet antigo numa câmara. Transmite só para a sua rede, e continua com o ecrã desligado, a não ser que o telemóvel o ponha em pausa. Mantenha-o ligado ao carregador.</string>
     <string name="device_camera_use">Usar este dispositivo como câmara</string>
     <string name="device_camera_starting">A iniciar a câmara…</string>
-    <string name="device_camera_streaming">A transmitir a %1$d×%2$d, %3$d fps</string>
     <string name="device_camera_nobody">Ninguém está a ver</string>
     <plurals name="device_camera_viewers">
         <item quantity="one">%1$d a ver</item>
@@ -12,10 +11,10 @@
     <string name="device_camera_no_network">Ligue este dispositivo ao Wi-Fi para que outros possam ver.</string>
     <string name="device_camera_no_permission">O Vigil não tem permissão para usar a câmara.</string>
     <string name="device_camera_open_settings">Abrir definições</string>
-    <string name="device_camera_unavailable">Não é possível usar a câmara agora. Outra aplicação pode estar a usá-la. O Vigil continua a tentar.</string>
+    <string name="device_camera_unavailable">Não é possível usar a câmara agora. Outra app pode estar a usá-la. O Vigil continua a tentar.</string>
     <string name="device_camera_needs_opening">O Android só volta a deixar o Vigil usar a câmara depois de o abrir, após reiniciar ou atualizar. O Vigil continua a tentar.</string>
-    <string name="device_camera_port_in_use">Outra aplicação neste dispositivo está a usar a porta %1$d. Feche-a e o Vigil continua.</string>
-    <string name="device_camera_section_checklist">Manter este dispositivo a funcionar como câmara</string>
+    <string name="device_camera_port_in_use">Outra app neste dispositivo está a usar a porta %1$d. Feche-a e o Vigil continua.</string>
+    <string name="device_camera_section_checklist">Manter a funcionar</string>
     <string name="device_camera_check_done">Feito</string>
     <string name="device_camera_check_missing">Por fazer</string>
     <string name="device_camera_paused">Este dispositivo pôs o Vigil em pausa (%1$s)</string>
@@ -29,13 +28,13 @@
     <string name="device_camera_keep_running">Com o ecrã desligado, o telemóvel pode pôr o Vigil em pausa para poupar bateria. Quem estiver a ver liga-se e não recebe imagem.</string>
     <string name="device_camera_keep_running_allow">Deixar o Vigil funcionar em segundo plano</string>
     <string name="device_camera_maker_list_title">Deixar o Vigil funcionar nas definições do fabricante</string>
-    <string name="device_camera_maker_list">O fabricante deste telemóvel tem também as suas próprias definições para as aplicações que podem iniciar e funcionar em segundo plano. Deixe o Vigil funcionar aí. O Vigil não as consegue ler, por isso assinale-o quando estiver feito.</string>
+    <string name="device_camera_maker_list">O fabricante deste telemóvel tem também as suas próprias definições para as apps que podem iniciar e funcionar em segundo plano. Deixe o Vigil funcionar aí. O Vigil não as consegue ler, por isso assinale-o quando estiver feito.</string>
     <string name="device_camera_app_launch">Em Iniciação de aplicações, desligue a Gestão automática do Vigil e ligue Iniciação automática, Iniciação secundária e Execução em segundo plano. O Vigil não consegue ler isto, por isso assinale-o quando estiver feito.</string>
     <string name="device_camera_maker_list_open">Abrir as definições do fabricante</string>
     <string name="device_camera_come_back">Voltar a ligar sozinha</string>
-    <string name="device_camera_come_back_body">Quando o Android reinicia o Vigil em segundo plano, depois de uma atualização, de reiniciar ou para libertar memória, não o deixa usar a câmara até o Vigil ser aberto. Com isto ligado, o Vigil abre-se sozinho por um momento, por cima do que estiver no ecrã e do ecrã de bloqueio, para a câmara voltar sozinha.</string>
-    <string name="device_camera_come_back_not_allowed">Para isto, o Vigil precisa de autorização para se sobrepor a outras aplicações. Até lá, a notificação pede-lhe para abrir o Vigil.</string>
-    <string name="device_camera_come_back_allow">Permitir sobrepor a outras aplicações</string>
+    <string name="device_camera_come_back_body">Às vezes, o Android reinicia o Vigil, depois de uma atualização por exemplo, e não o deixa usar a câmara. Com isto ligado, o Vigil abre-se sozinho por um momento para a recuperar, mesmo por cima do ecrã de bloqueio.</string>
+    <string name="device_camera_come_back_not_allowed">Para isto, o Vigil precisa de autorização para se sobrepor a outras apps. Até lá, a notificação pede-lhe para abrir o Vigil.</string>
+    <string name="device_camera_come_back_allow">Permitir sobrepor a outras apps</string>
     <string name="device_camera_section_picture">Imagem</string>
     <string name="device_camera_lens">Câmara</string>
     <string name="device_camera_back">Traseira</string>
@@ -51,7 +50,7 @@
     <string name="device_camera_night_mono_body">Esconde o grão colorido das imagens escuras</string>
     <string name="device_camera_no_microphone">O Vigil não tem permissão para usar o microfone, por isso a transmissão não tem som.</string>
     <string name="device_camera_section_viewers">Ver a câmara</string>
-    <string name="device_camera_viewers_hint">Os dispositivos emparelhados com este mostram a câmara sozinhos. Outras aplicações, como o VLC ou o Home Assistant, precisam do endereço e destes dados de acesso.</string>
+    <string name="device_camera_viewers_hint">Os dispositivos emparelhados com este mostram a câmara sozinhos. Outras apps, como o VLC ou o Home Assistant, precisam do endereço e destes dados de acesso.</string>
     <string name="device_camera_address">Endereço</string>
     <string name="device_camera_username">Nome de utilizador</string>
     <string name="device_camera_password">Palavra-passe</string>
@@ -59,6 +58,13 @@
     <string name="device_camera_hide_password">Ocultar a palavra-passe</string>
     <string name="device_camera_save">Guardar</string>
     <string name="device_camera_new_password">Nova palavra-passe</string>
-    <string name="device_camera_new_password_body">As aplicações que usam a palavra-passe antiga deixam de ver a câmara. Os dispositivos emparelhados recebem a nova sozinhos.</string>
+    <string name="device_camera_new_password_body">As apps que usam a palavra-passe antiga deixam de ver a câmara. Os dispositivos emparelhados recebem a nova sozinhos.</string>
     <string name="device_camera_invalid_sign_in">Use letras e algarismos no nome, e pelo menos %1$d caracteres sem espaços na palavra-passe.</string>
+    <string name="device_camera_sees">O que este dispositivo vê</string>
+    <string name="device_camera_sees_nothing">Ainda não há imagem para mostrar aqui. Quem está a ver pode já ter uma.</string>
+    <string name="device_camera_ready">Pronto</string>
+    <plurals name="device_camera_to_do">
+        <item quantity="one">%1$d coisa a fazer</item>
+        <item quantity="other">%1$d coisas a fazer</item>
+    </plurals>
 </resources>

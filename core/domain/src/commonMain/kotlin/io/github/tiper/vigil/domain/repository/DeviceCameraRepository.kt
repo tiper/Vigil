@@ -19,4 +19,10 @@ interface DeviceCameraRepository {
 
     /** Told by whatever runs the camera on this platform. */
     fun report(status: DeviceCameraStatus)
+
+    /** What the camera sees now, as a JPEG, waking it if it's resting; `null` while it isn't running or won't say. */
+    suspend fun picture(): ByteArray?
+
+    /** Told by whatever runs the camera how to [take] a picture, until this is cancelled. */
+    suspend fun offerPictures(take: suspend () -> ByteArray?): Nothing
 }
