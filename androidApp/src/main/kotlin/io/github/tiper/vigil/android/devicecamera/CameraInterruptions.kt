@@ -68,8 +68,9 @@ internal fun Context.forgetLastRan() = lastRan().edit().clear().apply()
 
 /**
  * When Vigil ended, after [at], without the phone's maker or someone closing it: it failed, Android
- * needed the memory, a permission was taken back, or its Android user was stopped. `null` if it ended otherwise or the phone doesn't say: Android 10 and
- * older never do, and some newer phones call it only killed when they needed the memory.
+ * needed the memory, a permission was taken back, or its Android user was stopped. `null` if it
+ * ended otherwise or the phone doesn't say: Android 10 and older never do, and some newer phones
+ * call it only killed when they needed the memory.
  */
 private fun Context.failedAfter(at: Instant): Instant? {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null

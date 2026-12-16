@@ -314,13 +314,12 @@ class DeviceCameraService : Service() {
             controls.mode.value.collect { value ->
                 val chosen = controls.viewersMode(value) ?: return@collect
                 Log.i("VigilCamera", "A viewer asked for ${chosen.width}x${chosen.height} at ${chosen.frameRate} a second")
-                var already = false
-                graph.updateDeviceCamera {
-                    already = it.mode == chosen
-                    if (already) it else it.copy(mode = chosen)
+                if (graph.observeDeviceCamera().first().mode == chosen) {
+                    // It's what the device was asked for and couldn't do, so it tries once more.
+                    askedAgain.update { it + 1 }
+                } else {
+                    graph.updateDeviceCamera { it.copy(mode = chosen) }
                 }
-                // It's what the device was asked for and couldn't do, so it tries once more.
-                if (already) askedAgain.update { it + 1 }
             }
         }
         launch { announceOnNetwork(deviceName()) }
@@ -369,6 +368,7 @@ class DeviceCameraService : Service() {
                     previewWanted = { previewServer.wanted.value > 0 },
                 )
                 stream.light(controls.lightOn)
+                stream.lightLevel(controls.lightLevel)
                 camera = stream
                 try {
                     runCamera(stream, streaming)
