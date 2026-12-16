@@ -10,9 +10,9 @@ import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
-import android.provider.Settings
 import android.util.Log
 import io.github.tiper.vigil.android.VigilApplication
+import io.github.tiper.vigil.deviceName
 import io.github.tiper.vigil.di.AppGraph
 import io.github.tiper.vigil.domain.model.DEVICE_CAMERA_ONVIF_PORT
 import io.github.tiper.vigil.domain.model.DEVICE_CAMERA_PATH
@@ -215,8 +215,8 @@ class DeviceCameraService : Service() {
         val onvif = OnvifResponder(
             username = settings.credentials.username,
             password = settings.credentials.password,
-            uuid = onvifUuid(settings.cameraId.value.ifEmpty { deviceName() }),
-            name = deviceName(),
+            uuid = onvifUuid(settings.cameraId.value.ifEmpty { deviceName }),
+            name = deviceName,
             streamUrl = ::deviceCameraAddress,
             servicePort = DEVICE_CAMERA_ONVIF_PORT,
             picture = {
@@ -322,7 +322,7 @@ class DeviceCameraService : Service() {
                 }
             }
         }
-        launch { announceOnNetwork(deviceName()) }
+        launch { announceOnNetwork(deviceName) }
         launch { speaker.releaseWhenQuiet() }
         val host = local.map { it.firstOrNull()?.hostAddress }.distinctUntilChanged()
         launch {
@@ -341,7 +341,7 @@ class DeviceCameraService : Service() {
         launch {
             graph.announceDeviceCamera.keep(
                 combine(streaming.map { it != null }.distinctUntilChanged(), host) { streams, host -> host?.takeIf { streams } }.distinctUntilChanged(),
-                deviceName(),
+                deviceName,
             )
         }
         combine(
@@ -428,9 +428,6 @@ class DeviceCameraService : Service() {
             }
         }
     }
-
-    private fun deviceName(): String =
-        Settings.Global.getString(contentResolver, "device_name")?.takeIf { it.isNotBlank() } ?: Build.MODEL
 
     /**
      * Makes the service a foreground one, as [notice] allows. The microphone is part of it from then
