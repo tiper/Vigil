@@ -19,6 +19,7 @@ import io.github.tiper.vigil.domain.model.DEVICE_CAMERA_PATH
 import io.github.tiper.vigil.domain.model.DEVICE_CAMERA_PORT
 import io.github.tiper.vigil.domain.model.DEVICE_CAMERA_PREVIEW_PORT
 import io.github.tiper.vigil.domain.model.DeviceCameraFailure
+import io.github.tiper.vigil.domain.model.DeviceCameraInterruption
 import io.github.tiper.vigil.domain.model.DeviceCameraLens
 import io.github.tiper.vigil.domain.model.DeviceCameraMode
 import io.github.tiper.vigil.domain.model.DeviceCameraParameters
@@ -59,6 +60,7 @@ import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Makes this device a camera: streams its camera to the local network for as long as the user has
@@ -71,7 +73,9 @@ class DeviceCameraService : Service() {
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
 
-    private val notice = CameraNotice(::foreground) { viewers, needsOpening -> catching { showDeviceCameraNotification(viewers, needsOpening) } }
+    private val notice = CameraNotice(::foreground) { viewers, needsOpening, interruption ->
+        catching { showDeviceCameraNotification(viewers, needsOpening, interruption) }
+    }
     private val graph: AppGraph get() = (application as VigilApplication).graph
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -126,6 +130,8 @@ class DeviceCameraService : Service() {
                     .distinctUntilChanged { a, b -> a.enabled == b.enabled && a.credentials == b.credentials }
                     .collectLatest { if (it.enabled) stream(it) }
             }
+            scope.launch { graph.observeDeviceCamera().collect { notice.interrupted(it.interruption) } }
+            scope.launch { catching("watch for interruptions") { watchForInterruptions(graph) } }
         }
         // Android brings it back if it has to stop it, without an intent.
         return START_STICKY
@@ -430,8 +436,8 @@ class DeviceCameraService : Service() {
      * Makes the service a foreground one, as [notice] allows. The microphone is part of it from then
      * on wherever it may be used, since it can't be added later from the background.
      */
-    private fun foreground(viewers: Int) {
-        val notification = deviceCameraNotification(viewers)
+    private fun foreground(viewers: Int, interruption: DeviceCameraInterruption?) {
+        val notification = deviceCameraNotification(viewers, interruption = interruption)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             val sound = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
             val microphone = if (sound) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
@@ -491,6 +497,7 @@ class DeviceCameraService : Service() {
                     if (!enabled) {
                         if (wasOff) return@collect
                         context.stopService(intent)
+                        withContext(Dispatchers.IO) { context.forgetLastRan() }
                         context.cancelDeviceCameraNotification()
                         // No longer a camera, on the paired devices either. One that couldn't be told still stops.
                         catching { graph.announceDeviceCamera.withdraw() }

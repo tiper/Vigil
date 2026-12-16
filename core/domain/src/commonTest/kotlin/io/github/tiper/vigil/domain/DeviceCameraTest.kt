@@ -3,6 +3,7 @@ package io.github.tiper.vigil.domain
 import io.github.tiper.vigil.domain.model.Camera
 import io.github.tiper.vigil.domain.model.CameraId
 import io.github.tiper.vigil.domain.model.Credentials
+import io.github.tiper.vigil.domain.model.DeviceCameraInterruption
 import io.github.tiper.vigil.domain.model.DeviceCameraMode
 import io.github.tiper.vigil.domain.model.DeviceCameraSettings
 import io.github.tiper.vigil.domain.model.DeviceCameraStatus
@@ -30,7 +31,9 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Instant
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
@@ -92,6 +95,17 @@ class DeviceCameraTest {
         assertEquals("first-password", device.settings.value.credentials.password)
         assertTrue(update.signIn(Credentials("me", "long-enough")))
         assertEquals(Credentials("me", "long-enough"), device.settings.value.credentials)
+    }
+
+    @Test
+    fun turningItOffForgetsWhatInterruptedIt() = runTest {
+        val paused = DeviceCameraInterruption(DeviceCameraInterruption.Kind.Paused, Instant.fromEpochSeconds(1_700_000_000))
+        val update = UpdateDeviceCameraUseCase(device)
+        update { it.copy(enabled = true, interruption = paused) }
+        assertEquals(paused, device.settings.value.interruption)
+        update { it.copy(enabled = false) }
+        update { it.copy(enabled = true) }
+        assertNull(device.settings.value.interruption)
     }
 
     @Test

@@ -1,6 +1,7 @@
 package io.github.tiper.vigil.feature.devicecamera
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -9,12 +10,18 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -23,7 +30,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,6 +38,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -44,13 +53,21 @@ import io.github.tiper.vigil.core.ui.resources.cancel
 import io.github.tiper.vigil.domain.model.Credentials
 import io.github.tiper.vigil.domain.model.DEVICE_CAMERA_PORT
 import io.github.tiper.vigil.domain.model.DeviceCameraFailure
+import io.github.tiper.vigil.domain.model.DeviceCameraInterruption
 import io.github.tiper.vigil.domain.model.DeviceCameraLens
 import io.github.tiper.vigil.domain.model.DeviceCameraSettings
 import io.github.tiper.vigil.domain.model.DeviceCameraStatus
 import io.github.tiper.vigil.domain.model.MIN_PASSWORD_LENGTH
 import io.github.tiper.vigil.feature.devicecamera.resources.Res
 import io.github.tiper.vigil.feature.devicecamera.resources.device_camera_address
+import io.github.tiper.vigil.feature.devicecamera.resources.device_camera_app_launch
 import io.github.tiper.vigil.feature.devicecamera.resources.device_camera_back
+import io.github.tiper.vigil.feature.devicecamera.resources.device_camera_charger
+import io.github.tiper.vigil.feature.devicecamera.resources.device_camera_charger_missing
+import io.github.tiper.vigil.feature.devicecamera.resources.device_camera_check_done
+import io.github.tiper.vigil.feature.devicecamera.resources.device_camera_check_missing
+import io.github.tiper.vigil.feature.devicecamera.resources.device_camera_closed
+import io.github.tiper.vigil.feature.devicecamera.resources.device_camera_closed_body
 import io.github.tiper.vigil.feature.devicecamera.resources.device_camera_come_back
 import io.github.tiper.vigil.feature.devicecamera.resources.device_camera_come_back_allow
 import io.github.tiper.vigil.feature.devicecamera.resources.device_camera_come_back_body
@@ -58,13 +75,15 @@ import io.github.tiper.vigil.feature.devicecamera.resources.device_camera_come_b
 import io.github.tiper.vigil.feature.devicecamera.resources.device_camera_front
 import io.github.tiper.vigil.feature.devicecamera.resources.device_camera_hide_password
 import io.github.tiper.vigil.feature.devicecamera.resources.device_camera_intro
+import io.github.tiper.vigil.feature.devicecamera.resources.device_camera_interruption_seen
 import io.github.tiper.vigil.feature.devicecamera.resources.device_camera_invalid_sign_in
 import io.github.tiper.vigil.feature.devicecamera.resources.device_camera_keep_running
 import io.github.tiper.vigil.feature.devicecamera.resources.device_camera_keep_running_allow
+import io.github.tiper.vigil.feature.devicecamera.resources.device_camera_keep_running_title
 import io.github.tiper.vigil.feature.devicecamera.resources.device_camera_lens
 import io.github.tiper.vigil.feature.devicecamera.resources.device_camera_maker_list
-import io.github.tiper.vigil.feature.devicecamera.resources.device_camera_maker_list_done
 import io.github.tiper.vigil.feature.devicecamera.resources.device_camera_maker_list_open
+import io.github.tiper.vigil.feature.devicecamera.resources.device_camera_maker_list_title
 import io.github.tiper.vigil.feature.devicecamera.resources.device_camera_needs_opening
 import io.github.tiper.vigil.feature.devicecamera.resources.device_camera_new_password
 import io.github.tiper.vigil.feature.devicecamera.resources.device_camera_new_password_body
@@ -80,9 +99,12 @@ import io.github.tiper.vigil.feature.devicecamera.resources.device_camera_no_per
 import io.github.tiper.vigil.feature.devicecamera.resources.device_camera_nobody
 import io.github.tiper.vigil.feature.devicecamera.resources.device_camera_open_settings
 import io.github.tiper.vigil.feature.devicecamera.resources.device_camera_password
+import io.github.tiper.vigil.feature.devicecamera.resources.device_camera_paused
+import io.github.tiper.vigil.feature.devicecamera.resources.device_camera_paused_body
 import io.github.tiper.vigil.feature.devicecamera.resources.device_camera_picture_hint
 import io.github.tiper.vigil.feature.devicecamera.resources.device_camera_port_in_use
 import io.github.tiper.vigil.feature.devicecamera.resources.device_camera_save
+import io.github.tiper.vigil.feature.devicecamera.resources.device_camera_section_checklist
 import io.github.tiper.vigil.feature.devicecamera.resources.device_camera_section_picture
 import io.github.tiper.vigil.feature.devicecamera.resources.device_camera_section_viewers
 import io.github.tiper.vigil.feature.devicecamera.resources.device_camera_show_password
@@ -103,9 +125,13 @@ import io.github.tiper.vigil.ui.components.SectionHeader
 import io.github.tiper.vigil.ui.components.SwitchRow
 import io.github.tiper.vigil.ui.devicecamera.DeviceCameraAccess
 import io.github.tiper.vigil.ui.devicecamera.KeepRunning
+import io.github.tiper.vigil.ui.devicecamera.MakerList
+import io.github.tiper.vigil.ui.devicecamera.Reopening
 import io.github.tiper.vigil.ui.devicecamera.rememberDeviceCameraAccess
+import io.github.tiper.vigil.ui.focus.focusHighlight
 import io.github.tiper.vigil.ui.icons.VigilIcons
 import io.github.tiper.vigil.ui.notifications.rememberNotificationAccess
+import io.github.tiper.vigil.ui.time.formatClockMinute
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -149,8 +175,10 @@ fun DeviceCameraScreen(onBack: () -> Unit, viewModel: DeviceCameraViewModel = me
                 )
                 if (cameraRefused && !settings.enabled) Refused(stringResource(Res.string.device_camera_no_permission), access)
                 if (settings.enabled) Status(loaded.status, access)
-                access?.keepRunning?.let { KeepRunning(it, settings.enabled, settings.makerListChecked, viewModel::makerListChecked) }
-                access?.let { ComeBack(it, settings.comeBack, viewModel::comeBack) }
+                val keepRunning = access?.keepRunning
+                if (settings.enabled && keepRunning != null) {
+                    Checklist(keepRunning, access.reopening, settings, viewModel::interruptionSeen, viewModel::makerListChecked, viewModel::comeBack)
+                }
 
                 SectionHeader(stringResource(Res.string.device_camera_section_picture), Modifier.padding(top = 20.dp))
                 Choice(stringResource(Res.string.device_camera_lens), DeviceCameraLens.entries, settings.lens, viewModel::lens) {
@@ -238,13 +266,79 @@ private fun Refused(message: String, access: DeviceCameraAccess?) {
 }
 
 /**
+ * What keeps this device working as a camera that only the user can do, ticked where it's done. A phone
+ * that pauses Vigil with the screen off leaves viewers connected to nothing.
+ */
+@Composable
+private fun Checklist(
+    keepRunning: KeepRunning,
+    reopening: Reopening?,
+    settings: DeviceCameraSettings,
+    onInterruptionSeen: () -> Unit,
+    onMakerListChecked: (Boolean) -> Unit,
+    onComeBack: (Boolean) -> Unit,
+) {
+    SectionHeader(stringResource(Res.string.device_camera_section_checklist), Modifier.padding(top = 20.dp))
+
+    settings.interruption?.let { Interruption(it, keepRunning.makerList, onInterruptionSeen) }
+
+    // Not missing until the system has answered.
+    val onCharger by keepRunning.onCharger.collectAsStateWithLifecycle(initialValue = true)
+    Check(
+        stringResource(Res.string.device_camera_charger),
+        done = onCharger,
+        body = if (onCharger) null else stringResource(Res.string.device_camera_charger_missing),
+    )
+
+    val batteryAllowed = rememberAskedOnResume(keepRunning.allowed)
+    Check(
+        stringResource(Res.string.device_camera_keep_running_title),
+        done = batteryAllowed,
+        body = if (batteryAllowed) null else stringResource(Res.string.device_camera_keep_running),
+        action = if (batteryAllowed) null else {
+            { OutlinedButton(onClick = keepRunning.allow) { Text(stringResource(Res.string.device_camera_keep_running_allow)) } }
+        },
+    )
+
+    keepRunning.makerList?.let { list ->
+        // What to do stays once it's ticked: only the user can check it, should the phone still pause Vigil.
+        Check(
+            stringResource(Res.string.device_camera_maker_list_title),
+            done = settings.makerListChecked,
+            body = stringResource(if (list.isAppLaunch) Res.string.device_camera_app_launch else Res.string.device_camera_maker_list),
+            onDoneChange = onMakerListChecked,
+        ) {
+            OutlinedButton(onClick = list.open) { Text(stringResource(Res.string.device_camera_maker_list_open)) }
+        }
+    }
+
+    reopening?.let { ComeBack(it, settings.comeBack, onComeBack) }
+}
+
+/** What stopped the camera while it was on, which says that something below is still missing. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Interruption(interruption: DeviceCameraInterruption, makerList: MakerList?, onSeen: () -> Unit) {
+    val paused = interruption.kind == DeviceCameraInterruption.Kind.Paused
+    Check(
+        stringResource(if (paused) Res.string.device_camera_paused else Res.string.device_camera_closed, formatClockMinute(interruption.at)),
+        done = false,
+        body = stringResource(if (paused) Res.string.device_camera_paused_body else Res.string.device_camera_closed_body),
+    ) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            makerList?.let { Button(onClick = it.open) { Text(stringResource(Res.string.device_camera_maker_list_open)) } }
+            OutlinedButton(onClick = onSeen) { Text(stringResource(Res.string.device_camera_interruption_seen)) }
+        }
+    }
+}
+
+/**
  * Whether the camera comes back by itself after the platform restarted Vigil in the background,
  * with the way to the system's switch it needs while that's off. Only where the platform keeps the
  * camera from Vigil until it's opened.
  */
 @Composable
-private fun ComeBack(access: DeviceCameraAccess, on: Boolean, onChange: (Boolean) -> Unit) {
-    val reopening = access.reopening ?: return
+private fun ComeBack(reopening: Reopening, on: Boolean, onChange: (Boolean) -> Unit) {
     val allowed = rememberAskedOnResume(reopening.allowed)
     SwitchRow(
         stringResource(Res.string.device_camera_come_back),
@@ -262,26 +356,41 @@ private fun ComeBack(access: DeviceCameraAccess, on: Boolean, onChange: (Boolean
 }
 
 /**
- * The asks to let Vigil run in the background while the camera is on, since a phone that pauses it
- * with the screen off leaves viewers connected to nothing.
+ * One thing to do and whether it's [done], read out together; the [action] that does it comes after.
+ * Vigil ticks it, or the user does where there's an [onDoneChange].
  */
 @Composable
-private fun KeepRunning(keepRunning: KeepRunning, cameraOn: Boolean, makerListChecked: Boolean, onMakerListChecked: () -> Unit) {
-    val batteryAllowed = rememberAskedOnResume(keepRunning.allowed)
-    val openMakerList = keepRunning.openMakerList
-    val prompts = KeepRunningPrompts.of(cameraOn, batteryAllowed, openMakerList != null, makerListChecked)
-    if (prompts.battery) {
-        ProblemText(stringResource(Res.string.device_camera_keep_running))
-        OutlinedButton(onClick = keepRunning.allow) { Text(stringResource(Res.string.device_camera_keep_running_allow)) }
+private fun Check(
+    title: String,
+    done: Boolean,
+    body: String?,
+    onDoneChange: ((Boolean) -> Unit)? = null,
+    action: (@Composable () -> Unit)? = null,
+) {
+    val state = stringResource(if (done) Res.string.device_camera_check_done else Res.string.device_camera_check_missing)
+    val row = if (onDoneChange == null) {
+        Modifier.semantics(mergeDescendants = true) { stateDescription = state }
+    } else {
+        Modifier.focusHighlight().toggleable(value = done, role = Role.Checkbox, onValueChange = onDoneChange)
     }
-    if (prompts.makerList && openMakerList != null) {
-        Hint(stringResource(Res.string.device_camera_maker_list))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = openMakerList) { Text(stringResource(Res.string.device_camera_maker_list_open)) }
-            TextButton(onClick = onMakerListChecked) { Text(stringResource(Res.string.device_camera_maker_list_done)) }
+    Column {
+        Row(horizontalArrangement = Arrangement.spacedBy(CHECK_GAP), modifier = row.fillMaxWidth().padding(vertical = 4.dp)) {
+            when {
+                onDoneChange != null -> Checkbox(checked = done, onCheckedChange = null, modifier = Modifier.size(CHECK_SIZE))
+                done -> Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                else -> Icon(Icons.Filled.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+            }
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.bodyLarge)
+                body?.let { Hint(it) }
+            }
         }
+        action?.let { Box(Modifier.padding(start = CHECK_SIZE + CHECK_GAP)) { it() } }
     }
 }
+
+private val CHECK_SIZE = 24.dp
+private val CHECK_GAP = 12.dp
 
 /** What [ask] says now, asked again on coming back, as from the system's settings. */
 @Composable

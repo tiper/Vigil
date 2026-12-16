@@ -2,6 +2,7 @@ package io.github.tiper.vigil.data.repository
 
 import io.github.tiper.vigil.data.platform.KeyValueStore
 import io.github.tiper.vigil.data.platform.SecretStore
+import io.github.tiper.vigil.domain.model.DeviceCameraInterruption
 import io.github.tiper.vigil.domain.model.DeviceCameraLens
 import io.github.tiper.vigil.domain.model.DeviceCameraMode
 import io.github.tiper.vigil.domain.model.DeviceCameraSettings
@@ -10,6 +11,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
+import kotlin.time.Instant
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -76,6 +78,13 @@ class DeviceCameraRepositoryTest {
         assertEquals(DeviceCameraLens.Front, kept.lens)
         assertNotEquals(before.credentials.password, kept.credentials.password)
         assertEquals(DeviceCameraSettings.DEFAULT_USERNAME, kept.credentials.username)
+    }
+
+    @Test
+    fun whatStoppedTheCameraIsKept() = runTest {
+        val paused = DeviceCameraInterruption(DeviceCameraInterruption.Kind.Paused, Instant.fromEpochMilliseconds(1_700_000_000_123))
+        repository().update { it.copy(interruption = paused) }
+        assertEquals(paused, repository().observeSettings().first().interruption)
     }
 
     @Test

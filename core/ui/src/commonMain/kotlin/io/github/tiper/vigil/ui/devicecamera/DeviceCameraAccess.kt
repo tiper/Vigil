@@ -2,6 +2,7 @@ package io.github.tiper.vigil.ui.devicecamera
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
+import kotlinx.coroutines.flow.Flow
 
 /** What using this device as a camera needs the user to allow, and the ways to ask. */
 @Stable
@@ -33,16 +34,26 @@ class Reopening(
 /** Vigil running on in the background with the screen off, which phones may pause to save the battery. */
 @Stable
 class KeepRunning(
+    /** Whether the device is on a charger, as that changes. */
+    val onCharger: Flow<Boolean>,
     /** Whether the system's battery saving leaves Vigil running now. */
     val allowed: () -> Boolean,
     /** Asks the system to leave Vigil running. */
     val allow: () -> Unit,
-    /**
-     * Opens the phone maker's own list of apps that may run in the background, else Vigil's own page
-     * if that won't open; `null` where the phone has none of the makers' screens Vigil knows and may
-     * open. What it says can't be read, so the user says when it's done.
-     */
-    val openMakerList: (() -> Unit)? = null,
+    /** `null` where the phone has none of the makers' screens Vigil knows and may open. */
+    val makerList: MakerList? = null,
+)
+
+/**
+ * The phone maker's own list of apps that may run in the background. What it says can't be read, so
+ * the user says when it's done.
+ */
+@Stable
+class MakerList(
+    /** Opens it, else Vigil's own page if that won't open. */
+    val open: () -> Unit,
+    /** Whether it's Huawei's App launch, whose switches can be named. */
+    val isAppLaunch: Boolean,
 )
 
 /** `null` where the device can't be a camera: no camera, or a platform that stops apps in the background. */

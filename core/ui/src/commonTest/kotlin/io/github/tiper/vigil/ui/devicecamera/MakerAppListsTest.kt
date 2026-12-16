@@ -24,9 +24,18 @@ class MakerAppListsTest {
     @Test
     fun huaweiOpensAppLaunchFirst() {
         assertEquals(
-            SystemScreen("com.huawei.systemmanager", "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity"),
-            MakerAppLists.onThisPhone("HUAWEI") { true }.first(),
+            "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity",
+            MakerAppLists.onThisPhone("HUAWEI") { true }.first().className,
         )
+    }
+
+    @Test
+    fun onlyHuaweisAndHonorsNewerListIsAppLaunch() {
+        assertEquals(listOf(true, true, false), MakerAppLists.screens("HUAWEI").map { it.isAppLaunch })
+        assertTrue(MakerAppLists.screens("HONOR").first().isAppLaunch)
+        listOf("Xiaomi", "OPPO", "vivo", "samsung").forEach { maker ->
+            assertTrue(MakerAppLists.screens(maker).none { it.isAppLaunch }, maker)
+        }
     }
 
     @Test

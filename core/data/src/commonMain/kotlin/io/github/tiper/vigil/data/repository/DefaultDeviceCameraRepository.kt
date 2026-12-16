@@ -10,12 +10,14 @@ import io.github.tiper.vigil.data.platform.SecretStore
 import io.github.tiper.vigil.data.platform.SecureBytes
 import io.github.tiper.vigil.domain.model.CameraId
 import io.github.tiper.vigil.domain.model.Credentials
+import io.github.tiper.vigil.domain.model.DeviceCameraInterruption
 import io.github.tiper.vigil.domain.model.DeviceCameraLens
 import io.github.tiper.vigil.domain.model.DeviceCameraMode
 import io.github.tiper.vigil.domain.model.DeviceCameraSettings
 import io.github.tiper.vigil.domain.model.DeviceCameraStatus
 import io.github.tiper.vigil.domain.model.newDeviceCameraPassword
 import io.github.tiper.vigil.domain.repository.DeviceCameraRepository
+import kotlin.time.Instant
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.CoroutineDispatcher
@@ -80,6 +82,7 @@ internal class DefaultDeviceCameraRepository(
             nightMono = entity?.nightMono ?: false,
             comeBack = entity?.comeBack ?: false,
             makerListChecked = entity?.makerListChecked ?: false,
+            interruption = entity?.interruption(),
             credentials = Credentials(entity?.username ?: DeviceCameraSettings.DEFAULT_USERNAME, password ?: password()),
             cameraId = CameraId(entity?.cameraId ?: Uuid.random().toString()),
         )
@@ -104,6 +107,8 @@ internal class DefaultDeviceCameraRepository(
                         nightMono = settings.nightMono,
                         comeBack = settings.comeBack,
                         makerListChecked = settings.makerListChecked,
+                        interruption = settings.interruption?.kind?.name,
+                        interruptedAt = settings.interruption?.at?.toEpochMilliseconds(),
                         username = settings.credentials.username,
                         cameraId = settings.cameraId.value,
                     ),
@@ -127,6 +132,11 @@ internal class DefaultDeviceCameraRepository(
         return DeviceCameraMode(oldWidth, oldHeight, rate)
     }
 
+    private fun Entity.interruption(): DeviceCameraInterruption? {
+        val kind = DeviceCameraInterruption.Kind.entries.firstOrNull { it.name == interruption } ?: return null
+        return DeviceCameraInterruption(kind, Instant.fromEpochMilliseconds(interruptedAt ?: return null))
+    }
+
     @Serializable
     private data class Entity(
         val enabled: Boolean = false,
@@ -141,6 +151,8 @@ internal class DefaultDeviceCameraRepository(
         val nightMono: Boolean = false,
         val comeBack: Boolean = false,
         val makerListChecked: Boolean = false,
+        val interruption: String? = null,
+        val interruptedAt: Long? = null,
         val username: String? = null,
         val cameraId: String? = null,
     )
