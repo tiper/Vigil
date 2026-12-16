@@ -11,12 +11,14 @@ import io.github.tiper.vigil.domain.usecase.PictureShift
 import io.github.tiper.vigil.domain.usecase.PtzDrag
 import io.github.tiper.vigil.domain.usecase.PtzUseCase
 import kotlin.math.abs
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -24,8 +26,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -35,12 +39,14 @@ import kotlinx.coroutines.withContext
  * go out one at a time, in order, since cameras answer slowly and some drop what overlaps.
  *
  * @param cameras the camera on screen, as it changes.
+ * @param hasPicture whether the camera has sent a picture, before which it's busy enough to be left alone.
  * @param shown the camera on screen now.
  */
 class ViewerPtz internal constructor(
     private val scope: CoroutineScope,
     private val useCase: PtzUseCase,
     cameras: Flow<Camera>,
+    hasPicture: Flow<Boolean>,
     private val shown: () -> Camera?,
 ) {
     /** Width over height of the camera's picture, which pictures being dragged are measured against. */
@@ -57,6 +63,24 @@ class ViewerPtz internal constructor(
     fun supportsPtz(camera: Camera): Boolean = useCase.supports(camera)
 
     fun canSavePresets(camera: Camera): Boolean = useCase.canSavePresets(camera)
+
+    /** Whether the camera's lens zooms, so that nobody's given buttons that do nothing: `false` until it says so. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val canZoom: StateFlow<Boolean> = cameras
+        .distinctUntilChanged { a, b -> a.onvif == b.onvif && a.webPtz == b.webPtz && a.credentials == b.credentials }
+        .transformLatest { camera ->
+            emit(false)
+            hasPicture.first { it }
+            // One that's slow to wake is asked again.
+            repeat(ZOOM_TRIES) {
+                catching { useCase.canZoom(camera) }.onSuccess { answer ->
+                    emit(answer)
+                    return@transformLatest
+                }
+                delay(ZOOM_RETRY)
+            }
+        }
+        .stateIn(scope, SharingStarted.WhileSubscribed(5_000), false)
 
     private val presetsSaved = MutableStateFlow(0)
 
@@ -194,3 +218,5 @@ class ViewerPtz internal constructor(
 }
 
 private const val DEFAULT_ASPECT = 16f / 9f
+private const val ZOOM_TRIES = 3
+private val ZOOM_RETRY = 5.seconds

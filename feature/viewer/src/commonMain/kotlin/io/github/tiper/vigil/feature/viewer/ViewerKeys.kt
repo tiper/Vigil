@@ -21,6 +21,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.tiper.vigil.domain.model.CameraId
 import io.github.tiper.vigil.domain.model.PtzPreset
 import io.github.tiper.vigil.domain.model.PtzVelocity
@@ -87,9 +88,11 @@ internal val KeyEvent.isZoomOut: Boolean
 /**
  * D-pad / arrow keys pan and tilt, +/- and channel keys zoom, for as long as the key is held.
  * Key repeats are ignored so a held key sends a single move.
+ *
+ * @param zooms whether the camera does; the zoom keys are left alone where it doesn't.
  */
 @Composable
-internal fun Modifier.ptzKeys(onMove: (PtzVelocity) -> Unit, onStop: () -> Unit): Modifier {
+internal fun Modifier.ptzKeys(zooms: Boolean, onMove: (PtzVelocity) -> Unit, onStop: () -> Unit): Modifier {
     val move by rememberUpdatedState(onMove)
     val stop by rememberUpdatedState(onStop)
     var held by remember { mutableStateOf<Key?>(null) }
@@ -99,6 +102,7 @@ internal fun Modifier.ptzKeys(onMove: (PtzVelocity) -> Unit, onStop: () -> Unit)
             event.key == Key.DirectionDown -> PtzVelocity(tilt = -PTZ_SPEED)
             event.key == Key.DirectionLeft -> PtzVelocity(pan = -PTZ_SPEED)
             event.key == Key.DirectionRight -> PtzVelocity(pan = PTZ_SPEED)
+            !zooms -> return@onKeyEvent false
             event.isZoomIn -> PtzVelocity(zoom = PTZ_SPEED)
             event.isZoomOut -> PtzVelocity(zoom = -PTZ_SPEED)
             else -> return@onKeyEvent false
@@ -194,6 +198,10 @@ internal fun Modifier.viewerKeys(
     onControls: () -> Unit,
 ): Modifier = when {
     !onPicture -> backToPicture(onBackToPicture)
-    ptz != null -> ptzKeys(ptz::move, ptz::stopMoving).presetKeys(presets, ptz::goToPreset).okKey(onControls)
+    ptz != null -> {
+        val zooms by ptz.canZoom.collectAsStateWithLifecycle()
+        val keys = ptzKeys(zooms, ptz::move, ptz::stopMoving)
+        (if (zooms) keys else keys.digitalZoomKeys(onZoom)).presetKeys(presets, ptz::goToPreset).okKey(onControls)
+    }
     else -> digitalZoomKeys(onZoom).switchCameraKeys(neighbours, onSwitchCamera).okKey(onControls)
 }

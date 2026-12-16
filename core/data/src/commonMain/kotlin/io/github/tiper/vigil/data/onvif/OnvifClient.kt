@@ -52,11 +52,13 @@ internal class OnvifClient(private val soap: OnvifSoapClient) {
     /** Snapshot URIs by device and profile, asked once and dropped with the device's [endpoints]. */
     private val snapshotUris = mutableMapOf<Pair<String, String>, String>()
 
+    /** Whether a device's profile zooms, asked once: a lens doesn't change. */
+    private val zooms = mutableMapOf<Pair<String, String>, Boolean>()
+
     suspend fun inspect(deviceUrl: String, credentials: Credentials?): OnvifDevice = coroutineScope {
         val services = endpoints(deviceUrl, credentials, refresh = true)
         val info = async { catching { call(deviceUrl, GET_DEVICE_INFORMATION, credentials, services.clockOffsetSeconds) }.getOrNull() }
-        val getProfiles = if (services.mediaVer20) GET_PROFILES_VER20 else GET_PROFILES
-        val profiles = call(services.media, getProfiles, credentials, services.clockOffsetSeconds).children("Profiles")
+        val profiles = profiles(services, credentials)
         // Some servers (Dafang Hacks') link no profile to their PTZ configuration but turn the
         // camera whichever profile a move names: one that has a configuration at all turns.
         val ptzUnlinked = services.ptz != null && profiles.none { it.ptzConfiguration != null } &&
@@ -72,6 +74,9 @@ internal class OnvifClient(private val soap: OnvifSoapClient) {
             firmware = info.await()?.child("FirmwareVersion")?.text?.trim()?.ifEmpty { null },
         )
     }
+
+    private suspend fun profiles(services: Endpoints, credentials: Credentials?): List<XmlElement> =
+        call(services.media, if (services.mediaVer20) GET_PROFILES_VER20 else GET_PROFILES, credentials, services.clockOffsetSeconds).children("Profiles")
 
     private suspend fun profile(profile: XmlElement, services: Endpoints, deviceUrl: String, credentials: Credentials?, ptzUnlinked: Boolean): OnvifProfile? = coroutineScope {
         val token = profile.attributes["token"] ?: return@coroutineScope null
@@ -157,12 +162,43 @@ internal class OnvifClient(private val soap: OnvifSoapClient) {
         } catch (e: OnvifException) {
             throw OnvifUnsupportedException(e.message)
         } ?: throw noPtz()
-        val (x, y) = motorSteps(status.path("PTZStatus", "Position", "PanTilt")?.attributes.orEmpty())
-            ?: throw OnvifUnsupportedException("Device has no position in steps")
+        val (x, y) = motorSteps(status.position) ?: throw OnvifUnsupportedException("Device has no position in steps")
         val toX = (x + (amount.pan * STEPS_PER_UNIT).roundToInt()).coerceAtLeast(0)
         val toY = (y + (amount.tilt * STEPS_PER_UNIT).roundToInt()).coerceAtLeast(0)
         ptz(deviceUrl, credentials, "AbsoluteMove", profileToken, """<Position><PanTilt x="$toX" y="$toY" xmlns="$SCHEMA"/></Position>""")
     }
+
+    /** Whether the camera's lens zooms, and not only its mount turns. */
+    suspend fun canZoom(deviceUrl: String, profileToken: String, credentials: Credentials?): Boolean {
+        val key = deviceUrl to profileToken
+        mutex.withLock { zooms[key] }?.let { return it }
+        val services = endpoints(deviceUrl, credentials)
+        val ptz = services.ptz ?: return false
+        val nodes = forgettingOnFailure(deviceUrl) { call(ptz, GET_NODES, credentials, services.clockOffsetSeconds) }.children("PTZNode")
+        val zooming = nodes.filter { it.path("SupportedPTZSpaces", "ContinuousZoomVelocitySpace") != null }
+        val answer = when (zooming.size) {
+            0 -> false
+            // A server that gives its position in motor steps (Dafang Hacks') claims a zoom for any camera.
+            nodes.size -> {
+                val status = catching { ptz(deviceUrl, credentials, "GetStatus", profileToken) }.getOrElse { problem ->
+                    // One that won't say is believed, and one that didn't answer is asked again next time.
+                    if (problem is OnvifException) null else return true
+                }
+                motorSteps(status?.position.orEmpty()) == null
+            }
+            // A recorder has a node per channel, and some of them zoom.
+            else -> forgettingOnFailure(deviceUrl) { node(services, profileToken, credentials) }.let { node -> node == null || zooming.any { it.attributes["token"] == node } }
+        }
+        mutex.withLock { zooms[key] = answer }
+        return answer
+    }
+
+    /** The PTZ node that turns what [profileToken] shows, if the device says. */
+    private suspend fun node(services: Endpoints, profileToken: String, credentials: Credentials?): String? =
+        profiles(services, credentials).firstOrNull { it.attributes["token"] == profileToken }?.ptzConfiguration?.child("NodeToken")?.text
+
+    /** Where the camera says it's pointing, as it words it, in what it answers to GetStatus. */
+    private val XmlElement.position: Map<String, String> get() = path("PTZStatus", "Position", "PanTilt")?.attributes.orEmpty()
 
     suspend fun stop(deviceUrl: String, profileToken: String, credentials: Credentials?) {
         ptz(deviceUrl, credentials, "Stop", profileToken, "<PanTilt>true</PanTilt><Zoom>true</Zoom>")
@@ -379,6 +415,7 @@ internal class OnvifClient(private val soap: OnvifSoapClient) {
         private const val GET_PROFILES = """<GetProfiles xmlns="$MEDIA_NAMESPACE"/>"""
         private const val GET_PROFILES_VER20 = """<GetProfiles xmlns="$MEDIA_VER20_NAMESPACE"><Type>All</Type></GetProfiles>"""
         private const val GET_PTZ_CONFIGURATIONS = """<GetConfigurations xmlns="$PTZ_NAMESPACE"/>"""
+        private const val GET_NODES = """<GetNodes xmlns="$PTZ_NAMESPACE"/>"""
         private const val GET_STREAM_URI = """<GetStreamUri xmlns="$MEDIA_NAMESPACE"><StreamSetup>""" +
             """<Stream xmlns="$SCHEMA">RTP-Unicast</Stream><Transport xmlns="$SCHEMA"><Protocol>RTSP</Protocol></Transport>""" +
             "</StreamSetup><ProfileToken>$TOKEN</ProfileToken></GetStreamUri>"

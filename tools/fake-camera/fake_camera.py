@@ -112,6 +112,7 @@ REFERENCE_PARAMETERS = False  # keeps every subscription at one address, told ap
 DAFANG_CLOCK = False  # gives the year since 1900 and ignores SetSystemDateAndTime, as Dafang Hacks does
 CLOCK_OFFSET = 0  # seconds the clock is off, until a SetSystemDateAndTime puts it right
 STEPPER = False  # gives and takes its position in motor steps, as Dafang Hacks does
+ZOOMS = True  # its lens zooms, and it says so
 DEGREES = False  # gives and takes its position in degrees, as yi-hack does
 MEDIA2_ONLY = False
 position = [1000, 300]
@@ -379,6 +380,11 @@ def onvif_response(path: str, request: str, host: str) -> tuple[int, bytes]:
             f"<tev:PullMessagesResponse><tev:CurrentTime>{now}</tev:CurrentTime><tev:TerminationTime>{now}</tev:TerminationTime>"
             f"{messages}</tev:PullMessagesResponse>"
         )
+    if action == "GetNodes":
+        # Dafang Hacks claims a zoom, with or without one.
+        zoom = "<tt:ContinuousZoomVelocitySpace/>" if ZOOMS or STEPPER else ""
+        return 200, envelope('<tptz:GetNodesResponse><tptz:PTZNode token="node"><tt:SupportedPTZSpaces><tt:ContinuousPanTiltVelocitySpace/>'
+                             f"{zoom}</tt:SupportedPTZSpaces></tptz:PTZNode></tptz:GetNodesResponse>")
     if action == "GetStatus":
         x, y = position if STEPPER else (f"{position[0] / 10:f}", f"{position[1] / 10:f}") if DEGREES else (0.1, 0.2)
         return 200, envelope(f'<tptz:GetStatusResponse><tptz:PTZStatus><tt:Position><tt:PanTilt x="{x}" y="{y}"/></tt:Position></tptz:PTZStatus></tptz:GetStatusResponse>')
@@ -603,6 +609,7 @@ def main():
     parser.add_argument("--degrees", action="store_true", help="give and take the position in degrees, as yi-hack does")
     parser.add_argument("--stepper", action="store_true", help="give and take the position in motor steps, as Dafang Hacks does")
     # Not 8554: the Android emulator listens there itself, so the camera would be unreachable from it.
+    parser.add_argument("--no-zoom", action="store_true", help="turn but not zoom, and say so, as yi-hack does")
     parser.add_argument("--media2-only", action="store_true", help="have only the newer ONVIF Media service, as some H.265 cameras do")
     parser.add_argument("--clock-offset", type=int, default=0, help="seconds the ONVIF clock is off, until Vigil sets it")
     parser.add_argument("--dafang-clock", action="store_true", help="give the year since 1900 and ignore setting the clock, as Dafang Hacks does")
@@ -618,9 +625,10 @@ def main():
     parser.add_argument("--backchannel", action="store_true", help="have a speaker on ONVIF's RTSP audio back channel, in G.711")
     parser.add_argument("--crying", action="store_true", help="sound quiet for seven seconds in ten, then loud, to set off sound alerts")
     args = parser.parse_args()
-    global RTSP_PORT, PROFILES, REFERENCE_PARAMETERS, STEPPER, DEGREES, MEDIA2_ONLY, CLOCK_OFFSET, DAFANG_CLOCK, scene, rtsp_server
+    global RTSP_PORT, PROFILES, REFERENCE_PARAMETERS, STEPPER, ZOOMS, DEGREES, MEDIA2_ONLY, CLOCK_OFFSET, DAFANG_CLOCK, scene, rtsp_server
     scene = PanningScene() if args.pan else None
     STEPPER = args.stepper
+    ZOOMS = not args.no_zoom
     CLOCK_OFFSET = args.clock_offset
     DAFANG_CLOCK = args.dafang_clock
     DEGREES = args.degrees

@@ -87,6 +87,9 @@ internal class DefaultOnvifRepository(
     override suspend fun step(binding: OnvifBinding, credentials: Credentials?, amount: PtzVelocity) =
         client.step(binding.deviceServiceUrl, binding.profileToken, credentials, amount)
 
+    override suspend fun canZoom(binding: OnvifBinding, credentials: Credentials?): Boolean =
+        client.canZoom(binding.deviceServiceUrl, binding.profileToken, credentials)
+
     override suspend fun stop(binding: OnvifBinding, credentials: Credentials?) =
         client.stop(binding.deviceServiceUrl, binding.profileToken, credentials)
 

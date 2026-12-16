@@ -88,6 +88,7 @@ internal const val PTZ_SPEED = 0.5f
 @Composable
 internal fun PtzControls(ptz: ViewerPtz, pad: Boolean, modifier: Modifier = Modifier) {
     val failed by ptz.ptzFailed.collectAsStateWithLifecycle()
+    val canZoom by ptz.canZoom.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val actions = listOf(
         stringResource(Res.string.ptz_pan_left) to PtzVelocity(pan = -PTZ_SPEED),
@@ -117,9 +118,14 @@ internal fun PtzControls(ptz: ViewerPtz, pad: Boolean, modifier: Modifier = Modi
                 HoldButton(Icons.Default.KeyboardArrowDown, Res.string.ptz_tilt_down, PtzVelocity(tilt = -PTZ_SPEED), ptz::move, ptz::stopMoving)
                 Spacer(Modifier.size(16.dp))
             }
-            HoldButton(Icons.Default.Add, Res.string.ptz_zoom_in, PtzVelocity(zoom = PTZ_SPEED), ptz::move, ptz::stopMoving)
-            Spacer(Modifier.size(8.dp))
-            HoldButton(VigilIcons.Remove, Res.string.ptz_zoom_out, PtzVelocity(zoom = -PTZ_SPEED), ptz::move, ptz::stopMoving)
+            if (canZoom) {
+                HoldButton(Icons.Default.Add, Res.string.ptz_zoom_in, PtzVelocity(zoom = PTZ_SPEED), ptz::move, ptz::stopMoving)
+                Spacer(Modifier.size(8.dp))
+                HoldButton(VigilIcons.Remove, Res.string.ptz_zoom_out, PtzVelocity(zoom = -PTZ_SPEED), ptz::move, ptz::stopMoving)
+            } else if (!pad) {
+                // Nothing to see, but assistive technology still needs something to find its actions on.
+                Spacer(Modifier.size(48.dp))
+            }
         }
         if (failed) {
             Text(

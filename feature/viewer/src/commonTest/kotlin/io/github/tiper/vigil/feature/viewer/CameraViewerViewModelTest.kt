@@ -1,9 +1,11 @@
 package io.github.tiper.vigil.feature.viewer
 
 import io.github.tiper.vigil.domain.model.BackgroundRecording
+import io.github.tiper.vigil.domain.model.CameraFeed
 import io.github.tiper.vigil.domain.model.CameraId
 import io.github.tiper.vigil.domain.model.DeviceCameraLens
 import io.github.tiper.vigil.domain.model.LightLevel
+import io.github.tiper.vigil.domain.model.OnvifBinding
 import io.github.tiper.vigil.domain.model.SoundSensitivity
 import io.github.tiper.vigil.domain.model.StreamSource
 import io.github.tiper.vigil.domain.usecase.CameraControlsUseCase
@@ -47,12 +49,15 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -106,6 +111,39 @@ class CameraViewerViewModelTest {
         backgroundScope.launch { viewer.talk.speaker.collect {} }
         backgroundScope.launch { viewer.soundAlerts.collect {} }
         runCurrent()
+    }
+
+    @Test
+    fun aCameraThatDoesntAnswerAtFirstIsAskedAgainWhetherItZooms() = runTest {
+        val turning = camera("a").copy(onvif = OnvifBinding("http://192.0.2.5/onvif/device_service", "main", supportsPtz = true))
+        cameras.cameras.value = listOf(turning)
+        onvif.zooms = true
+        onvif.failing = true
+        feeds.feed = flowOf(CameraFeed.Frame(byteArrayOf(1)))
+        val viewer = viewer()
+        backgroundScope.launch { viewer.ptz.canZoom.collect {} }
+        backgroundScope.launch { viewer.feed.collect {} }
+        runCurrent()
+        assertFalse(viewer.ptz.canZoom.value)
+
+        onvif.failing = false
+        advanceTimeBy(6.seconds)
+        assertTrue(viewer.ptz.canZoom.value)
+    }
+
+    @Test
+    fun aCameraIsAskedWhetherItZoomsOnlyOnceItsPictureIsUp() = runTest {
+        cameras.cameras.value = listOf(camera("a").copy(onvif = OnvifBinding("http://192.0.2.5/onvif/device_service", "main", supportsPtz = true)))
+        onvif.zooms = true
+        val viewer = viewer()
+        backgroundScope.launch { viewer.ptz.canZoom.collect {} }
+        runCurrent()
+        assertFalse(viewer.ptz.canZoom.value)
+
+        feeds.feed = flowOf(CameraFeed.Frame(byteArrayOf(1)))
+        backgroundScope.launch { viewer.feed.collect {} }
+        runCurrent()
+        assertTrue(viewer.ptz.canZoom.value)
     }
 
     private fun TestScope.messagesOf(viewer: CameraViewerViewModel) =
