@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -48,6 +47,7 @@ import io.github.tiper.vigil.feature.cameras.resources.add_all_channels_body
 import io.github.tiper.vigil.feature.cameras.resources.advanced_address
 import io.github.tiper.vigil.feature.cameras.resources.brand_other
 import io.github.tiper.vigil.feature.cameras.resources.channel_number
+import io.github.tiper.vigil.feature.cameras.resources.detect_needs_credentials
 import io.github.tiper.vigil.feature.cameras.resources.detect_not_found
 import io.github.tiper.vigil.feature.cameras.resources.detect_other_network
 import io.github.tiper.vigil.feature.cameras.resources.detect_refused
@@ -62,18 +62,18 @@ import io.github.tiper.vigil.feature.cameras.resources.field_port_hint
 import io.github.tiper.vigil.feature.cameras.resources.field_preview_url
 import io.github.tiper.vigil.feature.cameras.resources.field_url
 import io.github.tiper.vigil.feature.cameras.resources.find_streams
-import io.github.tiper.vigil.feature.cameras.resources.grid_stream_unfound
 import io.github.tiper.vigil.feature.cameras.resources.finding_streams
+import io.github.tiper.vigil.feature.cameras.resources.grid_stream_unfound
 import io.github.tiper.vigil.feature.cameras.resources.pick_brand
 import io.github.tiper.vigil.feature.cameras.resources.preview_in_grids
 import io.github.tiper.vigil.feature.cameras.resources.search_brand
+import io.github.tiper.vigil.feature.cameras.resources.stop_finding
 import io.github.tiper.vigil.feature.cameras.resources.stream_main
+import io.github.tiper.vigil.feature.cameras.resources.stream_other
 import io.github.tiper.vigil.feature.cameras.resources.stream_sub
 import io.github.tiper.vigil.feature.cameras.resources.stream_sub_body
-import io.github.tiper.vigil.feature.cameras.resources.stream_other
-import io.github.tiper.vigil.feature.cameras.resources.streams_found
-import io.github.tiper.vigil.feature.cameras.resources.stop_finding
 import io.github.tiper.vigil.feature.cameras.resources.stream_unfound
+import io.github.tiper.vigil.feature.cameras.resources.streams_found
 import io.github.tiper.vigil.feature.cameras.resources.trial_no_picture
 import io.github.tiper.vigil.feature.cameras.resources.trial_not_decoded
 import io.github.tiper.vigil.feature.cameras.resources.trial_not_found
@@ -82,6 +82,8 @@ import io.github.tiper.vigil.feature.cameras.resources.trial_unreachable
 import io.github.tiper.vigil.feature.cameras.resources.trial_unsteady
 import io.github.tiper.vigil.feature.cameras.resources.trial_unsupported
 import io.github.tiper.vigil.feature.cameras.resources.trying_stream
+import io.github.tiper.vigil.feature.cameras.resources.use_another_address
+import io.github.tiper.vigil.ui.components.MainButton
 import io.github.tiper.vigil.ui.components.ProblemText
 import io.github.tiper.vigil.ui.feed.hint
 import io.github.tiper.vigil.ui.feed.summary
@@ -117,7 +119,7 @@ internal fun AddressFields(form: CameraForm, onChange: FormChange) {
 @Composable
 internal fun StreamFinder(state: CameraEditorUiState, viewModel: CameraEditorViewModel) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        Button(onClick = viewModel::detect, enabled = state.form.address.isNotBlank() && !state.isDetecting) {
+        MainButton(onClick = viewModel::detect, enabled = state.form.address.isNotBlank() && !state.isDetecting) {
             Text(stringResource(Res.string.find_streams))
         }
         if (state.isDetecting) {
@@ -135,17 +137,17 @@ internal fun StreamFinder(state: CameraEditorUiState, viewModel: CameraEditorVie
         is StreamDetection.Found -> {
             val channels = detection.streams.byChannel()
             if (channels.size > 1) {
-                FilledTonalButton(onClick = viewModel::saveAllChannels, enabled = !state.isSaving) {
-                    Text(stringResource(Res.string.add_all_channels, channels.size))
-                }
-                Text(stringResource(Res.string.add_all_channels_body), style = MaterialTheme.typography.bodySmall)
+                AllChannels(channels.size, enabled = !state.isSaving, viewModel::saveAllChannels)
             }
             StreamChoice(channels, state.selectedStream, viewModel::selectStream)
             // None of it played: the brand's usual addresses may.
             if (StreamRole.FullScreen in state.unfound) BrandPicker(viewModel::chooseBrand)
             if (state.form.previewUrl.isNotBlank()) Text(stringResource(Res.string.preview_in_grids), style = MaterialTheme.typography.bodySmall)
         }
-        StreamDetection.WrongCredentials -> ProblemText(stringResource(Res.string.detect_wrong_credentials))
+        StreamDetection.WrongCredentials -> {
+            val gaveNone = remember(detection) { state.form.username.isBlank() && state.form.password.isEmpty() }
+            ProblemText(stringResource(if (gaveNone) Res.string.detect_needs_credentials else Res.string.detect_wrong_credentials))
+        }
         is StreamDetection.Unreachable -> {
             val otherNetwork = detection.network?.let { stringResource(Res.string.detect_other_network, it) }
             when (detection.failure) {
@@ -170,6 +172,23 @@ internal fun StreamFinder(state: CameraEditorUiState, viewModel: CameraEditorVie
     }
     UnfoundStreamFields(state, viewModel)
     TextButton(onClick = { viewModel.setAdvanced(true) }) { Text(stringResource(Res.string.advanced_address)) }
+}
+
+/** How a camera that was found is reached: the stream chosen for it, and the way to another one. */
+@Composable
+internal fun FoundConnection(state: CameraEditorUiState, viewModel: CameraEditorViewModel) {
+    val channels = state.streams.byChannel()
+    if (channels.isNotEmpty()) StreamChoice(channels, state.selectedStream, viewModel::selectStream)
+    if (state.form.previewUrl.isNotBlank()) Text(stringResource(Res.string.preview_in_grids), style = MaterialTheme.typography.bodySmall)
+    UnfoundStreamFields(state, viewModel)
+    TextButton(onClick = viewModel::findAnother) { Text(stringResource(Res.string.use_another_address)) }
+}
+
+/** For a recorder, whose cameras can all be added at once. */
+@Composable
+internal fun AllChannels(count: Int, enabled: Boolean, onAdd: () -> Unit) {
+    FilledTonalButton(onClick = onAdd, enabled = enabled) { Text(stringResource(Res.string.add_all_channels, count)) }
+    Text(stringResource(Res.string.add_all_channels_body), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 /** Empty fields for the streams detection couldn't find, each saying so in red until it's filled. */

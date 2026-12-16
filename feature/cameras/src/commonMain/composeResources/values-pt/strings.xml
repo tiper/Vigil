@@ -7,14 +7,14 @@
     <string name="editor_title_add">Adicionar câmara</string>
     <string name="editor_title_edit">Editar câmara</string>
     <string name="field_name">Nome</string>
-    <string name="field_url">URL do stream</string>
+    <string name="field_url">URL da transmissão</string>
     <string name="field_refresh_seconds">Atualizar a cada (segundos)</string>
     <string name="field_username">Utilizador (opcional)</string>
     <string name="field_password">Palavra-passe (opcional)</string>
     <string name="error_name_blank">Dê um nome à câmara</string>
     <string name="field_preview_url">Transmissão mais pequena (opcional)</string>
     <string name="field_preview_url_body">A mesma câmara numa resolução mais baixa, para a grelha de câmaras. O ecrã inteiro usa a transmissão acima.</string>
-    <string name="error_preview_url_invalid">Introduza um URL completo do mesmo tipo que o stream acima</string>
+    <string name="error_preview_url_invalid">Introduza um URL completo do mesmo tipo que a transmissão acima</string>
     <string name="preview_in_grids">A grelha de câmaras usa o substream; o ecrã inteiro usa o que escolher.</string>
     <string name="error_url_invalid">Introduza um URL completo, incluindo http:// ou rtsp://</string>
     <string name="error_url_scheme">Este URL não corresponde ao protocolo %1$s</string>
@@ -77,7 +77,7 @@
     <string name="detect_other_network">Esta câmara está noutra rede (%1$s). Se lhe acede por VPN, verifique se a VPN está ligada e encaminha essa rede.</string>
     <string name="detect_refused">O endereço da câmara respondeu, mas recusou a ligação. Verifique a porta e se o RTSP está ativado na câmara.</string>
     <string name="detect_unknown_host">Não há nenhuma câmara com esse nome nesta rede. Verifique o nome ou use o endereço IP.</string>
-    <string name="detect_unsupported">Esta câmara envia vídeo %1$s, que o Vigil ainda não reproduz. Na aplicação ou nas definições da câmara, mude a transmissão para H.264.</string>
+    <string name="detect_unsupported">Esta câmara envia vídeo %1$s, que o Vigil ainda não reproduz. Na app ou nas definições da câmara, mude a transmissão para H.264.</string>
     <string name="detect_not_found">A câmara respondeu, mas o Vigil não encontrou a transmissão sozinho. De que marca é?</string>
     <string name="pick_brand">Marca da câmara</string>
     <string name="advanced_address">Introduzir o endereço completo da transmissão</string>
@@ -131,7 +131,7 @@
     <string name="camera_preview_none">Ainda sem imagem. Pode guardá-la na mesma.</string>
     <string name="camera_preview_no_video">O vídeo não foi reproduzido: %1$s.</string>
     <string name="motion_clips">Guardar um vídeo de cada evento</string>
-    <string name="motion_clips_body">Cerca de 20 segundos, com as tuas gravações, a começar pouco antes do movimento ou do som. Mantém o Vigil ligado à câmara.</string>
+    <string name="motion_clips_body">Cerca de 20 segundos, com as suas gravações, a começar pouco antes do movimento ou do som. Mantém o Vigil ligado à câmara.</string>
     <string name="sound_alerts">Alertas de som</string>
     <string name="sound_alerts_body">Avisar quando a câmara ouve algo mais alto do que é costume na divisão, como um bebé a chorar ou um cão a ladrar. Mantém o Vigil ligado à câmara.</string>
     <string name="sound_alerts_told_body">A câmara avisa quando ouve algo mais alto do que o habitual na sala, como um bebé a chorar, sem ter de manter o vídeo aberto.</string>
@@ -155,7 +155,7 @@
     <string name="recording_always_body">Grava sempre, com a qualidade máxima.</string>
     <string name="recording_while_running">A gravação continua enquanto o Vigil estiver a correr.</string>
     <string name="recording_when_allowed">Para continuar a gravar com o Vigil fechado, ative «Vigiar com o Vigil fechado» nas Definições.</string>
-    <string name="recording_only_open">Aqui, o Vigil só consegue gravar enquanto está aberto: o sistema interrompe-o quando sai da aplicação.</string>
+    <string name="recording_only_open">Aqui, o Vigil só consegue gravar enquanto está aberto: o sistema interrompe-o quando sai da app.</string>
     <string name="recording_this_device">As gravações ficam neste dispositivo e nunca são enviadas para lado nenhum. Só este dispositivo grava: os seus outros dispositivos decidem por si.</string>
     <string name="onvif_title">Adicionar câmara</string>
     <string name="scan_again">Procurar novamente</string>
@@ -165,4 +165,20 @@
     <string name="discovery_unsupported">Os browsers não conseguem procurar na rede. Introduza o endereço da câmara.</string>
     <string name="enter_address">Introduzir endereço</string>
     <string name="error_discovery">Não foi possível procurar na rede.</string>
+    <string name="camera_found">Câmara encontrada</string>
+    <string name="camera_found_body">Que nome quer dar a esta câmara?</string>
+    <string name="name_front_door">Porta da frente</string>
+    <string name="name_garden">Jardim</string>
+    <string name="name_driveway">Entrada da garagem</string>
+    <string name="name_living_room">Sala</string>
+    <string name="name_hall">Corredor</string>
+    <string name="name_garage">Garagem</string>
+    <string name="name_nursery">Quarto do bebé</string>
+    <string name="section_connection">Ligação</string>
+    <string name="connection_working">A funcionar</string>
+    <string name="use_another_address">Usar outro endereço</string>
+    <string name="alerts_motion">Movimento</string>
+    <string name="alerts_motion_and_sound">Movimento e som</string>
+    <string name="alerts_off">Desligados</string>
+    <string name="detect_needs_credentials">Esta câmara precisa de um nome de utilizador e de uma palavra-passe.</string>
 </resources>

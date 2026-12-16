@@ -165,4 +165,20 @@
     <string name="discovery_unsupported">Browsers can't search the network. Enter the camera's address instead.</string>
     <string name="enter_address">Enter address</string>
     <string name="error_discovery">Couldn't search the network.</string>
+    <string name="camera_found">Found it</string>
+    <string name="camera_found_body">What would you like to call this camera?</string>
+    <string name="name_front_door">Front door</string>
+    <string name="name_garden">Garden</string>
+    <string name="name_driveway">Driveway</string>
+    <string name="name_living_room">Living room</string>
+    <string name="name_hall">Hall</string>
+    <string name="name_garage">Garage</string>
+    <string name="name_nursery">Nursery</string>
+    <string name="section_connection">Connection</string>
+    <string name="connection_working">Working</string>
+    <string name="use_another_address">Use another address</string>
+    <string name="alerts_motion">Motion</string>
+    <string name="alerts_motion_and_sound">Motion and sound</string>
+    <string name="alerts_off">Off</string>
+    <string name="detect_needs_credentials">This camera needs a username and password.</string>
 </resources>
