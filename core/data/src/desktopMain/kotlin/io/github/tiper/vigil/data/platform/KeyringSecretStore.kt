@@ -21,6 +21,9 @@ private class KeyringSecretStore(private val keyring: Keyring) : SecretStore {
             null
         }
 
+    /** A keyring fails the same way for what it hasn't got and for what it won't open, so the two can't be told apart here. */
+    override suspend fun isMissing(key: String): Boolean = read(key) == null
+
     override suspend fun write(key: String, value: String) = keyring.setPassword(SERVICE, key, value)
 
     override suspend fun delete(key: String) {

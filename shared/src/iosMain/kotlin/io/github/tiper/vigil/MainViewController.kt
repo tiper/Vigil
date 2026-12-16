@@ -54,6 +54,7 @@ internal val graph by lazy {
 
 @Suppress("FunctionName", "unused") // Called from Swift.
 fun MainViewController(): UIViewController = ComposeUIViewController {
+    PrivacyCover(graph.appLock)
     App(graph, cameraRequests.receiveAsFlow())
 }
 

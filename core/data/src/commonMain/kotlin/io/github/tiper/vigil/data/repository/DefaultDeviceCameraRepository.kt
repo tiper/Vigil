@@ -8,6 +8,7 @@ import io.github.tiper.vigil.data.platform.IoDispatcher
 import io.github.tiper.vigil.data.platform.KeyValueStore
 import io.github.tiper.vigil.data.platform.SecretStore
 import io.github.tiper.vigil.data.platform.SecureBytes
+import io.github.tiper.vigil.domain.catching
 import io.github.tiper.vigil.domain.model.CameraId
 import io.github.tiper.vigil.domain.model.Credentials
 import io.github.tiper.vigil.domain.model.DeviceCameraInterruption
@@ -17,10 +18,12 @@ import io.github.tiper.vigil.domain.model.DeviceCameraSettings
 import io.github.tiper.vigil.domain.model.DeviceCameraStatus
 import io.github.tiper.vigil.domain.model.newDeviceCameraPassword
 import io.github.tiper.vigil.domain.repository.DeviceCameraRepository
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Instant
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -71,7 +74,7 @@ internal class DefaultDeviceCameraRepository(
     private suspend fun loadLocked(): DeviceCameraSettings {
         cache.value?.let { return it }
         val (entity, password) = withContext(ioDispatcher) {
-            store.read(KEY)?.let { runCatching { json.decodeFromString<Entity>(it) }.getOrNull() } to secrets.read(PASSWORD)
+            store.read(KEY)?.let { runCatching { json.decodeFromString<Entity>(it) }.getOrNull() } to readPassword()
         }
         val settings = DeviceCameraSettings(
             enabled = entity?.enabled ?: false,
@@ -86,8 +89,20 @@ internal class DefaultDeviceCameraRepository(
             credentials = Credentials(entity?.username ?: DeviceCameraSettings.DEFAULT_USERNAME, password ?: password()),
             cameraId = CameraId(entity?.cameraId ?: Uuid.random().toString()),
         )
-        if (entity?.cameraId == null || password == null) write(settings) else cache.value = settings
+        // Where it can't be kept, the camera still works until Vigil closes.
+        if (entity?.cameraId == null || password == null) catching { write(settings) }
+        cache.value = settings
         return settings
+    }
+
+    /** Asked for again where the device has one and won't open it for now: a new one would shut out everyone who uses it. */
+    private suspend fun readPassword(): String? {
+        repeat(TRIES) {
+            secrets.read(PASSWORD)?.let { return it }
+            if (secrets.isMissing(PASSWORD)) return null
+            delay(RETRY)
+        }
+        return secrets.read(PASSWORD)
     }
 
     private suspend fun write(settings: DeviceCameraSettings) {
@@ -159,6 +174,8 @@ internal class DefaultDeviceCameraRepository(
 
     private companion object {
         const val KEY = "device-camera.json"
+        const val TRIES = 5
+        val RETRY = 500.milliseconds
         const val PASSWORD = "device-camera"
     }
 }

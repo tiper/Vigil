@@ -11,8 +11,11 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
@@ -21,8 +24,13 @@ import kotlinx.serialization.json.Json
 class DeviceCameraRepositoryTest {
     private class MapStore : KeyValueStore, SecretStore {
         val values = mutableMapOf<String, String>()
-        override suspend fun read(key: String) = values[key]
-        override suspend fun write(key: String, value: String) { values[key] = value }
+        var isOpen = true
+        override suspend fun read(key: String) = values[key].takeIf { isOpen }
+        override suspend fun isMissing(key: String) = key !in values
+        override suspend fun write(key: String, value: String) {
+            check(isOpen) { "keystore unavailable" }
+            values[key] = value
+        }
         override suspend fun delete(key: String) { values.remove(key) }
     }
 
@@ -56,6 +64,25 @@ class DeviceCameraRepositoryTest {
     fun thePasswordAndTheCameraStayTheSame() = runTest {
         val first = repository().observeSettings().first()
         assertEquals(first, repository().observeSettings().first())
+    }
+
+    @Test
+    fun aPasswordTheDeviceWontOpenForNowStays() = runTest {
+        val password = repository().observeSettings().first().credentials.password
+        secrets.isOpen = false
+        backgroundScope.launch {
+            delay(1.seconds)
+            secrets.isOpen = true
+        }
+        assertEquals(password, repository().observeSettings().first().credentials.password)
+    }
+
+    @Test
+    fun theCameraWorksWhereThePasswordCantBeKept() = runTest {
+        val password = repository().observeSettings().first().credentials.password
+        secrets.isOpen = false
+        assertEquals(16, repository().observeSettings().first().credentials.password.length)
+        assertEquals(listOf(password), secrets.values.values.toList())
     }
 
     @Test

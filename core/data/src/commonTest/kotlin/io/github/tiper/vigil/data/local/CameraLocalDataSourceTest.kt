@@ -173,6 +173,7 @@ class CameraLocalDataSourceTest {
         val values = mutableMapOf<String, String>()
         var readable = true
         override suspend fun read(key: String) = values[key].takeIf { readable }
+        override suspend fun isMissing(key: String) = readable && key !in values
         override suspend fun write(key: String, value: String) { values[key] = value }
         override suspend fun delete(key: String) { values.remove(key) }
     }

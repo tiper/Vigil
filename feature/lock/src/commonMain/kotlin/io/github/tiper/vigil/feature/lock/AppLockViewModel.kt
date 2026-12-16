@@ -7,6 +7,7 @@ import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metrox.viewmodel.ViewModelKey
 import io.github.tiper.vigil.domain.lock.AppLock
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -25,7 +26,11 @@ class AppLockViewModel(private val lock: AppLock) : ViewModel() {
     val entry: StateFlow<PinEntry> = _entry.asStateFlow()
 
     init {
-        viewModelScope.launch { lock.start() }
+        viewModelScope.launch {
+            lock.start()
+            launch { lock.waiting()?.let { waitOut(it) } }
+            lock.openWithoutPin()
+        }
     }
 
     fun onHidden() = lock.onHidden()
@@ -42,15 +47,19 @@ class AppLockViewModel(private val lock: AppLock) : ViewModel() {
         _entry.update { it.copy(isChecking = true) }
         viewModelScope.launch {
             val attempt = lock.unlock(pin)
-            _entry.value = when (attempt) {
-                AppLock.Attempt.Unlocked -> PinEntry()
-                else -> PinEntry(problem = attempt)
-            }
+            if (attempt is AppLock.Attempt.Wait) waitOut(attempt) else _entry.value = PinEntry(problem = attempt.takeIf { it != AppLock.Attempt.Unlocked })
         }
     }
 
+    /** Says so until it's over, and not a moment longer. */
+    private suspend fun waitOut(wait: AppLock.Attempt.Wait) {
+        _entry.value = PinEntry(problem = wait)
+        delay(wait.duration)
+        _entry.update { if (it.problem === wait) it.copy(problem = null) else it }
+    }
+
     fun unlockedByDevice() {
-        lock.unlockedByDevice()
+        viewModelScope.launch { lock.unlockedByDevice() }
         _entry.value = PinEntry()
     }
 
