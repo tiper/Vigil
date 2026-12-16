@@ -6,25 +6,26 @@ import dev.zacsweers.metro.ContributesTo
 import dev.zacsweers.metro.Provides
 import dev.zacsweers.metro.SingleIn
 import io.github.tiper.vigil.data.PlatformContext
+import io.github.tiper.vigil.data.StorageLocation
+import io.github.tiper.vigil.data.media.MediaLibrary
+import io.github.tiper.vigil.data.media.createMediaLibrary
 import io.github.tiper.vigil.data.network.NetworkChanges
 import io.github.tiper.vigil.data.network.networkChanges
 import io.github.tiper.vigil.data.onvif.ServiceFinder
 import io.github.tiper.vigil.data.onvif.serviceFinder
-import io.github.tiper.vigil.data.StorageLocation
-import io.github.tiper.vigil.data.media.MediaLibrary
-import io.github.tiper.vigil.data.media.createMediaLibrary
 import io.github.tiper.vigil.data.platform.IoDispatcher
-import io.github.tiper.vigil.data.rtsp.rtspConnector
-import io.github.tiper.vigil.rtsp.RtspConnector
 import io.github.tiper.vigil.data.platform.KeyValueStore
 import io.github.tiper.vigil.data.platform.PictureStore
 import io.github.tiper.vigil.data.platform.SecretStore
 import io.github.tiper.vigil.data.platform.SecureBytes
-import io.github.tiper.vigil.data.platform.secureBytes
-import io.github.tiper.vigil.data.platform.createSecretStore
 import io.github.tiper.vigil.data.platform.createKeyValueStore
 import io.github.tiper.vigil.data.platform.createPictureStore
+import io.github.tiper.vigil.data.platform.createSecretStore
 import io.github.tiper.vigil.data.platform.platformIoDispatcher
+import io.github.tiper.vigil.data.platform.secureBytes
+import io.github.tiper.vigil.data.rtsp.rtspConnector
+import io.github.tiper.vigil.domain.lock.AppLock
+import io.github.tiper.vigil.rtsp.RtspConnector
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.HttpTimeout
 import kotlinx.coroutines.CoroutineDispatcher
@@ -67,7 +68,7 @@ object DataProviders {
 
     @Provides
     @SingleIn(AppScope::class)
-    private fun provideMediaLibrary(context: PlatformContext): MediaLibrary = createMediaLibrary(context)
+    private fun provideMediaLibrary(context: PlatformContext, appLock: AppLock): MediaLibrary = createMediaLibrary(context, appLock::onCovered)
 
     @Provides
     @SingleIn(AppScope::class)

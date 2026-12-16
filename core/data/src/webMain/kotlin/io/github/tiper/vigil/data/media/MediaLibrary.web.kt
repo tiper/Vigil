@@ -7,7 +7,7 @@ import kotlinx.browser.document
 import kotlinx.io.RawSink
 import org.w3c.dom.HTMLAnchorElement
 
-internal actual fun createMediaLibrary(context: PlatformContext): MediaLibrary = BrowserMediaLibrary
+internal actual fun createMediaLibrary(context: PlatformContext, onVideoClosed: () -> Unit): MediaLibrary = BrowserMediaLibrary
 
 /** Snapshots become downloads. There's no file system to stream a recording into. */
 private object BrowserMediaLibrary : MediaLibrary {

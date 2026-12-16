@@ -76,6 +76,11 @@ class AppLock internal constructor(private val repository: AppLockRepository, pr
         if (hiddenAt == null) hiddenAt = time.markNow()
     }
 
+    /** Something of Vigil's own was covering it until now, so it has been in sight all along: the wait starts here. */
+    fun onCovered() {
+        if (hiddenAt != null) hiddenAt = time.markNow()
+    }
+
     /** Vigil is back in sight. */
     suspend fun onShown() {
         val hidden = hiddenAt ?: return

@@ -72,6 +72,14 @@
             </intent-filter>
         </activity>
 
+        <!-- Plays a saved video. AndroidMediaLibrary opens it by its name. -->
+        <activity
+            android:name=".VideoActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|smallestScreenSize|density|uiMode|fontScale|locale|layoutDirection"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
+
         <service
             android:name=".watch.WatchService"
             android:exported="false"

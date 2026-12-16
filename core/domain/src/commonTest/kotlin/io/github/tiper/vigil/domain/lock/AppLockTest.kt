@@ -54,6 +54,25 @@ class AppLockTest {
     }
 
     @Test
+    fun timeBehindVigilsOwnPlayerIsntTimeAway() = runTest {
+        pins.pin.value = "1234"
+        lock.unlockedByDevice()
+
+        lock.onHidden()
+        time += AppLock.GRACE * 4
+        lock.onCovered()
+        lock.onShown()
+        assertEquals(AppLock.State.Unlocked, lock.state.value)
+
+        lock.onHidden()
+        time += 10.seconds
+        lock.onCovered()
+        time += AppLock.GRACE
+        lock.onShown()
+        assertEquals(AppLock.State.Locked, lock.state.value, "left for something else from the player")
+    }
+
+    @Test
     fun waitsAfterTooManyWrongPins() = runTest {
         pins.pin.value = "1234"
         lock.start()

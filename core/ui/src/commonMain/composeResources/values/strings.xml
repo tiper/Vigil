@@ -55,7 +55,14 @@
     <string name="all_cameras">All</string>
     <string name="notifications_off">Notifications are off for Vigil, so alerts will only show up while it's open.</string>
     <string name="notifications_turn_on">Turn on</string>
+    <string name="video_unplayable">This device can't play this video</string>
+    <string name="video_unplayable_body">It is kept in the format the camera sent. A player such as VLC on a computer can show it.</string>
+    <string name="video_unplayable_open">It is kept in the format the camera sent. Another app, such as VLC, may be able to show it.</string>
+    <string name="video_open_elsewhere">Open in another app</string>
     <string name="alerts_while_open">Alerts only come while Vigil is open: iOS stops it soon after you leave.</string>
     <string name="fold_open">Expanded</string>
     <string name="fold_closed">Collapsed</string>
+    <string name="video_play">Play</string>
+    <string name="video_pause">Pause</string>
+    <string name="video_position">Position in the video</string>
 </resources>

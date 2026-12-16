@@ -24,6 +24,7 @@ import io.github.tiper.vigil.domain.usecase.ObserveCamerasUseCase
 import io.github.tiper.vigil.domain.usecase.ObserveDeviceCameraUseCase
 import io.github.tiper.vigil.domain.usecase.ObserveViewSettingsUseCase
 import io.github.tiper.vigil.domain.usecase.ObserveVisibleCamerasUseCase
+import io.github.tiper.vigil.domain.usecase.PlayVideoUseCase
 import io.github.tiper.vigil.domain.usecase.RecordingResults
 import io.github.tiper.vigil.domain.usecase.ReportDeviceCameraUseCase
 import io.github.tiper.vigil.domain.usecase.SetWatchInBackgroundUseCase
@@ -57,6 +58,9 @@ interface AppGraph : ViewModelGraph {
 
     /** Told about by the app itself: a recording can end after its screen has gone. */
     val recordingResults: RecordingResults
+
+    /** Shows the video a recording was saved as. */
+    val playVideo: PlayVideoUseCase
 
     /** Read by notifications, which leave pictures out while the lock is on. */
     val appLock: AppLock
