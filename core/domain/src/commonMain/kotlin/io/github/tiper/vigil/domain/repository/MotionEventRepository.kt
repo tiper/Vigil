@@ -28,4 +28,9 @@ interface MotionEventRepository {
     suspend fun restore(events: List<MotionEvent>)
 
     suspend fun markSeen()
+
+    companion object {
+        /** How many events are kept. New ones take the place of the oldest from the camera with the most. */
+        const val CAPACITY = 200
+    }
 }

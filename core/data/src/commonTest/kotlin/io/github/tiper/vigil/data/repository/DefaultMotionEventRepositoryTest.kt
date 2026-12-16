@@ -29,8 +29,8 @@ class DefaultMotionEventRepositoryTest {
 
     private fun repository() = DefaultMotionEventRepository(store, pictures, media, Json, UnconfinedTestDispatcher())
 
-    private fun event(id: String, at: Long, jpeg: ByteArray? = byteArrayOf(1, 2)) =
-        MotionEvent(id, CameraId("c"), "Camera", Instant.fromEpochMilliseconds(at), jpeg)
+    private fun event(id: String, at: Long, jpeg: ByteArray? = byteArrayOf(1, 2), camera: String = "c") =
+        MotionEvent(id, CameraId(camera), "Camera", Instant.fromEpochMilliseconds(at), jpeg)
 
     @Test
     fun eventsAndPicturesOutliveTheApp() = runTest {
@@ -75,6 +75,17 @@ class DefaultMotionEventRepositoryTest {
         assertEquals("e200", repository.observeEvents().first().first().id)
         assertNull(repository.picture("e0"))
         assertEquals(200, pictures.names().size)
+    }
+
+    @Test
+    fun aBusyCameraLeavesAQuietOnesEvents() = runTest {
+        val repository = repository()
+        repository.add(event("quiet", 0, camera = "garden"))
+        repeat(250) { repository.add(event("e$it", it + 1L)) }
+
+        val kept = repository.observeEvents().first()
+        assertEquals(200, kept.size)
+        assertEquals(listOf("quiet", "e51"), kept.takeLast(2).map { it.id }.reversed())
     }
 
     @Test

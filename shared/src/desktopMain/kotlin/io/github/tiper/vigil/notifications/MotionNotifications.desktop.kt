@@ -2,7 +2,6 @@ package io.github.tiper.vigil.notifications
 
 import io.github.tiper.vigil.di.AppGraph
 import io.github.tiper.vigil.feature.motion.title
-import io.github.tiper.vigil.shared.resources.Res
 import java.awt.Color
 import java.awt.KeyboardFocusManager
 import java.awt.RenderingHints
@@ -10,7 +9,6 @@ import java.awt.SystemTray
 import java.awt.TrayIcon
 import java.awt.image.BufferedImage
 import javax.swing.SwingUtilities
-import org.jetbrains.compose.resources.getString
 
 /**
  * Starts motion detection, notifying through the system tray while no Vigil window has focus.

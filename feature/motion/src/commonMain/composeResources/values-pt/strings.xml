@@ -1,11 +1,9 @@
 <resources>
     <string name="dismiss">Fechar</string>
-    <string name="events_title">Eventos de movimento</string>
+    <string name="events_title">Eventos</string>
     <string name="events_empty">O que as câmaras virem aparece aqui. A deteção de movimento ativa-se nas definições de cada câmara.</string>
     <string name="clear">Limpar</string>
     <string name="undo">Anular</string>
-    <string name="event_deleted">Evento eliminado</string>
-    <string name="events_cleared">Eventos limpos</string>
     <string name="today">Hoje</string>
     <string name="yesterday">Ontem</string>
     <string name="watch_live">Ver em direto</string>
@@ -13,12 +11,6 @@
     <string name="event_saved">Imagem guardada em %1$s</string>
     <string name="save_failed">Não foi possível guardar a imagem</string>
     <string name="events_empty_title">Ainda nada</string>
-    <string name="detection_person">Pessoa</string>
-    <string name="detection_vehicle">Veículo</string>
-    <string name="detection_animal">Animal</string>
-    <string name="detection_line">Linha atravessada</string>
-    <string name="detection_sound">Som</string>
-    <string name="detection_motion">Movimento</string>
     <string name="alert_person">Pessoa em %1$s</string>
     <string name="alert_vehicle">Veículo em %1$s</string>
     <string name="alert_animal">Animal em %1$s</string>
@@ -27,6 +19,21 @@
     <string name="alert_motion">Movimento em %1$s</string>
     <string name="next_event">Evento seguinte</string>
     <string name="previous_event">Evento anterior</string>
-    <string name="play_clip">Ver vídeo</string>
+    <string name="play_clip">Reproduzir</string>
     <string name="clip_unavailable">Esse vídeo já não está disponível</string>
+    <string name="every_camera">Todas as câmaras</string>
+    <plurals name="events_deleted">
+        <item quantity="one">Evento eliminado</item>
+        <item quantity="other">%1$d eventos eliminados</item>
+    </plurals>
+    <string name="clear_body">As imagens e os vídeos dos eventos também são eliminados. As gravações da câmara ficam.</string>
+    <plurals name="clear_title">
+        <item quantity="one">Eliminar %1$d evento?</item>
+        <item quantity="other">Eliminar %1$d eventos?</item>
+    </plurals>
+    <plurals name="clear_camera_title">
+        <item quantity="one">Eliminar %1$d evento de %2$s?</item>
+        <item quantity="other">Eliminar %1$d eventos de %2$s?</item>
+    </plurals>
+    <string name="events_capacity">O Vigil guarda até %1$d eventos. Os novos ocupam o lugar dos mais antigos da câmara que tem mais.</string>
 </resources>

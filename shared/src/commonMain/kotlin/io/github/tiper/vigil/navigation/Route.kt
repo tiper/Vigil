@@ -21,7 +21,8 @@ internal sealed interface Route {
 
     data object OnvifSetup : Route
 
-    data object MotionEvents : Route
+    /** The log, starting with one [camera]'s events, and with one [event] open. */
+    data class MotionEvents(val camera: CameraId? = null, val event: String? = null) : Route
 
     data object Settings : Route
 

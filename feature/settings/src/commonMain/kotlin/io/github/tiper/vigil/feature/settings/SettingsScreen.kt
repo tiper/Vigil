@@ -78,6 +78,7 @@ import io.github.tiper.vigil.ui.notifications.alertsStopWhenLeft
 import io.github.tiper.vigil.ui.notifications.canWatchInBackground
 import io.github.tiper.vigil.ui.notifications.rememberNotificationAccess
 import io.github.tiper.vigil.ui.platform.canSync
+import io.github.tiper.vigil.ui.window.clearOfBanner
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.getPluralString
 import org.jetbrains.compose.resources.stringResource
@@ -115,7 +116,7 @@ fun SettingsScreen(
         topBar = {
             BackTopBar(stringResource(Res.string.settings), onBack)
         },
-        snackbarHost = { SnackbarHost(snackbar) },
+        snackbarHost = { SnackbarHost(snackbar, Modifier.clearOfBanner()) },
     ) { padding ->
         if (state.isLoading) return@Scaffold
         Column(

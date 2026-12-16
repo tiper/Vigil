@@ -33,7 +33,7 @@ import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 
 /**
- * Keeps the latest [CAPACITY] events on the device: the list in one small file, each picture in
+ * Keeps up to [CAPACITY] events on the device: the list in one small file, each picture in
  * its own. The list stays in memory, the pictures don't. Clips go when their event rolls off, or
  * they'd fill the device.
  */
@@ -127,15 +127,27 @@ internal class DefaultMotionEventRepository(
         pictures.names().filter { it !in known }.forEach(pictures::delete)
     }
 
-    /** Keeps the first [CAPACITY] of [updated], which is newest first; the rest go with their pictures and clips. */
+    /** Keeps [CAPACITY] of [updated], which is newest first; the rest go with their pictures and clips. */
     private suspend fun save(updated: List<MotionEvent>) {
-        val kept = updated.take(CAPACITY)
+        val (kept, dropped) = fitting(updated)
         events.value = kept
         store.write(LOG_KEY, json.encodeToString(ListSerializer(EventEntity.serializer()), kept.map { it.toEntity() }))
-        updated.drop(CAPACITY).forEach {
+        dropped.forEach {
             pictures.delete(it.id.fileName)
             it.clip?.let { clip -> media.deleteVideo(clip) }
         }
+    }
+
+    /** Makes room out of the camera with the most events, or one that sees cars all day would leave none of a quiet one's. */
+    private fun fitting(events: List<MotionEvent>): Pair<List<MotionEvent>, List<MotionEvent>> {
+        if (events.size <= CAPACITY) return events to emptyList()
+        val kept = events.toMutableList()
+        val dropped = mutableListOf<MotionEvent>()
+        while (kept.size > CAPACITY) {
+            val busiest = kept.groupingBy { it.cameraId }.eachCount().maxBy { it.value }.key
+            dropped += kept.removeAt(kept.indexOfLast { it.cameraId == busiest })
+        }
+        return kept to dropped
     }
 
     private fun MotionEvent.withPicture() = copy(jpeg = pictures.read(id.fileName))
@@ -175,7 +187,7 @@ internal class DefaultMotionEventRepository(
     )
 
     private companion object {
-        const val CAPACITY = 200
+        const val CAPACITY = MotionEventRepository.CAPACITY
         const val LOG_KEY = "motion-events.json"
         const val SEEN_KEY = "motion-events-seen"
     }

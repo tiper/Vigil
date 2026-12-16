@@ -5,11 +5,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.NavEntryDecorator
@@ -57,6 +61,12 @@ internal fun MutableList<Route>.openCamera(cameraId: CameraId, touring: Boolean 
     add(Route.CameraViewer(cameraId, touring))
 }
 
+/** The live picture of [cameraId] from an event at [from]: the viewer it opened from, where that's the one underneath. */
+internal fun MutableList<Route>.watchLive(from: Route, cameraId: CameraId) {
+    if (lastOrNull() != from) return
+    if ((getOrNull(lastIndex - 1) as? Route.CameraViewer)?.cameraId == cameraId) removeAt(lastIndex) else openCamera(cameraId)
+}
+
 /** Moves on from [from], unless a tap during the transition already has. */
 private fun MutableList<Route>.open(from: Route, next: Route) {
     if (lastOrNull() == from) add(next)
@@ -92,9 +102,18 @@ fun App(graph: AppGraph, cameraRequests: Flow<String> = emptyFlow()) {
                 LaunchedEffect(cameraRequests) { cameraRequests.collect { backStack.openCamera(CameraId(it)) } }
                 AppLockHost {
                     CrashReportQuestion()
+                    var saying by remember { mutableStateOf(false) }
                     MotionAlertHost(
-                        watching = (backStack.lastOrNull() as? Route.CameraViewer)?.cameraId,
-                        inTheLog = backStack.lastOrNull() == Route.MotionEvents,
+                        watching = setOfNotNull((backStack.lastOrNull() as? Route.CameraViewer)?.cameraId),
+                        low = when (backStack.lastOrNull()) {
+                            // These have their controls along the bottom.
+                            is Route.CameraViewer, is Route.Recordings, Route.CameraWall -> false
+                            else -> true
+                        },
+                        above = 0.dp,
+                        // Somebody filling in a form is busy with it, and the banner would take the place of what comes next.
+                        hold = saying || backStack.lastOrNull() is Route.CameraEditor,
+                        inTheLog = backStack.lastOrNull() is Route.MotionEvents,
                         onOpenCamera = { backStack.openCamera(it) },
                     ) {
                         RecordingResultHost(
@@ -102,6 +121,7 @@ fun App(graph: AppGraph, cameraRequests: Flow<String> = emptyFlow()) {
                             onPlay = { graph.playVideo(it) },
                             overViewer = backStack.lastOrNull() is Route.CameraViewer,
                             overRecordings = backStack.lastOrNull() is Route.Recordings,
+                            onSaying = { saying = it },
                         ) {
                             NavDisplay(
                                 backStack = backStack,
@@ -121,7 +141,7 @@ fun App(graph: AppGraph, cameraRequests: Flow<String> = emptyFlow()) {
                                             onEditCamera = { backStack.open(Route.CameraList, Route.CameraEditor(it)) },
                                             onOpenCamera = { backStack.open(Route.CameraList, Route.CameraViewer(it)) },
                                             onOpenWall = { backStack.open(Route.CameraList, Route.CameraWall) },
-                                            onOpenEvents = { backStack.open(Route.CameraList, Route.MotionEvents) },
+                                            onOpenEvents = { backStack.open(Route.CameraList, Route.MotionEvents()) },
                                             onOpenSync = { backStack.open(Route.CameraList, Route.Sync) },
                                             onOpenSettings = { backStack.open(Route.CameraList, Route.Settings) },
                                         )
@@ -182,9 +202,12 @@ fun App(graph: AppGraph, cameraRequests: Flow<String> = emptyFlow()) {
                                     entry<Route.Sync> {
                                         SyncScreen(onBack = { backStack.removeLastOrNull() })
                                     }
-                                    entry<Route.MotionEvents> {
+                                    entry<Route.MotionEvents> { route ->
                                         MotionEventsScreen(
-                                            onOpenCamera = { backStack.open(Route.MotionEvents, Route.CameraViewer(it)) },
+                                            camera = route.camera,
+                                            event = route.event,
+                                            onOpenCamera = { backStack.watchLive(route, it) },
+                                            onOpenRecording = { backStack.open(route, Route.Recordings(it.cameraId, it.at.toEpochMilliseconds())) },
                                             onBack = { backStack.removeLastOrNull() },
                                         )
                                     }

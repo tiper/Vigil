@@ -15,13 +15,14 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -30,62 +31,86 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxDefaults
+import androidx.compose.material3.SwipeToDismissBoxState
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberSwipeToDismissBoxState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.zacsweers.metrox.viewmodel.metroViewModel
 import io.github.tiper.vigil.core.ui.resources.Res as CoreRes
-import io.github.tiper.vigil.core.ui.resources.all_cameras
+import io.github.tiper.vigil.core.ui.resources.cancel
 import io.github.tiper.vigil.core.ui.resources.delete
 import io.github.tiper.vigil.domain.model.CameraId
 import io.github.tiper.vigil.domain.model.Detection
 import io.github.tiper.vigil.domain.model.MotionEvent
+import io.github.tiper.vigil.domain.motion.Happening
+import io.github.tiper.vigil.domain.repository.MotionEventRepository
 import io.github.tiper.vigil.feature.motion.resources.Res
 import io.github.tiper.vigil.feature.motion.resources.clear
-import io.github.tiper.vigil.feature.motion.resources.event_deleted
-import io.github.tiper.vigil.feature.motion.resources.events_cleared
+import io.github.tiper.vigil.feature.motion.resources.clear_body
+import io.github.tiper.vigil.feature.motion.resources.clear_camera_title
+import io.github.tiper.vigil.feature.motion.resources.clear_title
+import io.github.tiper.vigil.feature.motion.resources.events_capacity
+import io.github.tiper.vigil.feature.motion.resources.events_deleted
 import io.github.tiper.vigil.feature.motion.resources.events_empty
 import io.github.tiper.vigil.feature.motion.resources.events_empty_title
 import io.github.tiper.vigil.feature.motion.resources.events_title
+import io.github.tiper.vigil.feature.motion.resources.every_camera
 import io.github.tiper.vigil.feature.motion.resources.today
 import io.github.tiper.vigil.feature.motion.resources.undo
 import io.github.tiper.vigil.feature.motion.resources.yesterday
 import io.github.tiper.vigil.ui.components.BackTopBar
+import io.github.tiper.vigil.ui.components.ChoiceMenuItem
+import io.github.tiper.vigil.ui.components.ConfirmDialog
 import io.github.tiper.vigil.ui.components.EmptyState
-import io.github.tiper.vigil.ui.feed.JpegImage
+import io.github.tiper.vigil.ui.components.Hint
+import io.github.tiper.vigil.ui.components.OptionsMenu
+import io.github.tiper.vigil.ui.components.SCREEN_MARGIN
 import io.github.tiper.vigil.ui.focus.focusHighlight
+import io.github.tiper.vigil.ui.motion.EventThumbnail
+import io.github.tiper.vigil.ui.motion.label
+import io.github.tiper.vigil.ui.motion.times
 import io.github.tiper.vigil.ui.time.formatDay
-import io.github.tiper.vigil.ui.time.formatTimeOfDay
-import io.github.tiper.vigil.ui.time.uses24HourClock
 import kotlin.time.ExperimentalTime
 import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.getPluralString
 import org.jetbrains.compose.resources.getString
+import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 
+/**
+ * The motion log.
+ *
+ * @param camera whose events to start with; `null` for every camera's.
+ * @param event the one to open, which closing then leaves the screen by.
+ */
 @OptIn(ExperimentalTime::class)
 @Composable
 fun MotionEventsScreen(
     onOpenCamera: (CameraId) -> Unit,
+    /** Where the recordings have the event. */
+    onOpenRecording: (MotionEvent) -> Unit,
     onBack: () -> Unit,
+    camera: CameraId? = null,
+    event: String? = null,
     viewModel: MotionEventsViewModel = metroViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -93,16 +118,19 @@ fun MotionEventsScreen(
     val shown = state.shown
     // The ViewModel keeps the filters while the log is open. They're saved here too, for when the
     // app is closed underneath it.
-    var savedCamera by rememberSaveable { mutableStateOf<String?>(null) }
+    var savedCamera by rememberSaveable { mutableStateOf(camera?.value) }
     var savedKind by rememberSaveable { mutableStateOf<Detection?>(null) }
     LaunchedEffect(Unit) { viewModel.restoreFilters(EventFilters(savedCamera?.let(::CameraId), savedKind)) }
+    // Anything that arrives with this on screen has been seen.
+    LaunchedEffect(events) { if (events != null) viewModel.seen() }
     LaunchedEffect(state.filters, events == null) {
         if (events != null) {
             savedCamera = state.filters.camera?.value
             savedKind = state.filters.kind
         }
     }
-    var openEvent by rememberSaveable { mutableStateOf<String?>(null) }
+    var openEvent by rememberSaveable { mutableStateOf(event) }
+    var clearing by rememberSaveable { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
@@ -112,21 +140,21 @@ fun MotionEventsScreen(
             snackbar.currentSnackbarData?.dismiss()
             var undone = false
             try {
-                undone = snackbar.showSnackbar(message(), actionLabel = getString(Res.string.undo), duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed
+                undone = snackbar.showSnackbar(message(), actionLabel = getString(Res.string.undo), duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed
             } finally {
                 viewModel.settle(removed, undone)
             }
         }
     }
     val delete: (MotionEvent) -> Unit = { event ->
-        scope.launch { offerUndo({ getString(Res.string.event_deleted) }, viewModel.remove(event)) }
+        scope.launch { offerUndo({ getPluralString(Res.plurals.events_deleted, 1, 1) }, viewModel.remove(event)) }
     }
 
     Scaffold(
         topBar = {
             BackTopBar(stringResource(Res.string.events_title), onBack) {
                 if (!events.isNullOrEmpty()) {
-                    TextButton(onClick = { scope.launch { offerUndo({ getString(Res.string.events_cleared) }, viewModel.clearShown()) } }) { Text(stringResource(Res.string.clear)) }
+                    TextButton(onClick = { clearing = true }) { Text(stringResource(Res.string.clear)) }
                 }
             }
         },
@@ -141,19 +169,55 @@ fun MotionEventsScreen(
                     body = stringResource(Res.string.events_empty),
                 )
                 else -> Column(Modifier.widthIn(max = 720.dp).fillMaxSize()) {
-                    CameraFilters(events, state.filters.camera, viewModel::showCamera)
-                    KindFilters(events, state.filters.kind, viewModel::showKind)
+                    Filters(events, state.filters, viewModel::showCamera, viewModel::showKind)
                     LazyColumn(Modifier.fillMaxSize()) {
                         state.days.forEach { day ->
                             stickyHeader(key = day.date.toString()) { DayHeader(day) }
-                            items(day.events, key = { it.id }) { event ->
-                                EventRow(event, viewModel, onClick = { openEvent = event.id }, onDelete = { delete(event) })
+                            // By its first event, which stays the same as more happens.
+                            items(day.happenings, key = { it.earliest.id }) { happening ->
+                                HappeningRow(
+                                    happening,
+                                    viewModel,
+                                    onClick = { openEvent = happening.latest.id },
+                                    onDelete = {
+                                        scope.launch {
+                                            val count = happening.events.size
+                                            offerUndo({ getPluralString(Res.plurals.events_deleted, count, count) }, viewModel.remove(happening))
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                        if (events.size >= MotionEventRepository.CAPACITY) {
+                            item(key = "capacity") {
+                                Hint(stringResource(Res.string.events_capacity, MotionEventRepository.CAPACITY), Modifier.padding(SCREEN_MARGIN))
                             }
                         }
                     }
                 }
             }
         }
+    }
+    if (clearing && shown.isNotEmpty()) {
+        val camera = state.filters.camera?.let { chosen -> shown.first { it.cameraId == chosen }.cameraName }
+        ConfirmDialog(
+            title = when (camera) {
+                null -> pluralStringResource(Res.plurals.clear_title, shown.size, shown.size)
+                else -> pluralStringResource(Res.plurals.clear_camera_title, shown.size, shown.size, camera)
+            },
+            body = stringResource(Res.string.clear_body),
+            confirm = stringResource(CoreRes.string.delete),
+            dismiss = stringResource(CoreRes.string.cancel),
+            onConfirm = {
+                clearing = false
+                scope.launch {
+                    val removed = viewModel.clearShown()
+                    offerUndo({ getPluralString(Res.plurals.events_deleted, removed.size, removed.size) }, removed)
+                }
+            },
+            onDismiss = { clearing = false },
+            destructive = true,
+        )
     }
     val pages = shown
     pages.indexOfFirst { it.id == openEvent }.takeIf { it >= 0 }?.let { first ->
@@ -163,41 +227,54 @@ fun MotionEventsScreen(
             firstPage = first,
             snackbar = snackbar,
             onWatch = onOpenCamera,
+            onRecording = onOpenRecording,
             onDelete = delete,
-            onClose = { openEvent = null },
+            // Only the event this opened with is the way out: any other was opened from the log.
+            onClose = { if (event == null || openEvent != event) openEvent = null else onBack() },
         )
     }
 }
 
-/** Only worth showing once the log has more than one kind of event. */
+/** Which camera's events to show, and which kind, in one row. Neither is offered where there's only one. */
 @Composable
-private fun KindFilters(events: List<MotionEvent>, selected: Detection?, onSelect: (Detection?) -> Unit) {
-    val kinds = remember(events) { events.map { it.detection }.distinct().sorted() }
-    if (kinds.size < 2) return
+private fun Filters(events: List<MotionEvent>, chosen: EventFilters, onCamera: (CameraId?) -> Unit, onKind: (Detection?) -> Unit) {
+    // By name, as the latest to see something would keep changing places under the finger.
+    val cameras = remember(events) { events.distinctBy { it.cameraId }.sortedBy { it.cameraName.lowercase() } }
+    // Only those the chosen camera has: a tap on another would do nothing.
+    val kinds = remember(events, chosen.camera) {
+        events.filter { chosen.camera == null || it.cameraId == chosen.camera }.map { it.detection }.distinct().sorted()
+    }
+    if (cameras.size < 2 && kinds.size < 2) return
     LazyRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
-        contentPadding = PaddingValues(horizontal = 16.dp),
+        contentPadding = PaddingValues(horizontal = SCREEN_MARGIN),
     ) {
-        items(kinds) { kind ->
-            FilterChip(selected == kind, onClick = { onSelect(kind) }, label = { Text(kind.label()) })
+        if (cameras.size > 1) item { CameraFilter(cameras, chosen.camera, onCamera) }
+        if (kinds.size > 1) {
+            items(kinds) { kind ->
+                FilterChip(chosen.kind == kind, onClick = { onKind(kind) }, label = { Text(kind.label()) })
+            }
         }
     }
 }
 
-/** Only worth showing with more than one camera in the log. */
+/** Says whose events these are, and opens the others. */
 @Composable
-private fun CameraFilters(events: List<MotionEvent>, selected: CameraId?, onSelect: (CameraId?) -> Unit) {
-    val cameras = remember(events) { events.distinctBy { it.cameraId } }
-    if (cameras.size < 2) return
-    LazyRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        contentPadding = PaddingValues(horizontal = 16.dp),
-    ) {
-        item {
-            FilterChip(selected == null, onClick = { onSelect(null) }, label = { Text(stringResource(CoreRes.string.all_cameras)) })
-        }
-        items(cameras, key = { it.cameraId.value }) { camera ->
-            FilterChip(selected == camera.cameraId, onClick = { onSelect(camera.cameraId) }, label = { Text(camera.cameraName) })
+private fun CameraFilter(cameras: List<MotionEvent>, chosen: CameraId?, onChoose: (CameraId?) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        FilterChip(
+            selected = chosen != null,
+            onClick = { open = true },
+            label = { Text(cameras.firstOrNull { it.cameraId == chosen }?.cameraName ?: stringResource(Res.string.every_camera)) },
+            trailingIcon = { Icon(Icons.Default.ArrowDropDown, contentDescription = null, modifier = Modifier.size(FilterChipDefaults.IconSize)) },
+        )
+        OptionsMenu(expanded = open, onDismiss = { open = false }) {
+            val option = @Composable { name: String, camera: CameraId? ->
+                ChoiceMenuItem(name, selected = camera == chosen) { onChoose(camera) }
+            }
+            option(stringResource(Res.string.every_camera), null)
+            cameras.forEach { option(it.cameraName, it.cameraId) }
         }
     }
 }
@@ -209,18 +286,20 @@ private fun DayHeader(day: EventDay) {
         when (day.name) {
             DayName.Today -> stringResource(Res.string.today)
             DayName.Yesterday -> stringResource(Res.string.yesterday)
-            DayName.Date -> formatDay(day.events.first().at)
+            DayName.Date -> formatDay(day.happenings.first().latest.at)
         },
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).padding(16.dp, 8.dp),
+        style = MaterialTheme.typography.titleMedium,
+        modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).padding(16.dp, 8.dp).semantics { heading() },
     )
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalTime::class)
 @Composable
-private fun EventRow(event: MotionEvent, viewModel: MotionEventsViewModel, onClick: () -> Unit, onDelete: () -> Unit) {
-    val state = rememberSwipeToDismissBoxState()
+private fun HappeningRow(happening: Happening, viewModel: MotionEventsViewModel, onClick: () -> Unit, onDelete: () -> Unit) {
+    val event = happening.latest
+    // Not saved: a row that undo brings back would remember it was swiped away, and go again.
+    val threshold = SwipeToDismissBoxDefaults.positionalThreshold
+    val state = remember { SwipeToDismissBoxState(SwipeToDismissBoxValue.Settled, threshold) }
     val deleteLabel = stringResource(CoreRes.string.delete)
     SwipeToDismissBox(
         state = state,
@@ -248,16 +327,10 @@ private fun EventRow(event: MotionEvent, viewModel: MotionEventsViewModel, onCli
                 }
                 .padding(16.dp, 8.dp),
         ) {
-            val jpeg by produceState<ByteArray?>(event.jpeg, event.id) { if (value == null) value = viewModel.picture(event) }
-            JpegImage(
-                jpeg = jpeg,
-                contentDescription = null,
-                orientation = event.orientation,
-                modifier = Modifier.size(width = 128.dp, height = 72.dp).clip(RoundedCornerShape(8.dp)),
-            )
+            EventThumbnail(event, 112.dp, viewModel::picture)
             Column {
                 Text(event.headline(), style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(formatTimeOfDay(event.at, uses24HourClock()), style = MaterialTheme.typography.bodyMedium)
+                Text(happening.times(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

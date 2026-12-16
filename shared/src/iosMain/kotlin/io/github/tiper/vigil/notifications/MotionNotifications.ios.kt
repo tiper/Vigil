@@ -3,14 +3,12 @@ package io.github.tiper.vigil.notifications
 import io.github.tiper.vigil.di.AppGraph
 import io.github.tiper.vigil.domain.model.MotionEvent
 import io.github.tiper.vigil.feature.motion.title
-import io.github.tiper.vigil.shared.resources.Res
 import kotlinx.cinterop.BetaInteropApi
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.usePinned
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import org.jetbrains.compose.resources.getString
 import platform.Foundation.NSData
 import platform.Foundation.NSTemporaryDirectory
 import platform.Foundation.NSURL

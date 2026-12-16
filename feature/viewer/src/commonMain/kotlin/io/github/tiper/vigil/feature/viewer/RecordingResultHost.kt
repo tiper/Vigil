@@ -24,6 +24,7 @@ import io.github.tiper.vigil.feature.viewer.resources.save_failed
 import io.github.tiper.vigil.feature.viewer.resources.video_gone
 import io.github.tiper.vigil.feature.viewer.resources.watch_saved
 import io.github.tiper.vigil.ui.media.describe
+import io.github.tiper.vigil.ui.window.clearOfBanner
 import org.jetbrains.compose.resources.getString
 
 /**
@@ -33,9 +34,10 @@ import org.jetbrains.compose.resources.getString
  * @param onPlay shows what a recording was saved as, and says whether it could.
  * @param overViewer the viewer is showing: stay clear of its controls.
  * @param overRecordings the recordings are, whose controls stack as high either way up.
+ * @param onSaying told whether it has something to say just now.
  */
 @Composable
-fun RecordingResultHost(results: RecordingResults, onPlay: suspend (fileName: String) -> Boolean, overViewer: Boolean, overRecordings: Boolean, content: @Composable () -> Unit) {
+fun RecordingResultHost(results: RecordingResults, onPlay: suspend (fileName: String) -> Boolean, overViewer: Boolean, overRecordings: Boolean, onSaying: (Boolean) -> Unit, content: @Composable () -> Unit) {
     val haptics = LocalHapticFeedback.current
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(results) {
@@ -57,12 +59,14 @@ fun RecordingResultHost(results: RecordingResults, onPlay: suspend (fileName: St
             }
         }
     }
+    val saying = snackbarHostState.currentSnackbarData != null
+    LaunchedEffect(saying) { onSaying(saying) }
     BoxWithConstraints {
         content()
         val raised = overRecordings || (overViewer && maxHeight > maxWidth)
         SnackbarHost(
             hostState = snackbarHostState,
-            modifier = Modifier.align(Alignment.BottomCenter).clearOfBottomControls(raised),
+            modifier = Modifier.align(Alignment.BottomCenter).clearOfBanner().clearOfBottomControls(raised),
         )
     }
 }
