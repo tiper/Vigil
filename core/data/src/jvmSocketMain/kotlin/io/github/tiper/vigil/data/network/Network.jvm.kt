@@ -23,11 +23,12 @@ internal actual fun Throwable.platformConnectFailure(): FeedFailure? = when (thi
 
 private fun Throwable.saysRefused(): Boolean = message.orEmpty().contains("refused", ignoreCase = true)
 
-internal actual fun deviceAddresses(): List<String> = runCatching {
+internal actual fun interfaceAddresses(): List<InterfaceAddress> = runCatching {
     NetworkInterface.getNetworkInterfaces().asSequence()
         .filter { it.isUp && !it.isLoopback }
-        .flatMap { it.interfaceAddresses }
-        .filter { it.address is Inet4Address }
-        .map { "${it.address.hostAddress}/${it.networkPrefixLength}" }
+        .flatMap { network ->
+            network.interfaceAddresses.filter { it.address is Inet4Address }
+                .map { InterfaceAddress(network.name, "${it.address.hostAddress}/${it.networkPrefixLength}") }
+        }
         .toList()
 }.getOrDefault(emptyList())
