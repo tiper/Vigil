@@ -4,16 +4,15 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -30,10 +29,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -72,6 +74,12 @@ import io.github.tiper.vigil.feature.sync.resources.wrong_code
 import io.github.tiper.vigil.feature.sync.resources.your_code
 import io.github.tiper.vigil.ui.components.BackTopBar
 import io.github.tiper.vigil.ui.components.ConfirmDialog
+import io.github.tiper.vigil.ui.components.FieldDialog
+import io.github.tiper.vigil.ui.components.Hint
+import io.github.tiper.vigil.ui.components.MainButton
+import io.github.tiper.vigil.ui.components.SCREEN_MARGIN
+import io.github.tiper.vigil.ui.components.SectionHeader
+import io.github.tiper.vigil.ui.focus.verticalScrollKeepingFocus
 import org.jetbrains.compose.resources.stringResource
 
 /** Pairs this device with others and shows who it's syncing with. */
@@ -79,24 +87,25 @@ import org.jetbrains.compose.resources.stringResource
 fun SyncScreen(onBack: () -> Unit, viewModel: SyncViewModel = metroViewModel()) {
     val state = viewModel.state.collectAsStateWithLifecycle().value
     val pairing by viewModel.pairing.collectAsStateWithLifecycle()
+    val scroll = rememberScrollState()
     Scaffold(
         topBar = {
             BackTopBar(stringResource(Res.string.sync_title), onBack)
         },
     ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
+        Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding(), contentAlignment = Alignment.TopCenter) {
             when {
                 state == null -> CircularProgressIndicator(Modifier.padding(32.dp))
                 !state.available -> Text(
                     stringResource(Res.string.sync_unavailable),
                     style = MaterialTheme.typography.bodyLarge,
-                    modifier = Modifier.widthIn(max = 560.dp).padding(32.dp),
+                    modifier = Modifier.widthIn(max = 600.dp).padding(SCREEN_MARGIN),
                 )
                 else -> Column(
                     verticalArrangement = Arrangement.spacedBy(24.dp),
-                    modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp),
+                    modifier = Modifier.widthIn(max = 600.dp).fillMaxWidth().verticalScrollKeepingFocus(scroll).padding(SCREEN_MARGIN),
                 ) {
-                    Text(stringResource(Res.string.sync_intro), style = MaterialTheme.typography.bodyMedium)
+                    Hint(stringResource(Res.string.sync_intro))
                     ThisDevice(state, viewModel)
                     if (state.pairingCode != null) {
                         Code(state, viewModel)
@@ -114,7 +123,7 @@ fun SyncScreen(onBack: () -> Unit, viewModel: SyncViewModel = metroViewModel()) 
 @Composable
 private fun Section(title: String, content: @Composable () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+        SectionHeader(title)
         content()
     }
 }
@@ -205,7 +214,7 @@ private fun AddDevice(waiting: List<SyncPeer>, nearby: List<SyncPeer>, viewModel
             HorizontalDivider()
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(peer.name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                Button(onClick = { viewModel.startPairing(peer) }) { Text(stringResource(Res.string.pair)) }
+                MainButton(onClick = { viewModel.startPairing(peer) }) { Text(stringResource(Res.string.pair)) }
             }
         }
         // Devices this one can see but can't pair with yet: nothing to tap, but better than
@@ -237,54 +246,53 @@ private fun PairDialog(dialog: PairingDialog, onPair: (String) -> Unit, onDismis
         PairingResult.Unreachable -> stringResource(Res.string.unreachable)
         PairingResult.Paired, null -> null
     }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(Res.string.pair_with, dialog.peer.name)) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(stringResource(Res.string.enter_code, dialog.peer.name))
-                OutlinedTextField(
-                    value = code,
-                    onValueChange = { code = it.uppercase().take(12) },
-                    label = { Text(stringResource(Res.string.code)) },
-                    singleLine = true,
-                    enabled = !dialog.busy,
-                    isError = error != null,
-                    supportingText = error?.let { { Text(it) } },
-                    textStyle = MaterialTheme.typography.titleLarge.copy(fontFamily = FontFamily.Monospace),
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false, imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { onPair(code) }),
-                )
-            }
-        },
-        confirmButton = {
+    FieldDialog(
+        title = stringResource(Res.string.pair_with, dialog.peer.name),
+        onDismiss = onDismiss,
+        confirm = {
             if (dialog.busy) {
                 CircularProgressIndicator(Modifier.padding(8.dp))
             } else {
                 TextButton(onClick = { onPair(code) }) { Text(stringResource(Res.string.pair)) }
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(CoreRes.string.cancel)) } },
-    )
+    ) { focus ->
+        Text(stringResource(Res.string.enter_code, dialog.peer.name), style = MaterialTheme.typography.bodyMedium)
+        OutlinedTextField(
+            value = code,
+            onValueChange = { code = it.uppercase().take(12) },
+            label = { Text(stringResource(Res.string.code)) },
+            singleLine = true,
+            enabled = !dialog.busy,
+            isError = error != null,
+            supportingText = error?.let { { Text(it) } },
+            textStyle = MaterialTheme.typography.titleLarge.copy(fontFamily = FontFamily.Monospace),
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false, imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { onPair(code) }),
+            modifier = Modifier.fillMaxWidth().focusRequester(focus),
+        )
+    }
 }
 
 @Composable
 private fun RenameDialog(name: String, onSave: (String) -> Unit, onDismiss: () -> Unit) {
-    var text by rememberSaveable { mutableStateOf(name) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(Res.string.rename)) },
-        text = {
-            OutlinedTextField(
-                value = text,
-                onValueChange = { text = it.take(40) },
-                label = { Text(stringResource(Res.string.device_name)) },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { if (text.isNotBlank()) onSave(text) }),
-            )
-        },
-        confirmButton = { TextButton(onClick = { onSave(text) }, enabled = text.isNotBlank()) { Text(stringResource(CoreRes.string.save)) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(CoreRes.string.cancel)) } },
-    )
+    // Carries on from the end of the name it has.
+    var field by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue(name, TextRange(name.length))) }
+    val text = field.text
+    FieldDialog(
+        title = stringResource(Res.string.rename),
+        onDismiss = onDismiss,
+        confirm = { TextButton(onClick = { onSave(text) }, enabled = text.isNotBlank()) { Text(stringResource(CoreRes.string.save)) } },
+    ) { focus ->
+        OutlinedTextField(
+            value = field,
+            // A name already longer, as some computers have, can still be shortened.
+            onValueChange = { field = if (it.text == text || it.text.length <= maxOf(40, text.length - 1)) it else it.copy(it.text.take(40)) },
+            label = { Text(stringResource(Res.string.device_name)) },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { if (text.isNotBlank()) onSave(text) }),
+            modifier = Modifier.fillMaxWidth().focusRequester(focus),
+        )
+    }
 }

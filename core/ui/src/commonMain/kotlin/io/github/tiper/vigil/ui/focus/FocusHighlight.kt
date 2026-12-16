@@ -20,7 +20,7 @@ import io.github.tiper.vigil.ui.input.lastInput
 fun Modifier.focusHighlight(shape: Shape = RectangleShape): Modifier {
     var focused by remember { mutableStateOf(false) }
     val keyNavigation = lastInput == LastInput.Keys
-    val color = MaterialTheme.colorScheme.primary
+    val color = MaterialTheme.colorScheme.tertiary
     return onFocusChanged { focused = it.hasFocus }
         .then(if (focused && keyNavigation) Modifier.border(3.dp, color, shape) else Modifier)
 }

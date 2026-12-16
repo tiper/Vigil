@@ -131,7 +131,8 @@ import io.github.tiper.vigil.ui.devicecamera.rememberDeviceCameraAccess
 import io.github.tiper.vigil.ui.focus.focusHighlight
 import io.github.tiper.vigil.ui.icons.VigilIcons
 import io.github.tiper.vigil.ui.notifications.rememberNotificationAccess
-import io.github.tiper.vigil.ui.time.formatClockMinute
+import io.github.tiper.vigil.ui.time.formatClockTime
+import io.github.tiper.vigil.ui.time.uses24HourClock
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -321,7 +322,7 @@ private fun Checklist(
 private fun Interruption(interruption: DeviceCameraInterruption, makerList: MakerList?, onSeen: () -> Unit) {
     val paused = interruption.kind == DeviceCameraInterruption.Kind.Paused
     Check(
-        stringResource(if (paused) Res.string.device_camera_paused else Res.string.device_camera_closed, formatClockMinute(interruption.at)),
+        stringResource(if (paused) Res.string.device_camera_paused else Res.string.device_camera_closed, formatClockTime(interruption.at, uses24HourClock())),
         done = false,
         body = stringResource(if (paused) Res.string.device_camera_paused_body else Res.string.device_camera_closed_body),
     ) {

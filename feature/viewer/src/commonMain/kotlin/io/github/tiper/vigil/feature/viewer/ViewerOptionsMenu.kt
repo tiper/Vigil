@@ -12,7 +12,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,6 +35,7 @@ import io.github.tiper.vigil.feature.viewer.resources.restart_camera_title
 import io.github.tiper.vigil.feature.viewer.resources.sound_alerts
 import io.github.tiper.vigil.feature.viewer.resources.tour_cameras
 import io.github.tiper.vigil.ui.chrome.ChromeState
+import io.github.tiper.vigil.ui.chrome.HoldWhile
 import io.github.tiper.vigil.ui.components.ChoiceDialog
 import io.github.tiper.vigil.ui.components.ConfirmDialog
 import io.github.tiper.vigil.ui.icons.VigilIcons
@@ -81,9 +81,7 @@ internal fun OptionsMenu(
     Box {
         var open by remember { mutableStateOf(false) }
         // The dialogs live in the controls, so they mustn't fade while one's up.
-        LaunchedEffect(open, confirmRestart, shownInfo, choosingMode) {
-            chrome.menuOpen = open || confirmRestart || shownInfo != null || choosingMode
-        }
+        chrome.HoldWhile(open || confirmRestart || shownInfo != null || choosingMode)
         ChromeButton(Icons.Default.MoreVert, stringResource(CoreRes.string.more_options), onClick = { open = true })
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             DropdownMenuItem(

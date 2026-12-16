@@ -81,6 +81,7 @@ import io.github.tiper.vigil.ui.icons.VigilIcons
 import io.github.tiper.vigil.ui.theme.VigilColors
 import io.github.tiper.vigil.ui.time.formatDay
 import io.github.tiper.vigil.ui.time.formatTimeOfDay
+import io.github.tiper.vigil.ui.time.uses24HourClock
 import io.github.tiper.vigil.ui.window.KeepScreenOn
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
@@ -221,7 +222,7 @@ fun RecordingsScreen(
 private fun Moment(viewModel: RecordingsViewModel) {
     val position by viewModel.position.collectAsStateWithLifecycle()
     Text(
-        position?.let { "${formatDay(it)}  ${formatTimeOfDay(it)}" }.orEmpty(),
+        position?.let { "${formatDay(it)}  ${formatTimeOfDay(it, uses24HourClock(), seconds = true)}" }.orEmpty(),
         style = MaterialTheme.typography.titleMedium,
     )
 }

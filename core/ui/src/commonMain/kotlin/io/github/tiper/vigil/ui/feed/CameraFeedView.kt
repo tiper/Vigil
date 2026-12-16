@@ -51,6 +51,7 @@ import io.github.tiper.vigil.domain.model.FeedFailure
 import io.github.tiper.vigil.domain.model.PictureOrientation
 import io.github.tiper.vigil.ui.theme.VigilColors
 import io.github.tiper.vigil.ui.time.formatClockTime
+import io.github.tiper.vigil.ui.time.uses24HourClock
 import io.github.tiper.vigil.ui.window.LocalPictureInPicture
 import io.github.tiper.vigil.ui.window.LocalWindowLifecycle
 import io.github.tiper.vigil.ui.window.seen
@@ -115,6 +116,8 @@ fun CameraFeedView(
     pictureKey: String? = null,
     /** Whether every picture is shown, or on Android only while the decoder has room, and a keyframe now and then otherwise: all a weak device can spare for a grid. */
     smooth: Boolean = true,
+    /** Told what keeps the camera from showing anything, or `null`, for a screen that says so itself: then a sign is all that's shown here. */
+    onFailure: ((FeedFailure?) -> Unit)? = null,
 ) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val pictureInPicture = LocalPictureInPicture.current
@@ -182,6 +185,9 @@ fun CameraFeedView(
     val status = state.status
     LaunchedEffect(status) { currentOnStatus?.invoke(status) }
 
+    val currentOnFailure by rememberUpdatedState(onFailure)
+    LaunchedEffect(state.failure, state.content == null) { currentOnFailure?.invoke(state.failure.takeIf { state.content == null }) }
+
     if (pictureKey != null && onScreen) RememberPicture(pictureKey, pictureSource, recent, drawn)
 
     val failure = state.failure
@@ -192,7 +198,7 @@ fun CameraFeedView(
         contentAlignment = Alignment.Center,
     ) {
         when (val content = state.content) {
-            null -> if (failure != null) FeedProblem(failure, trying = state.connecting, onRetry, onEdit, state.certificate, onTrust, state.network)
+            null -> if (failure != null) FeedProblem(failure, trying = state.connecting, onRetry, onEdit, state.certificate, onTrust, state.network, brief = onFailure != null)
             is FeedContent.Picture, FeedContent.Live -> Image(
                 painter = picture,
                 contentDescription = contentDescription,
@@ -241,7 +247,7 @@ internal fun Connecting() {
         delay(SPINNER_DELAY)
         value = true
     }
-    if (waited) CircularProgressIndicator()
+    if (waited) CircularProgressIndicator(color = Color.White.copy(alpha = 0.8f))
 }
 
 /**
@@ -290,7 +296,7 @@ private fun HeldPicture(lastPicture: Instant?, trying: Boolean) {
             }
             if (roomy && lastPicture != null) {
                 Text(
-                    stringResource(Res.string.feed_last_picture, formatClockTime(lastPicture)),
+                    stringResource(Res.string.feed_last_picture, formatClockTime(lastPicture, uses24HourClock())),
                     color = Color.White.copy(alpha = 0.8f),
                     style = MaterialTheme.typography.labelSmall,
                 )

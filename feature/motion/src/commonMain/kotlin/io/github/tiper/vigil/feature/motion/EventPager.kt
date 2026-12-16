@@ -73,6 +73,7 @@ import io.github.tiper.vigil.ui.input.LastInput
 import io.github.tiper.vigil.ui.input.lastInput
 import io.github.tiper.vigil.ui.media.describe
 import io.github.tiper.vigil.ui.time.formatClockTime
+import io.github.tiper.vigil.ui.time.uses24HourClock
 import kotlin.time.ExperimentalTime
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.getString
@@ -149,7 +150,7 @@ internal fun EventPager(
                 }
                 Column(Modifier.weight(1f)) {
                     Text(current.headline(), color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(formatClockTime(current.at), color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.bodySmall)
+                    Text(formatClockTime(current.at, uses24HourClock()), color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.bodySmall)
                 }
             }
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {

@@ -48,6 +48,7 @@ import io.github.tiper.vigil.feature.viewer.resources.ptz_preset_save
 import io.github.tiper.vigil.feature.viewer.resources.ptz_preset_save_confirm
 import io.github.tiper.vigil.feature.viewer.resources.ptz_presets
 import io.github.tiper.vigil.ui.chrome.ChromeState
+import io.github.tiper.vigil.ui.chrome.HoldWhile
 import io.github.tiper.vigil.ui.components.ConfirmDialog
 import org.jetbrains.compose.resources.stringResource
 
@@ -63,7 +64,7 @@ internal fun PresetsMenu(
     var open by remember { mutableStateOf(false) }
     var naming by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<PtzPreset?>(null) }
-    LaunchedEffect(open, naming, deleting) { chrome.menuOpen = open || naming || deleting != null }
+    chrome.HoldWhile(open || naming || deleting != null)
     Box {
         ChromeButton(Icons.Default.Star, stringResource(Res.string.ptz_presets), onClick = { open = true })
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {

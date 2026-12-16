@@ -43,6 +43,7 @@ import io.github.tiper.vigil.feature.viewer.resources.sound_off
 import io.github.tiper.vigil.feature.viewer.resources.sound_on
 import io.github.tiper.vigil.feature.viewer.resources.stop_talking
 import io.github.tiper.vigil.ui.chrome.ChromeState
+import io.github.tiper.vigil.ui.chrome.HoldWhile
 import io.github.tiper.vigil.ui.feed.AudioPlayer
 import io.github.tiper.vigil.ui.feed.rememberMicrophone
 import io.github.tiper.vigil.ui.focus.focusHighlight
@@ -90,6 +91,7 @@ internal fun TalkButton(talk: ViewerTalk, chrome: ChromeState) {
     val haptics = LocalHapticFeedback.current
     var recording by remember { mutableStateOf(false) }
     if (speaker == null) return
+    chrome.HoldWhile(recording)
 
     fun start() {
         if (recording || sending) return
@@ -97,7 +99,6 @@ internal fun TalkButton(talk: ViewerTalk, chrome: ChromeState) {
             !microphone.isAllowed -> microphone.request()
             microphone.start() -> {
                 recording = true
-                chrome.menuOpen = true
                 talk.setSpeaking(true)
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
             }
@@ -108,7 +109,6 @@ internal fun TalkButton(talk: ViewerTalk, chrome: ChromeState) {
     fun stop(send: Boolean) {
         if (!recording) return
         recording = false
-        chrome.menuOpen = false
         talk.setSpeaking(false)
         val clip = microphone.stop()
         when {
@@ -131,7 +131,7 @@ internal fun TalkButton(talk: ViewerTalk, chrome: ChromeState) {
         modifier = Modifier
             .size(56.dp)
             .focusHighlight(CircleShape)
-            .background(if (sending) VigilColors.ScrimFaint else VigilColors.Scrim, CircleShape)
+            .background(if (sending) VigilColors.ControlFaint else VigilColors.Scrim, CircleShape)
             .then(if (recording) Modifier.border(3.dp, Color.White, CircleShape) else Modifier)
             .onKeyEvent { event ->
                 val press = event.type == KeyEventType.KeyUp && (event.isOk || event.key == Key.Spacebar)

@@ -8,13 +8,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalInputModeManager
 
 /** The kind of input used last: keys (D-pad, remote, keyboard), a mouse, or a finger. */
 enum class LastInput { Keys, Mouse, Touch }
@@ -26,18 +26,18 @@ val lastInput: LastInput
     @Composable get() = LocalLastInput.current.value
 
 /**
- * Tracks the last kind of input, like CSS `:focus-visible`: a key press goes to [LastInput.Keys]
- * and a pointer press or scroll leaves it. Starts from the platform's own input mode, which is
- * "keyboard" on Android TV.
+ * Tracks the last kind of input, like CSS `:focus-visible`: a key that moves around goes to [LastInput.Keys]
+ * and a pointer press or scroll leaves it. Starts from what the device is made for, so that nothing
+ * for keys alone shows on a phone before it's first touched.
  */
 @Composable
 fun LastInputHost(content: @Composable () -> Unit) {
-    val initial = if (LocalInputModeManager.current.inputMode == InputMode.Keyboard) LastInput.Keys else LastInput.Touch
+    val initial = if (startsOnKeys()) LastInput.Keys else LastInput.Touch
     val input = remember { mutableStateOf(initial) }
     Box(
         Modifier
             .onPreviewKeyEvent {
-                input.value = LastInput.Keys
+                if (it.key.movesFocus) input.value = LastInput.Keys
                 false
             }
             .pointerInput(Unit) {
@@ -59,3 +59,16 @@ fun LastInputHost(content: @Composable () -> Unit) {
         CompositionLocalProvider(LocalLastInput provides input, content = content)
     }
 }
+
+/**
+ * Whether pressing it means someone is finding their way with keys. A phone sends the others too:
+ * Back, its volume buttons, and what its keyboard on the screen deletes.
+ */
+internal val Key.movesFocus: Boolean
+    get() = this == Key.DirectionUp || this == Key.DirectionDown || this == Key.DirectionLeft || this == Key.DirectionRight ||
+        this == Key.DirectionCenter || this == Key.Tab || this == Key.PageUp || this == Key.PageDown ||
+        this == Key.ChannelUp || this == Key.ChannelDown || this == Key.MoveHome || this == Key.MoveEnd || this == Key.Menu
+
+/** Whether keys are the likeliest way in before anything has been pressed. */
+@Composable
+internal expect fun startsOnKeys(): Boolean
