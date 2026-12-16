@@ -11,7 +11,6 @@ import android.media.ImageReader
 import android.os.Build
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
-import android.media.MediaCodecList
 import android.media.MediaFormat
 import android.util.Log
 import android.util.Size
@@ -78,14 +77,13 @@ internal class CameraCapabilities(context: Context) {
 }
 
 /**
- * What the device's H.264 encoders can do, without making one. All of them, not just the first,
- * which is the one [MediaCodec.createEncoderByType] hands out: on the Galaxy S6 that's a software
- * encoder that stops at 1080p, though the chip's own encoder takes 4K. A size one of them takes is
- * worth offering, since a stream whose encoder refuses it steps down to the next size anyway.
+ * What the device's H.264 encoders can do, without making one. All of them, not just the first, as
+ * phones list them in any order: on the Galaxy S6 that's a software encoder that stops at 1080p,
+ * though the chip's own encoder takes 4K. A size one of them takes is worth offering, since a stream
+ * whose encoder refuses it steps down to the next size anyway.
  */
 private fun avcEncoders(): List<MediaCodecInfo.VideoCapabilities> =
-    MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
-        .filter { info -> info.isEncoder && info.supportedTypes.any { it.equals(MediaFormat.MIMETYPE_VIDEO_AVC, ignoreCase = true) } }
+    avcEncoderInfos()
         .mapNotNull { runCatching { it.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC).videoCapabilities }.getOrNull() }
 
 /**
