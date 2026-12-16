@@ -27,6 +27,9 @@
     <string name="device_camera_needs_opening">Open Vigil to start the camera again</string>
     <string name="device_camera_turn_off">Turn off</string>
     <string name="device_camera_may_be_paused">With the screen off, the phone may pause Vigil to save the battery, and viewers then get no picture.</string>
+    <string name="device_camera_was_paused">Vigil was paused (%1$s)</string>
+    <string name="device_camera_was_closed">Vigil was closed (%1$s)</string>
+    <string name="device_camera_interrupted">See Settings › Use this device as a camera in Vigil for what to do.</string>
     <string name="device_camera_keep_running">Keep running</string>
     <plurals name="device_camera_viewers">
         <item quantity="one">%d watching</item>

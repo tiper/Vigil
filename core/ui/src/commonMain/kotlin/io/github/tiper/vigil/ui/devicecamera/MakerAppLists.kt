@@ -1,7 +1,12 @@
 package io.github.tiper.vigil.ui.devicecamera
 
 /** Another app's screen, by its package and class. */
-internal data class SystemScreen(val packageName: String, val className: String)
+internal data class SystemScreen(
+    val packageName: String,
+    val className: String,
+    /** Whether it's App launch, on Huawei and Honor, rather than another maker's list or their older Protected apps. */
+    val isAppLaunch: Boolean = false,
+)
 
 /**
  * The screens where phone makers keep their own list of apps that may start and run in the
@@ -11,15 +16,15 @@ internal data class SystemScreen(val packageName: String, val className: String)
  */
 internal object MakerAppLists {
     private val huawei = listOf(
-        // EMUI 8 and 9: App launch.
-        SystemScreen("com.huawei.systemmanager", "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity"),
+        // EMUI 8 and 9: App launch, which EMUI 8 calls Launch.
+        SystemScreen("com.huawei.systemmanager", "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity", isAppLaunch = true),
         // EMUI 10 and newer.
-        SystemScreen("com.huawei.systemmanager", "com.huawei.systemmanager.appcontrol.activity.StartupAppControlActivity"),
+        SystemScreen("com.huawei.systemmanager", "com.huawei.systemmanager.appcontrol.activity.StartupAppControlActivity", isAppLaunch = true),
         // EMUI 5 and older: Protected apps.
         SystemScreen("com.huawei.systemmanager", "com.huawei.systemmanager.optimize.process.ProtectActivity"),
     )
     private val honor = listOf(
-        SystemScreen("com.hihonor.systemmanager", "com.hihonor.systemmanager.startupmgr.ui.StartupNormalAppListActivity"),
+        SystemScreen("com.hihonor.systemmanager", "com.hihonor.systemmanager.startupmgr.ui.StartupNormalAppListActivity", isAppLaunch = true),
     ) + huawei
     private val xiaomi = listOf(
         SystemScreen("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity"),

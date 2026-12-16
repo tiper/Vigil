@@ -14,6 +14,11 @@ fun formatClockTime(at: Instant, now: Instant = Clock.System.now(), timeZone: Ti
     return if (time.date == now.toLocalDateTime(timeZone).date) clock else "${time.date} $clock"
 }
 
+/** The same without the seconds, for what's only known to the minute. */
+@OptIn(ExperimentalTime::class)
+fun formatClockMinute(at: Instant, now: Instant = Clock.System.now(), timeZone: TimeZone = currentTimeZone()): String =
+    formatClockTime(at, now, timeZone).substringBeforeLast(':')
+
 /** "08:05:09" in the device's time zone. */
 @OptIn(ExperimentalTime::class)
 fun formatTimeOfDay(at: Instant, timeZone: TimeZone = currentTimeZone()): String {
