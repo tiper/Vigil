@@ -1,0 +1,114 @@
+package io.github.tiper.vigil.feature.settings
+
+import io.github.tiper.vigil.domain.lock.AppLock
+import io.github.tiper.vigil.domain.model.CameraId
+import io.github.tiper.vigil.domain.model.FootageRetention
+import io.github.tiper.vigil.domain.model.FootageSegment
+import io.github.tiper.vigil.domain.repository.AppLockRepository
+import io.github.tiper.vigil.domain.repository.CameraBackupRepository
+import io.github.tiper.vigil.domain.usecase.DeleteFootageUseCase
+import io.github.tiper.vigil.domain.usecase.ExportCamerasUseCase
+import io.github.tiper.vigil.domain.usecase.ImportCamerasUseCase
+import io.github.tiper.vigil.domain.usecase.ObserveCameraWallUseCase
+import io.github.tiper.vigil.domain.usecase.ObserveFootageSizeUseCase
+import io.github.tiper.vigil.domain.usecase.RecordingSupportUseCase
+import io.github.tiper.vigil.domain.usecase.RetentionDeletesUseCase
+import io.github.tiper.vigil.domain.usecase.SetFootageRetentionUseCase
+import io.github.tiper.vigil.domain.usecase.SetQuietHoursUseCase
+import io.github.tiper.vigil.domain.usecase.SetShowStreamStatsUseCase
+import io.github.tiper.vigil.domain.usecase.SetWatchInBackgroundUseCase
+import io.github.tiper.vigil.testing.FakeCameras
+import io.github.tiper.vigil.testing.FakeFootage
+import io.github.tiper.vigil.testing.FakeSettings
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.ExperimentalTime
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+
+@OptIn(ExperimentalCoroutinesApi::class, ExperimentalTime::class)
+class SettingsViewModelTest {
+    private val cameras = FakeCameras()
+    private val settings = FakeSettings()
+    private val footage = FakeFootage().apply {
+        segments.value = listOf(FootageSegment(CameraId("a"), Clock.System.now() - 5.days, 2.minutes, bytes = 1))
+    }
+    private val viewModel by lazy {
+        SettingsViewModel(
+            observeCameraWall = ObserveCameraWallUseCase(cameras, settings),
+            setShowStreamStats = SetShowStreamStatsUseCase(settings),
+            setWatchInBackground = SetWatchInBackgroundUseCase(settings),
+            setQuietHours = SetQuietHoursUseCase(settings),
+            exportCameras = ExportCamerasUseCase(NoBackup),
+            importCameras = ImportCamerasUseCase(NoBackup),
+            recordingSupport = RecordingSupportUseCase(footage),
+            observeFootageSize = ObserveFootageSizeUseCase(footage),
+            setFootageRetention = SetFootageRetentionUseCase(settings),
+            retentionDeletes = RetentionDeletesUseCase(footage, settings),
+            deleteFootage = DeleteFootageUseCase(footage),
+            lock = AppLock(NoPin),
+        )
+    }
+
+    private val kept get() = settings.state.value.retention
+
+    private val fewerDays = FootageRetention(maxDays = 3)
+
+    @BeforeTest
+    fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
+
+    @AfterTest
+    fun tearDown() = Dispatchers.resetMain()
+
+    @Test
+    fun keepingMoreIsDoneAtOnce() = runTest {
+        viewModel.chooseRetention(FootageRetention(maxGigabytes = 50))
+        assertNull(viewModel.retentionToConfirm.value)
+        assertEquals(50, kept.maxGigabytes)
+    }
+
+    @Test
+    fun keepingLessThanThereIsWaitsForAYes() = runTest {
+        viewModel.chooseRetention(fewerDays)
+        assertEquals(fewerDays, viewModel.retentionToConfirm.value)
+        assertEquals(FootageRetention(), kept)
+
+        viewModel.confirmRetention()
+        assertNull(viewModel.retentionToConfirm.value)
+        assertEquals(fewerDays, kept)
+    }
+
+    @Test
+    fun aNoLeavesItAsItWas() = runTest {
+        viewModel.chooseRetention(fewerDays)
+        viewModel.dismissRetention()
+        viewModel.confirmRetention()
+        assertEquals(FootageRetention(), kept)
+    }
+
+    private object NoPin : AppLockRepository {
+        override fun observeEnabled(): Flow<Boolean> = flowOf(false)
+        override suspend fun setPin(pin: String?) = Unit
+        override suspend fun canRead(): Boolean = true
+        override suspend fun matches(pin: String) = false
+        override suspend fun failures() = 0
+        override suspend fun setFailures(count: Int) = Unit
+    }
+
+    private object NoBackup : CameraBackupRepository {
+        override suspend fun export() = ""
+        override suspend fun import(backup: String) = 0
+    }
+}

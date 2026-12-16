@@ -1,15 +1,12 @@
 package io.github.tiper.vigil.feature.settings
 
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TimePicker
-import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.tiper.vigil.core.ui.resources.Res as CoreRes
@@ -23,6 +20,9 @@ import io.github.tiper.vigil.feature.settings.resources.quiet_until
 import io.github.tiper.vigil.feature.settings.resources.time_ok
 import io.github.tiper.vigil.ui.components.ActionRow
 import io.github.tiper.vigil.ui.components.SwitchRow
+import io.github.tiper.vigil.ui.time.TimeChooser
+import io.github.tiper.vigil.ui.time.formatMinuteOfDay
+import io.github.tiper.vigil.ui.time.uses24HourClock
 import org.jetbrains.compose.resources.stringResource
 
 /** Nights, unless changed. */
@@ -43,22 +43,22 @@ internal fun QuietHoursRows(viewModel: SettingsViewModel) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TimeRow(title: String, minute: Int, onChange: (Int) -> Unit) {
-    var picking by remember { mutableStateOf(false) }
-    ActionRow(title, body = clockTime(minute), onClick = { picking = true })
+    var picking by rememberSaveable { mutableStateOf(false) }
+    val is24Hour = uses24HourClock()
+    ActionRow(title, body = formatMinuteOfDay(minute, is24Hour), onClick = { picking = true })
     if (picking) {
-        val picker = rememberTimePickerState(initialHour = minute / 60, initialMinute = minute % 60, is24Hour = true)
+        var chosen by rememberSaveable { mutableStateOf(minute) }
         AlertDialog(
             onDismissRequest = { picking = false },
             title = { Text(title) },
-            text = { TimePicker(picker) },
+            text = { TimeChooser(chosen, is24Hour, onChange = { chosen = it }) },
             confirmButton = {
                 TextButton(
                     onClick = {
                         picking = false
-                        onChange(picker.hour * 60 + picker.minute)
+                        onChange(chosen)
                     },
                 ) { Text(stringResource(Res.string.time_ok)) }
             },
@@ -66,5 +66,3 @@ private fun TimeRow(title: String, minute: Int, onChange: (Int) -> Unit) {
         )
     }
 }
-
-private fun clockTime(minute: Int) = "${(minute / 60).toString().padStart(2, '0')}:${(minute % 60).toString().padStart(2, '0')}"

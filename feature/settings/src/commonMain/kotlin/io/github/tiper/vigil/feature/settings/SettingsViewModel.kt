@@ -6,6 +6,8 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metrox.viewmodel.ViewModelKey
+import io.github.tiper.vigil.domain.catching
+import io.github.tiper.vigil.domain.lock.AppLock
 import io.github.tiper.vigil.domain.model.FootageRetention
 import io.github.tiper.vigil.domain.model.QuietHours
 import io.github.tiper.vigil.domain.repository.InvalidBackupException
@@ -15,27 +17,36 @@ import io.github.tiper.vigil.domain.usecase.ImportCamerasUseCase
 import io.github.tiper.vigil.domain.usecase.ObserveCameraWallUseCase
 import io.github.tiper.vigil.domain.usecase.ObserveFootageSizeUseCase
 import io.github.tiper.vigil.domain.usecase.RecordingSupportUseCase
+import io.github.tiper.vigil.domain.usecase.RetentionDeletesUseCase
 import io.github.tiper.vigil.domain.usecase.SetFootageRetentionUseCase
 import io.github.tiper.vigil.domain.usecase.SetQuietHoursUseCase
 import io.github.tiper.vigil.domain.usecase.SetShowStreamStatsUseCase
 import io.github.tiper.vigil.domain.usecase.SetWatchInBackgroundUseCase
 import io.github.tiper.vigil.ui.launchCatching
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.getAndUpdate
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 
 data class SettingsUiState(
+    /** Until what was chosen is known: rows that come and go with it would push the rest about. */
+    val isLoading: Boolean = true,
     val hasCameras: Boolean = false,
     val showStreamStats: Boolean = false,
     val watchInBackground: Boolean = false,
     val quietHours: QuietHours? = null,
+    val isLocked: Boolean = false,
     /** `null` where this device can't record cameras by itself. */
     val footage: FootageUiState? = null,
 )
 
-data class FootageUiState(val retention: FootageRetention, val bytes: Long)
+/** @param bytes how much there is, or `null` while it's being added up. */
+data class FootageUiState(val retention: FootageRetention, val bytes: Long?)
 
 @Inject
 @ViewModelKey
@@ -50,16 +61,24 @@ class SettingsViewModel(
     recordingSupport: RecordingSupportUseCase,
     observeFootageSize: ObserveFootageSizeUseCase,
     private val setFootageRetention: SetFootageRetentionUseCase,
+    private val retentionDeletes: RetentionDeletesUseCase,
     private val deleteFootage: DeleteFootageUseCase,
+    lock: AppLock,
 ) : ViewModel() {
 
-    val state: StateFlow<SettingsUiState> = combine(observeCameraWall(), if (recordingSupport.isSupported) observeFootageSize() else flowOf(null)) { it, footage ->
+    val state: StateFlow<SettingsUiState> = combine(
+        observeCameraWall(),
+        if (recordingSupport.isSupported) observeFootageSize().onStart<Long?> { emit(null) } else flowOf(null),
+        lock.isEnabled,
+    ) { it, bytes, isLocked ->
             SettingsUiState(
-                footage = footage?.let { bytes -> FootageUiState(it.settings.retention, bytes) },
+                isLoading = false,
+                footage = if (recordingSupport.isSupported) FootageUiState(it.settings.retention, bytes) else null,
                 hasCameras = it.cameras.isNotEmpty(),
                 showStreamStats = it.settings.showStreamStats,
                 watchInBackground = it.settings.watchInBackground,
                 quietHours = it.settings.quietHours,
+                isLocked = isLocked,
             )
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SettingsUiState())
@@ -72,8 +91,25 @@ class SettingsViewModel(
         launchCatching { setWatchInBackground(watch) }
     }
 
-    fun footageRetention(retention: FootageRetention) {
+    private val _retentionToConfirm = MutableStateFlow<FootageRetention?>(null)
+
+    /** Chosen, but it would delete recordings there are now: a slip of the finger in a list mustn't cost anyone those. */
+    val retentionToConfirm: StateFlow<FootageRetention?> = _retentionToConfirm.asStateFlow()
+
+    /** Keeps recordings within [retention], asking first through [retentionToConfirm] if that deletes any, or when it can't tell. */
+    fun chooseRetention(retention: FootageRetention) {
+        launchCatching {
+            if (catching { retentionDeletes(retention) }.getOrDefault(true)) _retentionToConfirm.value = retention else setFootageRetention(retention)
+        }
+    }
+
+    fun confirmRetention() {
+        val retention = _retentionToConfirm.getAndUpdate { null } ?: return
         launchCatching { setFootageRetention(retention) }
+    }
+
+    fun dismissRetention() {
+        _retentionToConfirm.value = null
     }
 
     /** Deletes everything this device recorded by itself. */

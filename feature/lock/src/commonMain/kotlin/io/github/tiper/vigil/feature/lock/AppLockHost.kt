@@ -27,6 +27,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -71,6 +72,7 @@ import io.github.tiper.vigil.ui.lock.rememberDeviceUnlock
 import io.github.tiper.vigil.ui.theme.VigilColors
 import io.github.tiper.vigil.ui.theme.isApplePhone
 import io.github.tiper.vigil.ui.window.Cover
+import io.github.tiper.vigil.ui.window.LocalCovered
 import io.github.tiper.vigil.ui.window.windowIsShort
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.delay
@@ -91,7 +93,7 @@ fun AppLockHost(viewModel: AppLockViewModel = metroViewModel(), content: @Compos
     var opened by remember { mutableStateOf(false) }
     if (state == AppLock.State.Unlocked) opened = true
     Box(Modifier.fillMaxSize()) {
-        if (opened) content()
+        if (opened) CompositionLocalProvider(LocalCovered provides (state != AppLock.State.Unlocked), content = content)
         if (state != AppLock.State.Unlocked) {
             // Opaque and in front, so nothing behind it shows or takes a tap.
             Surface(Modifier.fillMaxSize()) {}

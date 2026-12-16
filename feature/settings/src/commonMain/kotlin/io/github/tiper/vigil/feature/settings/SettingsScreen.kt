@@ -8,11 +8,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -27,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.zacsweers.metrox.viewmodel.metroViewModel
 import io.github.tiper.vigil.core.ui.resources.Res as CoreRes
+import io.github.tiper.vigil.core.ui.resources.alerts_while_open
 import io.github.tiper.vigil.core.ui.resources.cancel
 import io.github.tiper.vigil.core.ui.resources.show_stream_stats
 import io.github.tiper.vigil.domain.diagnostics.copiedLog
@@ -35,6 +34,7 @@ import io.github.tiper.vigil.feature.settings.resources.about_body
 import io.github.tiper.vigil.feature.settings.resources.about_version
 import io.github.tiper.vigil.feature.settings.resources.app_lock
 import io.github.tiper.vigil.feature.settings.resources.app_lock_body
+import io.github.tiper.vigil.feature.settings.resources.app_lock_on
 import io.github.tiper.vigil.feature.settings.resources.camera_list_invalid
 import io.github.tiper.vigil.feature.settings.resources.camera_list_not_saved
 import io.github.tiper.vigil.feature.settings.resources.camera_list_saved
@@ -45,32 +45,36 @@ import io.github.tiper.vigil.feature.settings.resources.device_camera_body
 import io.github.tiper.vigil.feature.settings.resources.export
 import io.github.tiper.vigil.feature.settings.resources.export_cameras
 import io.github.tiper.vigil.feature.settings.resources.export_cameras_body
+import io.github.tiper.vigil.feature.settings.resources.footage_deleted
 import io.github.tiper.vigil.feature.settings.resources.import_action
 import io.github.tiper.vigil.feature.settings.resources.import_cameras
 import io.github.tiper.vigil.feature.settings.resources.import_cameras_body
 import io.github.tiper.vigil.feature.settings.resources.log_copied
 import io.github.tiper.vigil.feature.settings.resources.section_about
+import io.github.tiper.vigil.feature.settings.resources.section_advanced
 import io.github.tiper.vigil.feature.settings.resources.section_alerts
 import io.github.tiper.vigil.feature.settings.resources.section_cameras
 import io.github.tiper.vigil.feature.settings.resources.section_privacy
+import io.github.tiper.vigil.feature.settings.resources.section_recordings
 import io.github.tiper.vigil.feature.settings.resources.settings
 import io.github.tiper.vigil.feature.settings.resources.show_stream_stats_body
 import io.github.tiper.vigil.feature.settings.resources.sync
 import io.github.tiper.vigil.feature.settings.resources.sync_body
-import io.github.tiper.vigil.feature.settings.resources.footage_deleted
-import io.github.tiper.vigil.feature.settings.resources.section_recordings
 import io.github.tiper.vigil.feature.settings.resources.watch_in_background
 import io.github.tiper.vigil.feature.settings.resources.watch_in_background_body
 import io.github.tiper.vigil.ui.about.appVersion
 import io.github.tiper.vigil.ui.components.ActionRow
 import io.github.tiper.vigil.ui.components.BackTopBar
 import io.github.tiper.vigil.ui.components.ConfirmDialog
+import io.github.tiper.vigil.ui.components.Hint
+import io.github.tiper.vigil.ui.components.SCREEN_MARGIN
 import io.github.tiper.vigil.ui.components.SectionHeader
 import io.github.tiper.vigil.ui.components.SwitchRow
 import io.github.tiper.vigil.ui.devicecamera.rememberDeviceCameraAccess
 import io.github.tiper.vigil.ui.files.rememberOpenTextFile
 import io.github.tiper.vigil.ui.files.rememberSaveTextFile
 import io.github.tiper.vigil.ui.notifications.NotificationsOffRow
+import io.github.tiper.vigil.ui.notifications.alertsStopWhenLeft
 import io.github.tiper.vigil.ui.notifications.canWatchInBackground
 import io.github.tiper.vigil.ui.notifications.rememberNotificationAccess
 import io.github.tiper.vigil.ui.platform.canSync
@@ -113,13 +117,14 @@ fun SettingsScreen(
         },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
+        if (state.isLoading) return@Scaffold
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()),
         ) {
             Column(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier.widthIn(max = 600.dp).fillMaxWidth().padding(16.dp),
+                modifier = Modifier.widthIn(max = 600.dp).fillMaxWidth().padding(SCREEN_MARGIN),
             ) {
                 SectionHeader(stringResource(Res.string.section_cameras))
                 if (canSync) {
@@ -129,16 +134,6 @@ fun SettingsScreen(
                         onClick = onOpenSync,
                     )
                 }
-                if (state.hasCameras) {
-                    SwitchRow(
-                        stringResource(CoreRes.string.show_stream_stats),
-                        body = stringResource(Res.string.show_stream_stats_body),
-                        checked = state.showStreamStats,
-                        onCheckedChange = viewModel::showStreamStats,
-                    )
-                    ActionRow(stringResource(Res.string.export_cameras), onClick = { confirmExport = true })
-                }
-                ActionRow(stringResource(Res.string.import_cameras), onClick = { if (state.hasCameras) confirmImport = true else open() })
                 if (rememberDeviceCameraAccess() != null) {
                     ActionRow(
                         stringResource(Res.string.device_camera),
@@ -147,8 +142,16 @@ fun SettingsScreen(
                     )
                 }
                 SectionHeader(stringResource(Res.string.section_alerts), Modifier.padding(top = 20.dp))
+                val notifications = rememberNotificationAccess()
+                // Either says when alerts come, so never both.
+                if (alertsStopWhenLeft) {
+                    if (notifications.allowed) {
+                        Hint(stringResource(CoreRes.string.alerts_while_open), Modifier.padding(vertical = 8.dp))
+                    } else {
+                        NotificationsOffRow(notifications.openSettings)
+                    }
+                }
                 if (canWatchInBackground) {
-                    val notifications = rememberNotificationAccess()
                     SwitchRow(
                         stringResource(Res.string.watch_in_background),
                         body = stringResource(Res.string.watch_in_background_body),
@@ -166,7 +169,7 @@ fun SettingsScreen(
                     val deleted = stringResource(Res.string.footage_deleted)
                     FootageRows(
                         footage,
-                        onRetention = viewModel::footageRetention,
+                        viewModel,
                         onDeleteAll = {
                             scope.launch {
                                 viewModel.deleteFootage()
@@ -178,23 +181,20 @@ fun SettingsScreen(
                 SectionHeader(stringResource(Res.string.section_privacy), Modifier.padding(top = 20.dp))
                 ActionRow(
                     stringResource(Res.string.app_lock),
-                    body = stringResource(Res.string.app_lock_body),
+                    body = stringResource(if (state.isLocked) Res.string.app_lock_on else Res.string.app_lock_body),
                     onClick = onOpenAppLock,
                 )
-                SectionHeader(stringResource(Res.string.section_about), Modifier.padding(top = 20.dp))
-                Text(
-                    stringResource(Res.string.about_body),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(vertical = 8.dp),
-                )
-                version?.let {
-                    Text(
-                        stringResource(Res.string.about_version, it),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                SectionHeader(stringResource(Res.string.section_advanced), Modifier.padding(top = 20.dp))
+                if (state.hasCameras) {
+                    SwitchRow(
+                        stringResource(CoreRes.string.show_stream_stats),
+                        body = stringResource(Res.string.show_stream_stats_body),
+                        checked = state.showStreamStats,
+                        onCheckedChange = viewModel::showStreamStats,
                     )
+                    ActionRow(stringResource(Res.string.export_cameras), onClick = { confirmExport = true })
                 }
+                ActionRow(stringResource(Res.string.import_cameras), onClick = { if (state.hasCameras) confirmImport = true else open() })
                 ActionRow(
                     stringResource(Res.string.copy_log),
                     onClick = {
@@ -202,6 +202,9 @@ fun SettingsScreen(
                         scope.launch { snackbar.showSnackbar(logCopied) }
                     },
                 )
+                SectionHeader(stringResource(Res.string.section_about), Modifier.padding(top = 20.dp))
+                Hint(stringResource(Res.string.about_body), Modifier.padding(vertical = 8.dp))
+                version?.let { Hint(stringResource(Res.string.about_version, it)) }
             }
         }
     }
