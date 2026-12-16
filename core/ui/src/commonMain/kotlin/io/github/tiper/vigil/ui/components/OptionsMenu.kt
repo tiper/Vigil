@@ -68,7 +68,8 @@ fun OptionsMenuScope.MenuItem(text: String, icon: ImageVector, enabled: Boolean 
 fun OptionsMenuScope.ChoiceMenuItem(text: String, selected: Boolean, onClick: () -> Unit) {
     DropdownMenuItem(
         text = { Text(text) },
-        leadingIcon = if (selected) ({ Icon(Icons.Default.Check, contentDescription = null) }) else null,
+        // The room is kept for the tick, so that the names line up.
+        leadingIcon = { if (selected) Icon(Icons.Default.Check, contentDescription = null) },
         onClick = { choose(onClick) },
         modifier = Modifier.semantics { this.selected = selected },
     )
