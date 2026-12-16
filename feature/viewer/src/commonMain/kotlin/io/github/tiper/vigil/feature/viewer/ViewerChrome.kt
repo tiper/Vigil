@@ -8,13 +8,17 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Close
@@ -33,12 +37,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
@@ -52,8 +57,8 @@ import io.github.tiper.vigil.domain.model.Rotation
 import io.github.tiper.vigil.feature.viewer.resources.Res
 import io.github.tiper.vigil.feature.viewer.resources.next_camera
 import io.github.tiper.vigil.feature.viewer.resources.picture
-import io.github.tiper.vigil.feature.viewer.resources.rotate_picture
 import io.github.tiper.vigil.feature.viewer.resources.previous_camera
+import io.github.tiper.vigil.feature.viewer.resources.rotate_picture
 import io.github.tiper.vigil.feature.viewer.resources.status_connecting
 import io.github.tiper.vigil.feature.viewer.resources.status_live
 import io.github.tiper.vigil.feature.viewer.resources.status_offline
@@ -61,6 +66,7 @@ import io.github.tiper.vigil.feature.viewer.resources.status_reconnecting
 import io.github.tiper.vigil.feature.viewer.resources.status_stalled
 import io.github.tiper.vigil.feature.viewer.resources.stop_tour
 import io.github.tiper.vigil.feature.viewer.resources.touring
+import io.github.tiper.vigil.ui.components.shadeFromTop
 import io.github.tiper.vigil.ui.feed.FeedStatus
 import io.github.tiper.vigil.ui.focus.focusHighlight
 import io.github.tiper.vigil.ui.icons.VigilIcons
@@ -69,6 +75,9 @@ import org.jetbrains.compose.resources.stringResource
 
 /** White over the picture, the theme's colour beside it. */
 private val LocalChromeColor = compositionLocalOf { Color.White }
+
+/** Keeps white words readable on a pale wall. */
+private val PICTURE_SHADOW = Shadow(Color.Black.copy(alpha = 0.6f), blurRadius = 8f)
 
 /** The camera's name and how its picture is doing, between Back and [actions], with a shade if [overPicture]. */
 @Composable
@@ -85,12 +94,13 @@ internal fun ViewerTopBar(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
-                .then(if (overPicture) Modifier.background(Brush.verticalGradient(listOf(VigilColors.Scrim, Color.Transparent))) else Modifier)
-                .safeDrawingPadding()
-                .padding(bottom = 16.dp),
+                .then(if (overPicture) Modifier.shadeFromTop() else Modifier)
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top))
+                // The shade needs room to fade out in.
+                .padding(bottom = if (overPicture) 16.dp else 8.dp),
         ) {
             ChromeButton(
-                Icons.AutoMirrored.Filled.ArrowBack,
+                VigilIcons.Back,
                 stringResource(CoreRes.string.back),
                 onClick = onBack,
                 modifier = Modifier.focusRequester(backFocus),
@@ -99,9 +109,10 @@ internal fun ViewerTopBar(
                 Text(
                     text = name,
                     color = LocalChromeColor.current,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleMedium.copy(shadow = PICTURE_SHADOW.takeIf { overPicture }),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.semantics { heading() },
                 )
                 status?.let { StatusLine(it) }
             }
@@ -161,7 +172,7 @@ internal fun TourChip(onStop: () -> Unit, modifier: Modifier = Modifier) {
         label = { Text(stringResource(Res.string.touring)) },
         trailingIcon = { Icon(Icons.Default.Close, contentDescription = stringResource(Res.string.stop_tour)) },
         colors = AssistChipDefaults.assistChipColors(
-            containerColor = VigilColors.Scrim,
+            containerColor = VigilColors.Control,
             labelColor = Color.White,
             trailingIconContentColor = Color.White,
         ),
@@ -172,7 +183,7 @@ internal fun TourChip(onStop: () -> Unit, modifier: Modifier = Modifier) {
 
 @Composable
 internal fun BoxScope.SwitchArrows(neighbours: CameraViewerViewModel.Neighbours, onSwitchCamera: (CameraId) -> Unit) {
-    val colors = IconButtonDefaults.iconButtonColors(containerColor = VigilColors.Scrim, contentColor = Color.White)
+    val colors = IconButtonDefaults.iconButtonColors(containerColor = VigilColors.Control, contentColor = Color.White)
     IconButton(
         onClick = { onSwitchCamera(neighbours.previous) },
         colors = colors,

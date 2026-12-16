@@ -24,7 +24,7 @@ fun AppGraph.startMotionNotifications(onOpenCamera: (cameraId: String) -> Unit) 
     forEachMotionEvent { event ->
         val title = event.title()
         SwingUtilities.invokeLater {
-            if (KeyboardFocusManager.getCurrentKeyboardFocusManager().activeWindow != null) return@invokeLater
+            if (!smallPicture.worthNotifying(event, inFront = KeyboardFocusManager.getCurrentKeyboardFocusManager().activeWindow != null)) return@invokeLater
             val icon = tray ?: TrayIcon(trayImage(), "Vigil").also { created ->
                 created.isImageAutoSize = true
                 created.addActionListener { lastCamera?.let(onOpenCamera) }

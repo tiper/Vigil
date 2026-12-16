@@ -25,6 +25,8 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -47,9 +49,10 @@ private const val CHANNEL_ID = "motion"
  */
 fun AppGraph.startMotionNotifications(context: Application, activity: Class<*>, icon: Int) {
     val manager = context.getSystemService(NotificationManager::class.java)
-    val allowed = combine(context.onScreen(), observeViewSettings().map { it.watchInBackground }) { onScreen, watch -> onScreen || watch }
+    val screens = context.screensInSight()
+    val allowed = combine(screens, observeViewSettings().map { it.watchInBackground }) { inSight, watch -> inSight > 0 || watch }
     forEachMotionEvent(allowed = allowed.lingering()) { event ->
-        if (isInForeground() || !manager.areNotificationsEnabled()) return@forEachMotionEvent
+        if (!smallPicture.worthNotifying(event, inFront = isInForeground(), onScreen = screens.value > 0) || !manager.areNotificationsEnabled()) return@forEachMotionEvent
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             manager.createNotificationChannel(
                 NotificationChannel(CHANNEL_ID, getString(Res.string.notification_channel), NotificationManager.IMPORTANCE_HIGH)
@@ -91,8 +94,8 @@ private fun notificationBuilder(context: Context): Notification.Builder =
         Notification.Builder(context).setPriority(Notification.PRIORITY_HIGH).setDefaults(Notification.DEFAULT_ALL)
     }
 
-/** Whether any Vigil screen is visible. */
-private fun Application.onScreen(): Flow<Boolean> {
+/** How many of Vigil's screens are visible. */
+private fun Application.screensInSight(): StateFlow<Int> {
     val started = MutableStateFlow(0)
     registerActivityLifecycleCallbacks(
         object : Application.ActivityLifecycleCallbacks {
@@ -111,7 +114,7 @@ private fun Application.onScreen(): Flow<Boolean> {
             override fun onActivityDestroyed(activity: Activity) = Unit
         },
     )
-    return started.map { it > 0 }
+    return started.asStateFlow()
 }
 
 /** Passes `true` on at once and `false` after [LINGER], so a glance at another app costs no reconnecting. */

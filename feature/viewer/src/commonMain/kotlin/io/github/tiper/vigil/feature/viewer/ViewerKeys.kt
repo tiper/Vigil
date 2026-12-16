@@ -192,7 +192,7 @@ internal fun Modifier.backToPicture(onBack: () -> Unit): Modifier = onPreviewKey
 
 /**
  * What the keys do on the viewer. On the picture they turn a camera that can be turned, through
- * [ptz], and go to its [presets]; one that can't has its picture zoomed, and left and right change
+ * [ptz], and go to its [presets], the picture zooming where the lens doesn't; one that can't has its picture zoomed, and left and right change
  * camera. OK brings the controls up. From a control, back returns to the picture.
  *
  * @param onPicture whether the picture has the focus, rather than a control.

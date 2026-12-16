@@ -22,7 +22,9 @@ private class DesktopMicrophone : Microphone {
     // Desktop systems ask, if at all, when the line opens.
     override val isAllowed: Boolean = true
 
-    override fun request() = Unit
+    override fun request(onRefused: () -> Unit) = Unit
+
+    override fun openSettings() = Unit
 
     override fun start(): Boolean {
         val format = AudioFormat(SPEAKER_CLIP.sampleRate.toFloat(), 16, SPEAKER_CLIP.channels, true, false)

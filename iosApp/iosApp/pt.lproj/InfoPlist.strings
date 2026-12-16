@@ -8,4 +8,4 @@
 "NSFaceIDUsageDescription" = "O Vigil usa o Face ID para desbloquear, quando ativa o bloqueio da app.";
 
 /* Shown the first time hold to talk records. */
-"NSMicrophoneUsageDescription" = "O Vigil grava o que diz enquanto mantém premido o botão de falar, e reproduz na coluna da câmara.";
+"NSMicrophoneUsageDescription" = "O Vigil grava o que diz enquanto mantém premido o botão de falar, e reproduz no altifalante da câmara.";

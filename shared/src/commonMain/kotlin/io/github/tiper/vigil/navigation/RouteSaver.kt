@@ -25,7 +25,7 @@ internal fun encodeRoute(route: Route): List<String?> = when (route) {
     Route.CameraList -> listOf("CameraList")
     Route.CameraWall -> listOf("CameraWall")
     is Route.CameraEditor -> listOf("CameraEditor", route.cameraId?.value, route.found?.url, route.found?.name, route.found?.hardware, route.at?.name)
-    is Route.CameraViewer -> listOf("CameraViewer", route.cameraId.value, route.touring.toString())
+    is Route.CameraViewer -> listOf("CameraViewer", route.cameraId.value, route.touring.toString(), route.pictureAlone.toString())
     is Route.Recordings -> listOf("Recordings", route.cameraId.value, route.at?.toString())
     Route.OnvifSetup -> listOf("OnvifSetup")
     is Route.MotionEvents -> listOf("MotionEvents", route.camera?.value, route.event)
@@ -42,7 +42,7 @@ internal fun decodeRoute(saved: List<String?>): Route? {
         "CameraList" -> Route.CameraList
         "CameraWall" -> Route.CameraWall
         "CameraEditor" -> Route.CameraEditor(at(1)?.let(::CameraId), at(2)?.let { DiscoveredDevice(it, name = at(3), hardware = at(4)) }, EditorFold.entries.firstOrNull { it.name == at(5) })
-        "CameraViewer" -> Route.CameraViewer(CameraId(at(1) ?: return null), touring = at(2) == "true")
+        "CameraViewer" -> Route.CameraViewer(CameraId(at(1) ?: return null), touring = at(2) == "true", pictureAlone = at(3) == "true")
         "Recordings" -> Route.Recordings(CameraId(at(1) ?: return null), at(2)?.toLongOrNull())
         "OnvifSetup" -> Route.OnvifSetup
         "MotionEvents" -> Route.MotionEvents(at(1)?.let(::CameraId), at(2))

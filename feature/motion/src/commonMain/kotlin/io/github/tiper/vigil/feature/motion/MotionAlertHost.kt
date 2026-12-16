@@ -72,6 +72,7 @@ import org.jetbrains.compose.resources.stringResource
  * @param low whether the banner comes up from the bottom, which on most screens has the least under it to press.
  * @param above how much of the bottom to keep clear of, such as the tabs.
  * @param hold something else is being said, or a camera is being filled in, and this waits its turn.
+ * @param small whether Vigil is down to a small window, where a banner would cover the picture.
  * @param inTheLog whether the event log is on screen, where a new event is already in sight.
  */
 @Composable
@@ -81,6 +82,7 @@ fun MotionAlertHost(
     low: Boolean,
     above: Dp,
     hold: Boolean,
+    small: Boolean,
     onOpenCamera: (CameraId) -> Unit,
     viewModel: MotionAlertViewModel = metroViewModel(),
     content: @Composable () -> Unit,
@@ -92,7 +94,7 @@ fun MotionAlertHost(
     // It waits for what's being typed or read, which there's hardly room for beside it.
     val waits = typing || hold
     LaunchedEffect(waits) { viewModel.hold(waits) }
-    val alert = viewModel.alert.collectAsStateWithLifecycle().value?.worthABanner(watching, inTheLog)?.takeUnless { waits }
+    val alert = viewModel.alert.collectAsStateWithLifecycle().value?.worthABanner(watching, inTheLog)?.takeUnless { waits || small }
     val from = if (low) 1 else -1
     val room = remember { mutableIntStateOf(0) }
     SideEffect { if (alert == null || !low) room.intValue = 0 }

@@ -73,6 +73,10 @@ class ViewerTalk internal constructor(
         }
     }
 
+    fun microphoneRefused() {
+        messages.trySend(ViewerMessage.MicrophoneRefused)
+    }
+
     fun microphoneFailed() {
         messages.trySend(ViewerMessage.MicrophoneFailed)
     }

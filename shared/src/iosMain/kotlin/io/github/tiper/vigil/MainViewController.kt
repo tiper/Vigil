@@ -14,6 +14,8 @@ import platform.Foundation.NSSearchPathForDirectoriesInDomains
 import platform.Foundation.NSUserDomainMask
 import platform.UIKit.UIViewController
 import platform.UserNotifications.UNNotification
+import platform.UserNotifications.UNNotificationPresentationOptionBanner
+import platform.UserNotifications.UNNotificationPresentationOptionSound
 import platform.UserNotifications.UNNotificationPresentationOptions
 import platform.UserNotifications.UNNotificationResponse
 import platform.UserNotifications.UNUserNotificationCenter
@@ -34,12 +36,12 @@ private class NotificationDelegate : NSObject(), UNUserNotificationCenterDelegat
         withCompletionHandler()
     }
 
-    // Vigil shows its own banner while in front, so stay quiet then.
+    // Vigil shows its own banner while in front, so stay quiet then, unless its picture is down to a small window.
     override fun userNotificationCenter(
         center: UNUserNotificationCenter,
         willPresentNotification: UNNotification,
         withCompletionHandler: (UNNotificationPresentationOptions) -> Unit,
-    ) = withCompletionHandler(0u)
+    ) = withCompletionHandler(if (graph.smallPicture.camera.value == null) 0u else UNNotificationPresentationOptionBanner or UNNotificationPresentationOptionSound)
 }
 
 /** The notification centre only holds its delegate weakly. */

@@ -44,10 +44,21 @@ data class Zoom(val scale: Float = 1f, val offset: Offset = Offset.Zero) {
         return Zoom(newScale, clamp(moved, newScale, size))
     }
 
+    /** The same spot as closely, in a view that went from one size to another: a picture as wide as [aspect] says is fitted in both. */
+    fun resized(from: IntSize, to: IntSize, aspect: Float): Zoom {
+        if (!isZoomed || from == to) return this
+        val before = from.fitted(aspect)
+        if (before == 0f) return None
+        return copy(offset = clamp(offset * (to.fitted(aspect) / before), scale, to))
+    }
+
     companion object {
         val None = Zoom()
         const val MAX_SCALE = 8f
         const val DOUBLE_TAP_SCALE = 2.5f
+
+        /** How wide the picture is in a view this size. */
+        private fun IntSize.fitted(aspect: Float): Float = min(width.toFloat(), height * aspect)
 
         private fun clamp(offset: Offset, scale: Float, size: IntSize): Offset {
             val maxX = (scale - 1) * size.width / 2

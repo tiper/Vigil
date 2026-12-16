@@ -7,8 +7,11 @@ interface Microphone {
     /** Whether the user has let Vigil use it. */
     val isAllowed: Boolean
 
-    /** Asks the user for it, or sends them to the system's settings once it won't ask again; the answer shows in [isAllowed]. */
-    fun request()
+    /** Asks the user for it; the answer shows in [isAllowed]. [onRefused] when it was refused for good: the system won't ask again. */
+    fun request(onRefused: () -> Unit)
+
+    /** Where the user can allow it after all. */
+    fun openSettings()
 
     /** Starts recording; `false` if it can't. Past [io.github.tiper.vigil.domain.model.MAX_SPEAKER_CLIP_BYTES] the rest is left out. */
     fun start(): Boolean

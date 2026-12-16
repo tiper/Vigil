@@ -42,6 +42,11 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.tiper.vigil.domain.model.DeviceCameraLens
 import io.github.tiper.vigil.feature.viewer.resources.Res
+import io.github.tiper.vigil.feature.viewer.resources.control_lens
+import io.github.tiper.vigil.feature.viewer.resources.control_light
+import io.github.tiper.vigil.feature.viewer.resources.control_photo
+import io.github.tiper.vigil.feature.viewer.resources.control_record
+import io.github.tiper.vigil.feature.viewer.resources.control_stop
 import io.github.tiper.vigil.feature.viewer.resources.lens_back
 import io.github.tiper.vigil.feature.viewer.resources.lens_front
 import io.github.tiper.vigil.feature.viewer.resources.light_brighter
@@ -51,7 +56,6 @@ import io.github.tiper.vigil.feature.viewer.resources.recording_indicator
 import io.github.tiper.vigil.feature.viewer.resources.start_recording
 import io.github.tiper.vigil.feature.viewer.resources.stop_recording
 import io.github.tiper.vigil.feature.viewer.resources.take_snapshot
-import io.github.tiper.vigil.ui.chrome.ChromeState
 import io.github.tiper.vigil.ui.feed.PictureGrabber
 import io.github.tiper.vigil.ui.focus.focusHighlight
 import io.github.tiper.vigil.ui.icons.VigilIcons
@@ -71,44 +75,62 @@ import org.jetbrains.compose.resources.stringResource
 internal fun CaptureActions(
     viewModel: CameraViewerViewModel,
     grabber: PictureGrabber,
-    chrome: ChromeState,
+    talking: Talking?,
     stacked: Boolean,
     onSnapshot: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    CaptureLayout(stacked, modifier) { CameraActions(viewModel, grabber, talking, named = false, onSnapshot) }
+}
+
+/**
+ * What there is to do with the camera on screen, for whoever calls this to lay out.
+ *
+ * @param named below the picture, each with its name under it, rather than over it. Those that most
+ *  cameras have are then there from the start, waiting for the picture, so that none moves.
+ */
+@Composable
+internal fun CameraActions(
+    viewModel: CameraViewerViewModel,
+    grabber: PictureGrabber,
+    talking: Talking?,
+    named: Boolean,
+    onSnapshot: () -> Unit,
+) {
     val canCapture by viewModel.canCapture.collectAsStateWithLifecycle()
     val recording by viewModel.recording.collectAsStateWithLifecycle()
     val haptics = LocalHapticFeedback.current
-    CaptureLayout(stacked, modifier) {
-        if (canCapture || recording != null) {
+    val recordingNow = recording != null
+    if (named || canCapture || recordingNow) {
+        CaptureButton(
+            VigilIcons.PhotoCamera,
+            stringResource(Res.string.take_snapshot),
+            name = stringResource(Res.string.control_photo).takeIf { named },
+            enabled = canCapture,
+            onClick = {
+                haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                onSnapshot()
+                viewModel.takeSnapshot(grabber)
+            },
+        )
+        if (viewModel.canRecord) {
             CaptureButton(
-                VigilIcons.PhotoCamera,
-                stringResource(Res.string.take_snapshot),
-                Color.White,
-                enabled = canCapture,
+                if (recordingNow) VigilIcons.Stop else VigilIcons.Record,
+                stringResource(if (recordingNow) Res.string.stop_recording else Res.string.start_recording),
+                name = stringResource(if (recordingNow) Res.string.control_stop else Res.string.control_record).takeIf { named },
+                tint = VigilColors.Record.takeUnless { recordingNow && !named },
+                enabled = canCapture || recordingNow,
                 onClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-                    onSnapshot()
-                    viewModel.takeSnapshot(grabber)
+                    haptics.performHapticFeedback(if (recordingNow) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn)
+                    viewModel.toggleRecording()
                 },
             )
-            if (viewModel.canRecord) {
-                val recordingNow = recording != null
-                CaptureButton(
-                    if (recordingNow) VigilIcons.Stop else VigilIcons.Record,
-                    stringResource(if (recordingNow) Res.string.stop_recording else Res.string.start_recording),
-                    if (recordingNow) Color.White else VigilColors.Record,
-                    onClick = {
-                        haptics.performHapticFeedback(if (recordingNow) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn)
-                        viewModel.toggleRecording()
-                    },
-                )
-            }
         }
-        // One place for the button and whatever comes with it.
-        Box { TalkButton(viewModel.talk, chrome) }
-        ControlButtons(viewModel.controls)
     }
+    if (named) NamedSound(viewModel)
+    // One place for the button and whatever comes with it.
+    Box { TalkButton(viewModel.talk, talking, named) }
+    ControlButtons(viewModel.controls, named)
 }
 
 /**
@@ -116,14 +138,14 @@ internal fun CaptureActions(
  * last, as it comes and goes with the lens.
  */
 @Composable
-private fun ControlButtons(cameraControls: ViewerControls) {
+private fun ControlButtons(cameraControls: ViewerControls, named: Boolean) {
     val controls by cameraControls.state.collectAsStateWithLifecycle()
     val haptics = LocalHapticFeedback.current
     controls.lens?.let { lens ->
         CaptureButton(
             VigilIcons.FlipCamera,
             stringResource(if (lens == DeviceCameraLens.Back) Res.string.lens_front else Res.string.lens_back),
-            Color.White,
+            name = stringResource(Res.string.control_lens).takeIf { named },
             onClick = {
                 haptics.performHapticFeedback(HapticFeedbackType.Confirm)
                 cameraControls.switchLens()
@@ -141,7 +163,9 @@ private fun ControlButtons(cameraControls: ViewerControls) {
         CaptureButton(
             if (on) VigilIcons.FlashlightOn else VigilIcons.FlashlightOff,
             stringResource(label),
-            if (on) VigilColors.Light else Color.White,
+            name = stringResource(Res.string.control_light).takeIf { named },
+            tint = VigilColors.Light.takeIf { on && !named },
+            on = on,
             onClick = {
                 haptics.performHapticFeedback(haptic)
                 cameraControls.toggleLight()
@@ -151,8 +175,8 @@ private fun ControlButtons(cameraControls: ViewerControls) {
 }
 
 /**
- * [content] in a row going away from the corner, or [stacked] going up from it. Buttons with nothing
- * to show take no room. Only placed differently, as turning the phone mustn't drop one being held.
+ * [content] in a row going away from the corner, or [stacked] going up from it. Buttons with nothing to
+ * show take no room.
  */
 @Composable
 private fun CaptureLayout(stacked: Boolean, modifier: Modifier, content: @Composable () -> Unit) {
@@ -179,18 +203,31 @@ private fun CaptureLayout(stacked: Boolean, modifier: Modifier, content: @Compos
     }
 }
 
+/** Over the picture, or with its [name] below it. [tint] is for what isn't the colour of the rest. */
 @Composable
-private fun CaptureButton(icon: ImageVector, description: String, tint: Color, onClick: () -> Unit, enabled: Boolean = true) {
+private fun CaptureButton(
+    icon: ImageVector,
+    description: String,
+    name: String?,
+    onClick: () -> Unit,
+    tint: Color? = null,
+    on: Boolean = false,
+    enabled: Boolean = true,
+) {
+    if (name != null) {
+        NamedControl(icon, name, description, onClick, tint ?: MaterialTheme.colorScheme.onSurface, on, enabled)
+        return
+    }
     IconButton(
         onClick = onClick,
         enabled = enabled,
         colors = IconButtonDefaults.iconButtonColors(
-            containerColor = VigilColors.Scrim,
+            containerColor = VigilColors.Control,
             disabledContainerColor = VigilColors.ControlFaint,
         ),
         modifier = Modifier.size(56.dp).focusHighlight(CircleShape),
     ) {
-        Icon(icon, contentDescription = description, tint = tint, modifier = Modifier.size(28.dp).alpha(if (enabled) 1f else 0.4f))
+        Icon(icon, contentDescription = description, tint = tint ?: Color.White, modifier = Modifier.size(28.dp).alpha(if (enabled) 1f else 0.4f))
     }
 }
 

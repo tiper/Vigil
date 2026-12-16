@@ -31,7 +31,7 @@ fun AppGraph.startMotionNotifications() {
         val active = withContext(Dispatchers.Main) {
             UIApplication.sharedApplication.applicationState == UIApplicationState.UIApplicationStateActive
         }
-        if (active) return@forEachMotionEvent
+        if (!smallPicture.worthNotifying(event, inFront = active)) return@forEachMotionEvent
         val content = UNMutableNotificationContent().apply {
             setTitle(event.title())
             setSound(UNNotificationSound.defaultSound)

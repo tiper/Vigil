@@ -12,7 +12,6 @@ import platform.AVFAudio.AVAudioSession
 import platform.AVFAudio.AVAudioSessionCategoryOptionDefaultToSpeaker
 import platform.AVFAudio.AVAudioSessionCategoryPlayAndRecord
 import platform.AVFAudio.AVAudioSessionCategoryPlayback
-import platform.AVFAudio.AVAudioSessionRecordPermissionDenied
 import platform.AVFAudio.AVAudioSessionRecordPermissionGranted
 import platform.AVFAudio.AVFormatIDKey
 import platform.AVFAudio.AVLinearPCMBitDepthKey
@@ -33,6 +32,7 @@ import platform.darwin.DISPATCH_QUEUE_PRIORITY_HIGH
 import platform.darwin.DISPATCH_TIME_NOW
 import platform.darwin.dispatch_async
 import platform.darwin.dispatch_get_global_queue
+import platform.darwin.dispatch_get_main_queue
 import platform.darwin.dispatch_semaphore_create
 import platform.darwin.dispatch_semaphore_signal
 import platform.darwin.dispatch_semaphore_t
@@ -52,13 +52,13 @@ private class IosMicrophone : Microphone {
     override val isAllowed: Boolean
         get() = AVAudioSession.sharedInstance().recordPermission == AVAudioSessionRecordPermissionGranted
 
-    override fun request() {
-        // Refused once, iOS never asks again: only its settings can undo that.
-        if (AVAudioSession.sharedInstance().recordPermission == AVAudioSessionRecordPermissionDenied) {
-            UIApplication.sharedApplication.openURL(NSURL(string = UIApplicationOpenSettingsURLString), emptyMap<Any?, Any>(), null)
-        } else {
-            AVAudioSession.sharedInstance().requestRecordPermission { }
-        }
+    /** Refused once, iOS never asks again, and answers that at once. */
+    override fun request(onRefused: () -> Unit) {
+        AVAudioSession.sharedInstance().requestRecordPermission { allowed -> if (!allowed) dispatch_async(dispatch_get_main_queue()) { onRefused() } }
+    }
+
+    override fun openSettings() {
+        UIApplication.sharedApplication.openURL(NSURL(string = UIApplicationOpenSettingsURLString), emptyMap<Any?, Any>(), null)
     }
 
     /** Audio hardware can take a while to answer, or never does, which mustn't stop the app. */

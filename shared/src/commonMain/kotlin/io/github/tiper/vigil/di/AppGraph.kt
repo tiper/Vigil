@@ -30,6 +30,7 @@ import io.github.tiper.vigil.domain.usecase.ReportDeviceCameraUseCase
 import io.github.tiper.vigil.domain.usecase.SetWatchInBackgroundUseCase
 import io.github.tiper.vigil.domain.usecase.TakeCameraPictureUseCase
 import io.github.tiper.vigil.domain.usecase.UpdateDeviceCameraUseCase
+import io.github.tiper.vigil.notifications.SmallPicture
 import io.github.tiper.vigil.ui.feed.platformKeyframeDecoder
 import io.github.tiper.vigil.ui.feed.platformSoundDecoder
 import io.github.tiper.vigil.ui.time.currentMinuteOfDay
@@ -61,6 +62,9 @@ interface AppGraph : ViewModelGraph {
 
     /** Shows the video a recording was saved as. */
     val playVideo: PlayVideoUseCase
+
+    /** Read by notifications, which speak for a Vigil too small to. */
+    val smallPicture: SmallPicture
 
     /** Read by notifications, which leave pictures out while the lock is on. */
     val appLock: AppLock

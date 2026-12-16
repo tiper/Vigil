@@ -5,6 +5,7 @@ import io.github.tiper.vigil.domain.model.CameraFeed
 import io.github.tiper.vigil.domain.model.CameraId
 import io.github.tiper.vigil.domain.model.DeviceCameraLens
 import io.github.tiper.vigil.domain.model.LightLevel
+import io.github.tiper.vigil.domain.model.MotionEvent
 import io.github.tiper.vigil.domain.model.OnvifBinding
 import io.github.tiper.vigil.domain.model.SoundSensitivity
 import io.github.tiper.vigil.domain.model.StreamSource
@@ -13,12 +14,15 @@ import io.github.tiper.vigil.domain.model.WebPtzBrand
 import io.github.tiper.vigil.domain.usecase.CameraControlsUseCase
 import io.github.tiper.vigil.domain.usecase.CameraInfoUseCase
 import io.github.tiper.vigil.domain.usecase.CameraSpeakerUseCase
+import io.github.tiper.vigil.domain.usecase.GetMotionEventPictureUseCase
 import io.github.tiper.vigil.domain.usecase.HearsSoundUseCase
 import io.github.tiper.vigil.domain.usecase.MarkAimTipSeenUseCase
 import io.github.tiper.vigil.domain.usecase.ObserveCameraAudioUseCase
 import io.github.tiper.vigil.domain.usecase.ObserveCameraFeedUseCase
 import io.github.tiper.vigil.domain.usecase.ObserveCameraUseCase
 import io.github.tiper.vigil.domain.usecase.ObserveCameraWallUseCase
+import io.github.tiper.vigil.domain.usecase.ObserveFootageUseCase
+import io.github.tiper.vigil.domain.usecase.ObserveMotionEventsUseCase
 import io.github.tiper.vigil.domain.usecase.ObserveStreamStatsUseCase
 import io.github.tiper.vigil.domain.usecase.ObserveViewSettingsUseCase
 import io.github.tiper.vigil.domain.usecase.PtzUseCase
@@ -37,6 +41,7 @@ import io.github.tiper.vigil.testing.FakeControls
 import io.github.tiper.vigil.testing.FakeFeeds
 import io.github.tiper.vigil.testing.FakeFootage
 import io.github.tiper.vigil.testing.FakeMedia
+import io.github.tiper.vigil.testing.FakeMotionEvents
 import io.github.tiper.vigil.testing.FakeOnvif
 import io.github.tiper.vigil.testing.FakeSettings
 import io.github.tiper.vigil.testing.FakeSound
@@ -51,7 +56,10 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.ExperimentalTime
+import kotlin.time.Instant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.flowOf
@@ -74,6 +82,8 @@ class CameraViewerViewModelTest {
     private val onvif = FakeOnvif()
     private val controls = FakeControls()
     private val speaker = FakeSpeaker()
+    private val events = FakeMotionEvents()
+    private val footage = FakeFootage()
 
     @BeforeTest
     fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
@@ -105,6 +115,9 @@ class CameraViewerViewModelTest {
         rotateCamera = RotateCameraUseCase(cameras),
         hearsSound = HearsSoundUseCase(FakeSound(isAvailable = true)),
         setSoundAlerts = SetSoundAlertsUseCase(settings),
+        observeEvents = ObserveMotionEventsUseCase(events),
+        getEventPicture = GetMotionEventPictureUseCase(events),
+        observeFootage = ObserveFootageUseCase(footage),
         lumaDecoder = { null },
     ).also { viewer ->
         backgroundScope.launch { viewer.state.collect {} }
@@ -112,6 +125,8 @@ class CameraViewerViewModelTest {
         backgroundScope.launch { viewer.controls.state.collect {} }
         backgroundScope.launch { viewer.talk.speaker.collect {} }
         backgroundScope.launch { viewer.soundAlerts.collect {} }
+        backgroundScope.launch { viewer.day.collect {} }
+        backgroundScope.launch { viewer.alertsOn.collect {} }
         runCurrent()
     }
 
@@ -315,5 +330,31 @@ class CameraViewerViewModelTest {
         val viewer = viewer()
         runCurrent()
         assertNull(viewer.soundAlerts.value)
+    }
+
+    @OptIn(ExperimentalTime::class)
+    private fun event(id: String, camera: String, at: Instant) = MotionEvent(id, CameraId(camera), camera, at, jpeg = null)
+
+    @OptIn(ExperimentalTime::class)
+    @Test
+    fun theDayHasThisCamerasEventsAlone() = runTest {
+        val now = Clock.System.now()
+        events.events.value = listOf(event("2", "b", now), event("1", "a", now))
+        val viewer = viewer()
+        assertEquals(listOf("1"), viewer.day.value?.happenings?.map { it.latest.id })
+
+        events.add(event("3", "a", now))
+        runCurrent()
+        assertEquals(setOf("1", "3"), viewer.day.value?.happenings?.flatMap { it.events }?.map { it.id }?.toSet())
+    }
+
+    @Test
+    fun saysWhetherAnythingIsWatchedFor() = runTest {
+        cameras.cameras.value = listOf(camera("a").copy(source = StreamSource.Rtsp("rtsp://a")))
+        val viewer = viewer()
+        assertEquals(false, viewer.alertsOn.value)
+        viewer.setSoundAlerts(true)
+        runCurrent()
+        assertEquals(true, viewer.alertsOn.value)
     }
 }
