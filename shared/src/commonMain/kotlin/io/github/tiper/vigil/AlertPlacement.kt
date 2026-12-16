@@ -1,0 +1,43 @@
+package io.github.tiper.vigil
+
+import io.github.tiper.vigil.domain.model.CameraId
+import io.github.tiper.vigil.navigation.Route
+
+/**
+ * How a motion alert shows over the screen on top.
+ *
+ * @param watching the cameras on screen, with nothing to point out there.
+ * @param low whether it comes up from the bottom, which on most screens has the least under it to press.
+ * @param overTabs whether the tabs are along that bottom.
+ * @param busy whether the user is at something it would get in the way of.
+ * @param inTheLog whether the event log is on screen, where a new event is already in sight.
+ */
+internal data class AlertPlacement(
+    val watching: Set<CameraId>,
+    val low: Boolean,
+    val overTabs: Boolean,
+    val busy: Boolean,
+    val inTheLog: Boolean,
+)
+
+/**
+ * @param onTheWall the cameras on the wall's page, which outlines the one an alert is about.
+ * @param viewerHasRoom whether the viewer has its controls below the picture, rather than along the bottom of it.
+ */
+internal fun alertPlacement(top: Route?, tab: HomeTab, onTheWall: Set<CameraId>, viewerHasRoom: Boolean) = AlertPlacement(
+    watching = when (top) {
+        is Route.CameraViewer -> setOf(top.cameraId)
+        Route.CameraWall -> onTheWall
+        else -> emptySet()
+    },
+    low = when (top) {
+        is Route.CameraViewer -> viewerHasRoom
+        // These have their controls along the bottom.
+        is Route.Recordings, Route.CameraWall -> false
+        else -> true
+    },
+    overTabs = top == Route.CameraList,
+    // Somebody filling in a form is busy with it, and the banner would take the place of what comes next.
+    busy = top is Route.CameraEditor,
+    inTheLog = top is Route.MotionEvents || (top == Route.CameraList && tab == HomeTab.Events),
+)

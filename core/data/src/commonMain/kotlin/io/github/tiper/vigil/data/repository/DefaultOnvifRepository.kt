@@ -5,6 +5,7 @@ import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import io.github.tiper.vigil.data.onvif.OnvifClient
 import io.github.tiper.vigil.data.onvif.WsDiscovery
+import io.github.tiper.vigil.data.network.deviceAddresses
 import io.github.tiper.vigil.data.network.interfaceAddresses
 import io.github.tiper.vigil.data.network.onLocalNetworks
 import io.github.tiper.vigil.data.onvif.multicastProbe
@@ -44,6 +45,8 @@ internal class DefaultOnvifRepository(
 
     /** ONVIF devices, and cameras that only announce RTSP over mDNS, as Dafang Hacks does. */
     override suspend fun discover(timeout: Duration): List<DiscoveredDevice> = coroutineScope {
+        // Saying nothing was found would send the user to look at a camera that may be fine.
+        checkOnANetwork(deviceAddresses())
         val onvif = async {
             multicastProbe(WsDiscovery.probe().encodeToByteArray(), WsDiscovery.GROUP, WsDiscovery.PORT, timeout)
                 .flatMap { (_, reply) -> WsDiscovery.parse(reply.decodeToString()) }
@@ -130,3 +133,6 @@ internal class DefaultOnvifRepository(
         const val RTSP_SERVICE = "_rtsp._tcp"
     }
 }
+
+/** @throws IllegalStateException if a device with these [addresses] is on no network to look in. */
+internal fun checkOnANetwork(addresses: List<String>) = check(addresses.isNotEmpty()) { "This device is on no network" }

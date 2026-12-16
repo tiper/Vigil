@@ -36,8 +36,12 @@ internal class GridReorder(
     private val fastest: Float,
     /** The space around the tiles: where they are is measured from inside it, and the finger from outside. */
     private val padding: Offset,
+    /** How far a finger strays while holding still, in pixels. */
+    private val slop: Float,
     private val onLift: () -> Unit,
     private val onSwap: () -> Unit,
+    /** A tile was held and let go where it was, which asks what can be done with it. */
+    private val onHeld: (String) -> Unit,
 ) {
     /** The tile being carried, or settling into its place after being dropped. */
     var carried by mutableStateOf<String?>(null)
@@ -52,27 +56,38 @@ internal class GridReorder(
         private set
 
     private var pointer by mutableStateOf(Offset.Zero)
+    private var from = Offset.Zero
+
+    /** Where on the tile the finger is, as a fraction of it: tiles change size as they change places. */
     private var grip = Offset.Zero
+
+    /** Moved far enough from where it was lifted to be on its way somewhere. */
+    private var moved = false
 
     /** Where the [carried] tile is drawn, from the slot the grid gives it. */
     val offset: IntOffset
-        get() = tile(carried)?.let { (pointer - grip - it.offset.toOffset()).round() } ?: IntOffset.Zero
+        get() = tile(carried)?.let { (pointer - it.held - it.offset.toOffset()).round() } ?: IntOffset.Zero
 
     fun lift(position: Offset, tiles: List<String>): Boolean {
         val inside = position - padding
         val tile = grid.layoutInfo.visibleItemsInfo.firstOrNull { inside in it.rect } ?: return false
-        if (tiles.size < 2) return false
         carried = tile.key as String
         holding = true
         order = tiles
         pointer = inside
-        grip = inside - tile.offset.toOffset()
+        from = inside
+        moved = false
+        grip = (inside - tile.offset.toOffset()).let { Offset(it.x / tile.size.width, it.y / tile.size.height) }
         onLift()
         return true
     }
 
     fun carry(position: Offset) {
-        pointer = position - padding
+        val inside = position - padding
+        // A finger is never quite still.
+        if (!moved && (inside - from).getDistance() < slop) return
+        moved = true
+        pointer = inside
     }
 
     /** Scrolls near the edges and moves tiles out of the way, for as long as a tile is held. */
@@ -82,6 +97,8 @@ internal class GridReorder(
             val y = pointer.y
             val height = grid.layoutInfo.viewportSize.height
             val push = when {
+                // Held for its menu, near an edge or not.
+                !moved -> 0f
                 y < edge -> y / edge - 1f
                 y > height - edge -> (y - height + edge) / edge
                 else -> 0f
@@ -94,12 +111,13 @@ internal class GridReorder(
     /** Puts the tile down, and [place]s it if it ended up somewhere else than it started. */
     fun drop(tiles: List<String>, place: (String, Int) -> Unit) {
         val id = carried ?: return
-        val moved = order
+        val arranged = order
         holding = false
-        if (moved == null || moved == tiles) order = null else place(id, moved.indexOf(id))
+        if (arranged == null || arranged == tiles) order = null else place(id, arranged.indexOf(id))
+        if (!moved) onHeld(id)
         scope.launch {
             tile(id)?.let { tile ->
-                animate(Offset.VectorConverter, pointer, tile.offset.toOffset() + grip) { value, _ -> pointer = value }
+                animate(Offset.VectorConverter, pointer, tile.offset.toOffset() + tile.held) { value, _ -> pointer = value }
             }
             if (carried == id) carried = null
         }
@@ -117,9 +135,9 @@ internal class GridReorder(
     }
 
     private fun swap() {
-        val carriedTile = tile(carried) ?: return
-        val centre = pointer - grip + Offset(carriedTile.size.width / 2f, carriedTile.size.height / 2f)
-        val other = grid.layoutInfo.visibleItemsInfo.firstOrNull { it.key != carried && centre in it.rect } ?: return
+        if (!moved) return
+        // By the finger, not the tile's middle: that moves when the tile takes the size of its new place, and the two would swap back and forth.
+        val other = grid.layoutInfo.visibleItemsInfo.firstOrNull { it.key != carried && pointer in it.rect } ?: return
         val tiles = order ?: return
         val from = tiles.indexOf(carried)
         val to = tiles.indexOf(other.key)
@@ -131,6 +149,8 @@ internal class GridReorder(
     }
 
     private fun tile(key: String?): LazyGridItemInfo? = grid.layoutInfo.visibleItemsInfo.firstOrNull { it.key == key }
+
+    private val LazyGridItemInfo.held: Offset get() = Offset(grip.x * size.width, grip.y * size.height)
 
     private val LazyGridItemInfo.rect: Rect get() = Rect(offset.toOffset(), size.toSize())
 }

@@ -37,11 +37,13 @@ import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -108,9 +110,12 @@ fun MotionEventsScreen(
     onOpenCamera: (CameraId) -> Unit,
     /** Where the recordings have the event. */
     onOpenRecording: (MotionEvent) -> Unit,
-    onBack: () -> Unit,
+    /** `null` where the log is one of the tabs. */
+    onBack: (() -> Unit)?,
     camera: CameraId? = null,
     event: String? = null,
+    /** Told whether an event has the screen to itself. */
+    onEventOpen: (Boolean) -> Unit = {},
     viewModel: MotionEventsViewModel = metroViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -220,6 +225,12 @@ fun MotionEventsScreen(
         )
     }
     val pages = shown
+    val eventOpen = pages.any { it.id == openEvent }
+    val tellEventOpen by rememberUpdatedState(onEventOpen)
+    DisposableEffect(eventOpen) {
+        tellEventOpen(eventOpen)
+        onDispose { tellEventOpen(false) }
+    }
     pages.indexOfFirst { it.id == openEvent }.takeIf { it >= 0 }?.let { first ->
         EventPager(
             viewModel = viewModel,
@@ -230,7 +241,7 @@ fun MotionEventsScreen(
             onRecording = onOpenRecording,
             onDelete = delete,
             // Only the event this opened with is the way out: any other was opened from the log.
-            onClose = { if (event == null || openEvent != event) openEvent = null else onBack() },
+            onClose = { if (event == null || openEvent != event) openEvent = null else onBack?.invoke() },
         )
     }
 }

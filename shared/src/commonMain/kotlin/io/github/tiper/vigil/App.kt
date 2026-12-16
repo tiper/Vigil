@@ -8,9 +8,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
@@ -27,21 +27,21 @@ import io.github.tiper.vigil.domain.model.CameraId
 import io.github.tiper.vigil.feature.cameras.editor.CameraEditorScreen
 import io.github.tiper.vigil.feature.cameras.editor.EditorFold
 import io.github.tiper.vigil.feature.cameras.list.CameraListScreen
-import io.github.tiper.vigil.feature.settings.SettingsScreen
+import io.github.tiper.vigil.feature.cameras.onvif.OnvifSetupScreen
 import io.github.tiper.vigil.feature.cameras.wall.CameraWallScreen
-import io.github.tiper.vigil.feature.settings.CrashReportQuestion
 import io.github.tiper.vigil.feature.devicecamera.DeviceCameraScreen
 import io.github.tiper.vigil.feature.lock.AppLockHost
 import io.github.tiper.vigil.feature.lock.AppLockSettingsScreen
 import io.github.tiper.vigil.feature.motion.MotionAlertHost
 import io.github.tiper.vigil.feature.motion.MotionEventsScreen
 import io.github.tiper.vigil.feature.recordings.RecordingsScreen
-import io.github.tiper.vigil.feature.cameras.onvif.OnvifSetupScreen
+import io.github.tiper.vigil.feature.settings.CrashReportQuestion
+import io.github.tiper.vigil.feature.settings.SettingsScreen
 import io.github.tiper.vigil.feature.sync.SyncScreen
 import io.github.tiper.vigil.feature.viewer.CameraViewerScreen
 import io.github.tiper.vigil.feature.viewer.RecordingResultHost
-import io.github.tiper.vigil.navigation.PlatformBackKeys
 import io.github.tiper.vigil.navigation.BackStackSaver
+import io.github.tiper.vigil.navigation.PlatformBackKeys
 import io.github.tiper.vigil.navigation.Route
 import io.github.tiper.vigil.ui.input.LastInputHost
 import io.github.tiper.vigil.ui.theme.VigilTheme
@@ -97,28 +97,25 @@ fun App(graph: AppGraph, cameraRequests: Flow<String> = emptyFlow()) {
         VigilTheme {
             LastInputHost {
                 val backStack = rememberSaveable(saver = BackStackSaver) { mutableStateListOf<Route>(Route.CameraList) }
-                PlatformBackKeys(isAtRoot = backStack.size == 1)
+                var tab by rememberSaveable { mutableStateOf(HomeTab.Cameras) }
+                PlatformBackKeys(isAtRoot = backStack.size == 1 && tab == HomeTab.Cameras)
                 // Motion and recording start with the process, in startBackgroundWork, which says why sync starts here.
                 LaunchedEffect(graph) { graph.syncRepository.start() }
                 LaunchedEffect(cameraRequests) { cameraRequests.collect { backStack.openCamera(CameraId(it)) } }
                 AppLockHost {
                     CrashReportQuestion()
+                    var onTheWall by remember { mutableStateOf(emptySet<CameraId>()) }
                     var saying by remember { mutableStateOf(false) }
                     var viewerHasRoom by remember { mutableStateOf(false) }
                     val small by graph.smallPicture.camera.collectAsStateWithLifecycle()
+                    val placement = alertPlacement(backStack.lastOrNull(), tab, onTheWall, viewerHasRoom)
                     MotionAlertHost(
-                        watching = setOfNotNull((backStack.lastOrNull() as? Route.CameraViewer)?.cameraId),
-                        low = when (backStack.lastOrNull()) {
-                            // These have their controls along the bottom, the viewer only over a picture that fills the screen.
-                            is Route.CameraViewer -> viewerHasRoom
-                            is Route.Recordings, Route.CameraWall -> false
-                            else -> true
-                        },
-                        above = 0.dp,
+                        watching = placement.watching,
+                        inTheLog = placement.inTheLog,
+                        low = placement.low,
+                        above = if (placement.overTabs && !windowIsWide()) TAB_BAR_HEIGHT else 0.dp,
+                        hold = saying || placement.busy,
                         small = small != null,
-                        // Somebody filling in a form is busy with it, and the banner would take the place of what comes next.
-                        hold = saying || backStack.lastOrNull() is Route.CameraEditor,
-                        inTheLog = backStack.lastOrNull() is Route.MotionEvents,
                         onOpenCamera = { backStack.openCamera(it) },
                     ) {
                         RecordingResultHost(
@@ -141,19 +138,35 @@ fun App(graph: AppGraph, cameraRequests: Flow<String> = emptyFlow()) {
                                 ),
                                 entryProvider = entryProvider {
                                     entry<Route.CameraList> {
-                                        CameraListScreen(
-                                            onAddCamera = { backStack.open(Route.CameraList, Route.OnvifSetup) },
-                                            onEditCamera = { backStack.open(Route.CameraList, Route.CameraEditor(it)) },
-                                            onOpenCamera = { backStack.open(Route.CameraList, Route.CameraViewer(it)) },
-                                            onOpenWall = { backStack.open(Route.CameraList, Route.CameraWall) },
-                                            onOpenEvents = { backStack.open(Route.CameraList, Route.MotionEvents()) },
-                                            onOpenSync = { backStack.open(Route.CameraList, Route.Sync) },
-                                            onOpenSettings = { backStack.open(Route.CameraList, Route.Settings) },
-                                        )
+                                        fun open(next: Route) = backStack.open(Route.CameraList, next)
+                                        HomeScreen(tab, onTop = backStack.lastOrNull() == Route.CameraList, onTab = { tab = it }) { shown, onWholeScreen ->
+                                            when (shown) {
+                                                HomeTab.Cameras -> CameraListScreen(
+                                                    onAddCamera = { open(Route.OnvifSetup) },
+                                                    onEditCamera = { open(Route.CameraEditor(it)) },
+                                                    onOpenCamera = { open(Route.CameraViewer(it)) },
+                                                    onOpenWall = { open(Route.CameraWall) },
+                                                    onOpenSync = { open(Route.Sync) },
+                                                )
+                                                HomeTab.Events -> MotionEventsScreen(
+                                                    onOpenCamera = { open(Route.CameraViewer(it)) },
+                                                    onOpenRecording = { open(Route.Recordings(it.cameraId, it.at.toEpochMilliseconds())) },
+                                                    onBack = null,
+                                                    onEventOpen = onWholeScreen,
+                                                )
+                                                HomeTab.Settings -> SettingsScreen(
+                                                    onOpenSync = { open(Route.Sync) },
+                                                    onOpenAppLock = { open(Route.AppLock) },
+                                                    onOpenDeviceCamera = { open(Route.DeviceCamera) },
+                                                    onBack = null,
+                                                )
+                                            }
+                                        }
                                     }
                                     entry<Route.CameraWall>(metadata = pictureScreen) {
                                         CameraWallScreen(
                                             onOpenCamera = { backStack.open(Route.CameraWall, Route.CameraViewer(it)) },
+                                            onShowing = { onTheWall = it },
                                             onClose = { backStack.removeLastOrNull() },
                                         )
                                     }
@@ -199,14 +212,6 @@ fun App(graph: AppGraph, cameraRequests: Flow<String> = emptyFlow()) {
                                         OnvifSetupScreen(
                                             onBack = { backStack.removeLastOrNull() },
                                             onAddCamera = { backStack.open(Route.OnvifSetup, Route.CameraEditor(cameraId = null, found = it)) },
-                                        )
-                                    }
-                                    entry<Route.Settings> {
-                                        SettingsScreen(
-                                            onOpenSync = { backStack.open(Route.Settings, Route.Sync) },
-                                            onOpenAppLock = { backStack.open(Route.Settings, Route.AppLock) },
-                                            onOpenDeviceCamera = { backStack.open(Route.Settings, Route.DeviceCamera) },
-                                            onBack = { backStack.removeLastOrNull() },
                                         )
                                     }
                                     entry<Route.Sync> {

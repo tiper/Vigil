@@ -9,13 +9,18 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.PlayArrow
@@ -27,6 +32,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -46,6 +52,10 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -62,6 +72,7 @@ import io.github.tiper.vigil.feature.cameras.resources.next_page
 import io.github.tiper.vigil.feature.cameras.resources.page_indicator
 import io.github.tiper.vigil.feature.cameras.resources.previous_page
 import io.github.tiper.vigil.feature.cameras.resources.stop_cycling
+import io.github.tiper.vigil.feature.cameras.resources.wall_alert
 import io.github.tiper.vigil.ui.chrome.ChromeFade
 import io.github.tiper.vigil.ui.chrome.chromeActivity
 import io.github.tiper.vigil.ui.chrome.rememberChromeState
@@ -74,8 +85,6 @@ import io.github.tiper.vigil.ui.input.lastInput
 import io.github.tiper.vigil.ui.theme.VigilColors
 import io.github.tiper.vigil.ui.window.ImmersiveMode
 import io.github.tiper.vigil.ui.window.KeepScreenOn
-import kotlin.math.ceil
-import kotlin.math.sqrt
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -83,10 +92,15 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 
-/** Edge-to-edge grid of live cameras, paged by the selected layout. */
+/**
+ * Edge-to-edge grid of live cameras, paged by the selected layout.
+ *
+ * @param onShowing told which cameras are on the page in view.
+ */
 @Composable
 fun CameraWallScreen(
     onOpenCamera: (CameraId) -> Unit,
+    onShowing: (Set<CameraId>) -> Unit,
     onClose: () -> Unit,
     viewModel: CameraWallViewModel = metroViewModel(),
 ) {
@@ -99,6 +113,8 @@ fun CameraWallScreen(
 
     val current = pages.orEmpty()
     val pagerState = rememberPagerState { current.size }
+    val inView = current.getOrNull(pagerState.currentPage)
+    LaunchedEffect(inView) { onShowing(inView.orEmpty().mapTo(mutableSetOf()) { it.id }) }
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
     val chrome = rememberChromeState()
@@ -154,8 +170,8 @@ fun CameraWallScreen(
             )
         }
         ChromeFade(chrome.visible) {
-            Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                WallButton(Icons.AutoMirrored.Filled.ArrowBack, stringResource(CoreRes.string.back), onClick = onClose)
+            Row(Modifier.safeDrawingPadding().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                WallButton(VigilIcons.Back, stringResource(CoreRes.string.back), onClick = onClose)
                 if (current.size > 1) {
                     WallButton(
                         if (cycling) VigilIcons.Pause else Icons.Default.PlayArrow,
@@ -166,17 +182,17 @@ fun CameraWallScreen(
         }
         // Mice can't swipe; a finger or a remote doesn't need these.
         if (current.size > 1 && lastInput != LastInput.Touch) {
-            ChromeFade(chrome.visible, Modifier.align(Alignment.CenterStart)) {
+            ChromeFade(chrome.visible, Modifier.align(Alignment.CenterStart).safeDrawingPadding()) {
                 WallButton(Icons.AutoMirrored.Filled.KeyboardArrowLeft, stringResource(Res.string.previous_page), Modifier.padding(16.dp)) { turnPage(-1) }
             }
-            ChromeFade(chrome.visible, Modifier.align(Alignment.CenterEnd)) {
+            ChromeFade(chrome.visible, Modifier.align(Alignment.CenterEnd).safeDrawingPadding()) {
                 WallButton(Icons.AutoMirrored.Filled.KeyboardArrowRight, stringResource(Res.string.next_page), Modifier.padding(16.dp)) { turnPage(1) }
             }
         }
         if (current.size > 1) {
             Label(
                 stringResource(Res.string.page_indicator, pagerState.currentPage + 1, current.size),
-                Modifier.align(Alignment.BottomCenter).padding(16.dp),
+                Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(16.dp),
             )
         }
     }
@@ -186,7 +202,7 @@ fun CameraWallScreen(
 private fun WallButton(icon: ImageVector, description: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     IconButton(
         onClick = onClick,
-        colors = IconButtonDefaults.iconButtonColors(containerColor = VigilColors.Scrim),
+        colors = IconButtonDefaults.iconButtonColors(containerColor = VigilColors.Control),
         modifier = modifier.focusHighlight(),
     ) {
         Icon(icon, contentDescription = description, tint = Color.White)
@@ -207,56 +223,54 @@ private fun WallPage(
     LaunchedEffect(focusFirst) {
         if (focusFirst) runCatching { firstCell.requestFocus() }
     }
-    // Wider than tall, unless the screen is the other way round.
-    val across = ceil(sqrt(cameras.size.toDouble())).toInt().coerceAtLeast(1)
-    val down = ceil(cameras.size.toDouble() / across).toInt()
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val rows = cameras.chunked(if (maxHeight > maxWidth) down else across)
-        val columns = rows.maxOf { it.size }
-        Column(Modifier.fillMaxSize()) {
-            rows.forEach { row ->
-                Row(Modifier.weight(1f)) {
-                    row.forEach { camera ->
-                        Box(
-                            Modifier
-                                .weight(1f)
-                                .fillMaxSize()
-                                .then(if (camera == landing) Modifier.focusRequester(firstCell) else Modifier)
-                                .focusHighlight()
-                                .clickable { onOpenCamera(camera.id) },
+    // Clear of the camera cut into the screen, which would hide part of one of these.
+    BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout), contentAlignment = Alignment.Center) {
+        val grid = wallGrid(cameras.size, maxWidth.value, maxHeight.value)
+        // Each placed by itself rather than in rows, so that one is still the same camera, with its
+        // picture and its alert, once the screen is turned and it moves to another row.
+        Box(Modifier.size((grid.cellWidth * grid.columns).dp, (grid.cellHeight * grid.rows).dp)) {
+            cameras.forEachIndexed { index, camera ->
+                val row = index / grid.columns
+                val column = index % grid.columns
+                val inRow = minOf(grid.columns, cameras.size - row * grid.columns)
+                key(camera.id) {
+                    Box(
+                        Modifier
+                            .offset((grid.cellWidth * (column + (grid.columns - inRow) / 2f)).dp, (grid.cellHeight * row).dp)
+                            .size(grid.cellWidth.dp, grid.cellHeight.dp)
+                            .then(if (camera == landing) Modifier.focusRequester(firstCell) else Modifier)
+                            .focusHighlight()
+                            .clickable { onOpenCamera(camera.id) },
+                    ) {
+                        CameraFeedView(
+                            // By stream: a new name or group is no reason to reconnect.
+                            feed = remember(camera.stream, camera.preview) { viewModel.feed(camera) },
+                            contentDescription = camera.name,
+                            modifier = Modifier.fillMaxSize(),
+                            orientation = camera.orientation,
+                            pictureKey = camera.id.value,
+                            // So that a weak phone has decoding left for the other cameras.
+                            smooth = false,
+                        )
+                        Spotlight(camera.name, remember(camera.id) { viewModel.alerts(camera) }, Modifier.matchParentSize())
+                        // The stats sit bottom left as everywhere else, above the camera's name.
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.align(Alignment.BottomStart).padding(8.dp),
                         ) {
-                            CameraFeedView(
-                                // By stream: a new name or group is no reason to reconnect.
-                                feed = remember(camera.stream, camera.preview) { viewModel.feed(camera) },
-                                contentDescription = camera.name,
-                                modifier = Modifier.fillMaxSize(),
-                                orientation = camera.orientation,
-                                pictureKey = camera.id.value,
-                                // So that a weak phone has decoding left for the other cameras.
-                                smooth = false,
-                            )
-                            Spotlight(remember(camera.id) { viewModel.alerts(camera) }, Modifier.matchParentSize())
-                            // The stats sit bottom left as everywhere else, above the camera's name.
-                            Column(
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
-                                modifier = Modifier.align(Alignment.BottomStart).padding(8.dp),
-                            ) {
-                                StreamStatsLabel(remember(camera.stream, camera.preview) { viewModel.stats(camera) })
-                                Label(camera.name)
-                            }
+                            StreamStatsLabel(remember(camera.stream, camera.preview) { viewModel.stats(camera) })
+                            Label(camera.name)
                         }
                     }
-                    // Keep cells the same size on a partially filled last row.
-                    repeat(columns - row.size) { Box(Modifier.weight(1f)) }
                 }
             }
         }
     }
 }
 
-/** Outlines a camera for a moment when it alerts, to tell which of them the alert is about. */
+/** Outlines a camera for a moment when it alerts, to tell which of them the alert is about, and says so to a screen reader. */
 @Composable
-private fun Spotlight(alerts: Flow<MotionEvent>, modifier: Modifier = Modifier) {
+private fun Spotlight(cameraName: String, alerts: Flow<MotionEvent>, modifier: Modifier = Modifier) {
     val lit by produceState(false, alerts) {
         alerts.collectLatest {
             value = true
@@ -264,8 +278,16 @@ private fun Spotlight(alerts: Flow<MotionEvent>, modifier: Modifier = Modifier) 
             value = false
         }
     }
-    val color by animateColorAsState(if (lit) MaterialTheme.colorScheme.primary else Color.Transparent)
-    Box(modifier.border(4.dp, color))
+    val color by animateColorAsState(if (lit) VigilColors.Amber else Color.Transparent)
+    val words = stringResource(Res.string.wall_alert, cameraName)
+    Box(
+        modifier
+            .border(4.dp, color)
+            .semantics {
+                liveRegion = LiveRegionMode.Polite
+                if (lit) contentDescription = words
+            },
+    )
 }
 
 private val SPOTLIGHT = 10.seconds

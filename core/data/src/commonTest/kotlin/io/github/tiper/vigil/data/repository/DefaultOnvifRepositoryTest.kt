@@ -1,8 +1,8 @@
 package io.github.tiper.vigil.data.repository
 
 import io.github.tiper.vigil.data.onvif.OnvifClient
-import io.github.tiper.vigil.data.onvif.ServiceFinder
 import io.github.tiper.vigil.data.onvif.OnvifSoapClient
+import io.github.tiper.vigil.data.onvif.ServiceFinder
 import io.github.tiper.vigil.data.remote.AuthenticatedHttpClients
 import io.github.tiper.vigil.data.remote.CameraHttpDataSource
 import io.github.tiper.vigil.domain.model.OnvifBinding
@@ -16,6 +16,7 @@ import io.ktor.http.content.TextContent
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlinx.coroutines.test.runTest
 
@@ -88,5 +89,11 @@ class DefaultOnvifRepositoryTest {
         repeat(2) { assertNull(repository.snapshot(binding, null)) }
 
         assertEquals(listOf("ask", "/still", "/still"), asked)
+    }
+
+    @Test
+    fun lookingForCamerasOnNoNetworkSaysSo() {
+        assertFailsWith<IllegalStateException> { checkOnANetwork(emptyList()) }
+        checkOnANetwork(listOf("192.0.2.7"))
     }
 }
