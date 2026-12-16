@@ -13,6 +13,7 @@ import io.github.tiper.vigil.domain.model.Detection
 import io.github.tiper.vigil.domain.model.MotionEvent
 import io.github.tiper.vigil.domain.model.PictureOrientation
 import io.github.tiper.vigil.domain.model.Rotation
+import io.github.tiper.vigil.domain.model.nameWithoutSignIn
 import io.github.tiper.vigil.domain.repository.MediaRepository
 import io.github.tiper.vigil.domain.repository.MotionEventRepository
 import kotlin.time.ExperimentalTime
@@ -151,7 +152,7 @@ internal class DefaultMotionEventRepository(
     private fun EventEntity.toDomain() = MotionEvent(
         id,
         CameraId(cameraId),
-        cameraName,
+        nameWithoutSignIn(cameraName),
         Instant.fromEpochMilliseconds(at),
         jpeg = null,
         PictureOrientation(Rotation.entries.firstOrNull { it.name == rotation } ?: Rotation.None, mirrored),

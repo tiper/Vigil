@@ -3,6 +3,7 @@ package io.github.tiper.vigil.domain
 import io.github.tiper.vigil.domain.model.Credentials
 import io.github.tiper.vigil.domain.model.DiscoveredDevice
 import io.github.tiper.vigil.domain.model.hostAndPort
+import io.github.tiper.vigil.domain.model.nameWithoutSignIn
 import io.github.tiper.vigil.domain.model.signIn
 import io.github.tiper.vigil.domain.model.urlHost
 import io.github.tiper.vigil.domain.model.webUrl
@@ -45,5 +46,18 @@ class AddressTest {
         assertEquals("cam.local", DiscoveredDevice("rtsp://cam.local:554").host)
         assertEquals("RTSP", DiscoveredDevice("rtsp://cam.local:554").protocol)
         assertEquals("ONVIF", DiscoveredDevice("http://192.0.2.220:8556/onvif/device_service").protocol)
+    }
+
+    @Test
+    fun aNameNeverHoldsASignIn() {
+        assertEquals("192.0.2.5", nameWithoutSignIn("rtsp://admin:hunter22@192.0.2.5:8554/live"))
+        assertEquals("192.0.2.5", nameWithoutSignIn("rtsp://admin:p/a#s@s@192.0.2.5/live"))
+        assertEquals("192.0.2.5", nameWithoutSignIn("admin:hunter22@192.0.2.5"))
+        assertEquals("192.0.2.5", nameWithoutSignIn("http://192.0.2.5/snap.cgi?user=admin&pwd=hunter22"))
+        assertEquals("192.0.2.5", nameWithoutSignIn("rtsp://192.0.2.5:554/user=admin_password=hunter22_channel=1"))
+        assertEquals("192.0.2.5 2", nameWithoutSignIn("rtsp://admin:hunter22@192.0.2.5/live 2"))
+        for (name in listOf("Front door", "Shop @ night", "me@home", "Gate: left @ back", "Gate:left@back", "Garden 2", "192.0.2.5")) {
+            assertEquals(name, nameWithoutSignIn(name))
+        }
     }
 }

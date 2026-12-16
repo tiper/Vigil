@@ -5,6 +5,7 @@ import io.github.tiper.vigil.data.platform.IoDispatcher
 import io.github.tiper.vigil.data.platform.KeyValueStore
 import io.github.tiper.vigil.data.platform.SecretStore
 import io.github.tiper.vigil.data.sync.SyncStamp
+import io.github.tiper.vigil.domain.catching
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -44,9 +45,16 @@ internal class CameraLocalDataSource(
         val cameras = stored
             .map { camera -> async { camera.copy(password = camera.password ?: secrets.read(passwordKey(camera.id))).withCredentialsOutOfUrls() } }
             .awaitAll()
-        // Older versions kept passwords in the JSON file, some of them in the addresses; move them into the secret store.
-        val exposed = stored.any { it.password != null } || stored.zip(cameras).any { (old, new) -> old.url != new.url || old.previewUrl != new.previewUrl }
-        if (exposed) persist(cameras, stamps, previous = emptyList()) else cameras.forEach { saved[it.id] = it.password }
+        // Older versions kept passwords in the JSON file, some of them in the addresses or a name; move them into the secret store.
+        val exposed = stored.any { it.password != null } || stored.zip(cameras).any { (old, new) -> old.name != new.name || old.group != new.group || old.url != new.url || old.previewUrl != new.previewUrl }
+        // One that couldn't be read isn't one to erase along the way.
+        cameras.forEach { if (it.password == null) saved[it.id] = null }
+        if (exposed) {
+            // On a full disk they still show, and move the next time.
+            catching { persist(cameras, stamps, previous = emptyList()) }
+        } else {
+            cameras.forEach { saved[it.id] = it.password }
+        }
         StoredCameras(cameras, stamps)
     }
 
