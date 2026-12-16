@@ -53,7 +53,6 @@ import io.github.tiper.vigil.shared.resources.tab_cameras
 import io.github.tiper.vigil.shared.resources.tab_events
 import io.github.tiper.vigil.shared.resources.tab_settings
 import io.github.tiper.vigil.ui.components.FaintDivider
-import io.github.tiper.vigil.ui.focus.focusHighlight
 import io.github.tiper.vigil.ui.icons.VigilIcons
 import io.github.tiper.vigil.ui.theme.VigilColors
 import io.github.tiper.vigil.ui.theme.isApplePhone
@@ -127,7 +126,6 @@ private fun Bar(current: HomeTab, onTab: (HomeTab) -> Unit, unseenEvents: Int) {
     NavigationBar(containerColor = MaterialTheme.colorScheme.background) {
         HomeTab.entries.forEach { tab ->
             NavigationBarItem(
-                modifier = Modifier.focusHighlight(),
                 selected = tab == current,
                 onClick = { onTab(tab) },
                 icon = { TabIcon(tab, unseenEvents) },
@@ -152,7 +150,6 @@ private fun Rail(current: HomeTab, onTab: (HomeTab) -> Unit, unseenEvents: Int) 
     ) {
         HomeTab.entries.forEach { tab ->
             NavigationRailItem(
-                modifier = Modifier.focusHighlight(),
                 selected = tab == current,
                 onClick = { onTab(tab) },
                 icon = { TabIcon(tab, unseenEvents) },

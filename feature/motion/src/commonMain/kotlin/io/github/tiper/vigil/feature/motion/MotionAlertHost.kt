@@ -151,15 +151,16 @@ private fun MotionBanner(event: MotionEvent, towards: Int, onOpen: () -> Unit, o
         delay(TOO_SOON)
         settled = true
     }
+    val shape = RoundedCornerShape(16.dp)
     Surface(
         onClick = { if (settled) onOpen() },
-        shape = RoundedCornerShape(16.dp),
+        shape = shape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         shadowElevation = 6.dp,
         modifier = Modifier
             .widthIn(max = 480.dp)
             .fillMaxWidth()
-            .focusHighlight()
+            .focusHighlight(shape)
             .graphicsLayer { translationY = offset.value }
             .draggable(
                 orientation = Orientation.Vertical,
