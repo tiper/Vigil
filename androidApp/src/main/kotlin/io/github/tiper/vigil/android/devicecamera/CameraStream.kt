@@ -12,7 +12,6 @@ import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaFormat
 import android.os.Build
-import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
 import android.util.Log
@@ -146,11 +145,12 @@ internal class CameraStream(
 
     /** Makes the next picture one a new viewer can start from. */
     fun requestKeyframe() {
-        try {
-            encoder?.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0) })
-        } catch (_: IllegalStateException) {
-            // Stopping, or not started yet: the first picture is a keyframe anyway.
-        }
+        encoder?.requestKeyframe()
+    }
+
+    /** The same for the smaller stream, which has an encoder of its own. */
+    fun requestPreviewKeyframe() {
+        previewEncoder?.requestKeyframe()
     }
 
     /**
@@ -369,7 +369,10 @@ internal class CameraStream(
     }
 }
 
-/** Seconds from one keyframe to the next: how long a viewer that fell behind waits to see again. */
+/**
+ * Seconds from one keyframe to the next: how long a viewer that fell behind waits to see again.
+ * Twice that where the encoder has to be asked; see [Keyframes].
+ */
 internal const val KEYFRAME_SECONDS = 2
 
 /** Pictures stopped reaching the encoder: the camera starts over. */

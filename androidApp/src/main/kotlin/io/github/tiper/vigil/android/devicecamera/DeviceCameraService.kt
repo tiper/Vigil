@@ -182,7 +182,7 @@ class DeviceCameraService : Service() {
             password = settings.credentials.password,
             path = DEVICE_CAMERA_PATH,
             nonce = { ByteArray(16).also(random::nextBytes).joinToString("") { "%02x".format(it) } },
-            onKeyframeWanted = { camera?.requestKeyframe() },
+            onKeyframeWanted = { camera?.requestPreviewKeyframe() },
         )
         val local = MutableStateFlow<List<InetAddress>>(emptyList())
         val streaming = MutableStateFlow<DeviceCameraMode?>(null)
