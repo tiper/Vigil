@@ -2,6 +2,7 @@ package io.github.tiper.vigil.navigation
 
 import io.github.tiper.vigil.domain.model.CameraId
 import io.github.tiper.vigil.domain.model.DiscoveredDevice
+import io.github.tiper.vigil.feature.cameras.editor.EditorFold
 
 internal sealed interface Route {
     data object CameraList : Route
@@ -9,14 +10,14 @@ internal sealed interface Route {
     /** Fullscreen grid of the cameras in the current group. */
     data object CameraWall : Route
 
-    /** [cameraId] is `null` when adding a new camera; [found], one the scan found, to start from. */
-    data class CameraEditor(val cameraId: CameraId?, val found: DiscoveredDevice? = null) : Route
+    /** [cameraId] is `null` when adding a new camera; [found], one the scan found, to start from; [at], the part to open. */
+    data class CameraEditor(val cameraId: CameraId?, val found: DiscoveredDevice? = null, val at: EditorFold? = null) : Route
 
     /** [touring]: moving on to the next camera every little while. */
     data class CameraViewer(val cameraId: CameraId, val touring: Boolean = false) : Route
 
-    /** What [cameraId] was recorded doing, on a timeline. */
-    data class Recordings(val cameraId: CameraId) : Route
+    /** What [cameraId] was recorded doing, on a timeline, from the moment [at], in milliseconds since 1970, or the latest. */
+    data class Recordings(val cameraId: CameraId, val at: Long? = null) : Route
 
     data object OnvifSetup : Route
 

@@ -6,6 +6,7 @@ import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import io.github.tiper.vigil.domain.model.CameraId
 import io.github.tiper.vigil.domain.model.DiscoveredDevice
+import io.github.tiper.vigil.feature.cameras.editor.EditorFold
 
 /**
  * Keeps the screens open through Android rebuilding the app while it's in the background, as
@@ -23,9 +24,9 @@ internal val BackStackSaver: Saver<SnapshotStateList<Route>, Any> = listSaver(
 internal fun encodeRoute(route: Route): List<String?> = when (route) {
     Route.CameraList -> listOf("CameraList")
     Route.CameraWall -> listOf("CameraWall")
-    is Route.CameraEditor -> listOf("CameraEditor", route.cameraId?.value, route.found?.url, route.found?.name, route.found?.hardware)
+    is Route.CameraEditor -> listOf("CameraEditor", route.cameraId?.value, route.found?.url, route.found?.name, route.found?.hardware, route.at?.name)
     is Route.CameraViewer -> listOf("CameraViewer", route.cameraId.value, route.touring.toString())
-    is Route.Recordings -> listOf("Recordings", route.cameraId.value)
+    is Route.Recordings -> listOf("Recordings", route.cameraId.value, route.at?.toString())
     Route.OnvifSetup -> listOf("OnvifSetup")
     Route.MotionEvents -> listOf("MotionEvents")
     Route.Settings -> listOf("Settings")
@@ -40,9 +41,9 @@ internal fun decodeRoute(saved: List<String?>): Route? {
     return when (at(0)) {
         "CameraList" -> Route.CameraList
         "CameraWall" -> Route.CameraWall
-        "CameraEditor" -> Route.CameraEditor(at(1)?.let(::CameraId), at(2)?.let { DiscoveredDevice(it, name = at(3), hardware = at(4)) })
+        "CameraEditor" -> Route.CameraEditor(at(1)?.let(::CameraId), at(2)?.let { DiscoveredDevice(it, name = at(3), hardware = at(4)) }, EditorFold.entries.firstOrNull { it.name == at(5) })
         "CameraViewer" -> Route.CameraViewer(CameraId(at(1) ?: return null), touring = at(2) == "true")
-        "Recordings" -> Route.Recordings(CameraId(at(1) ?: return null))
+        "Recordings" -> Route.Recordings(CameraId(at(1) ?: return null), at(2)?.toLongOrNull())
         "OnvifSetup" -> Route.OnvifSetup
         "MotionEvents" -> Route.MotionEvents
         "Settings" -> Route.Settings

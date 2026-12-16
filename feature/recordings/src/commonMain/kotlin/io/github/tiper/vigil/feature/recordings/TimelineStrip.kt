@@ -7,7 +7,9 @@ import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -16,8 +18,12 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -29,6 +35,8 @@ import io.github.tiper.vigil.feature.recordings.resources.Res
 import io.github.tiper.vigil.feature.recordings.resources.timeline
 import io.github.tiper.vigil.ui.time.currentTimeZone
 import io.github.tiper.vigil.ui.time.formatDay
+import io.github.tiper.vigil.ui.time.formatTimeOfDay
+import io.github.tiper.vigil.ui.time.uses24HourClock
 import kotlin.math.abs
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
@@ -55,6 +63,7 @@ internal fun TimelineStrip(
     footage: FootageTimeline,
     events: List<MotionEvent>,
     position: () -> Instant?,
+    playing: Boolean,
     span: Duration,
     onScrub: (Instant) -> Unit,
     onScrubEnd: () -> Unit,
@@ -66,12 +75,29 @@ internal fun TimelineStrip(
     val labels = MaterialTheme.typography.labelSmall.copy(color = colors.onSurfaceVariant)
     val measurer = rememberTextMeasurer()
     val zone = currentTimeZone()
+    val is24Hour = uses24HourClock()
     val currentSpan by rememberUpdatedState(span)
     val currentPosition by rememberUpdatedState(position)
+    val currentOnZoom by rememberUpdatedState(onZoom)
     val description = stringResource(Res.string.timeline)
+    // By the minute while it moves, or a screen reader would say every second, one after another.
+    val step = if (playing) 60 else 1
+    val moment by remember(step) { derivedStateOf { currentPosition()?.epochSeconds?.let { it - it % step } } }
+    val spoken by remember(is24Hour, playing) {
+        derivedStateOf { moment?.let(Instant::fromEpochSeconds)?.let { "${formatDay(it)} ${formatTimeOfDay(it, is24Hour, seconds = !playing)}" } }
+    }
     Canvas(
         modifier
-            .semantics { contentDescription = description }
+            .semantics {
+                contentDescription = description
+                stateDescription = spoken ?: return@semantics
+                // A step of a screen reader's moves by a part of what's on show.
+                progressBarRangeInfo = ProgressBarRangeInfo(0.5f, 0f..1f)
+                setProgress {
+                    currentPosition()?.let { now -> onSeek(now + currentSpan * (it - 0.5f).toDouble()) }
+                    true
+                }
+            }
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown()
@@ -81,7 +107,7 @@ internal fun TimelineStrip(
                         val event = awaitPointerEvent()
                         val zoom = event.calculateZoom()
                         val pan = event.calculatePan().x
-                        if (zoom != 1f) onZoom(zoom)
+                        if (zoom != 1f) currentOnZoom(zoom)
                         moved += abs(pan)
                         // A finger that only wobbles is a tap.
                         if (moved > viewConfiguration.touchSlop && pan != 0f) {
@@ -103,7 +129,7 @@ internal fun TimelineStrip(
                         val event = awaitPointerEvent()
                         if (event.type == PointerEventType.Scroll) {
                             val turned = event.changes.firstOrNull()?.scrollDelta?.y ?: 0f
-                            if (turned != 0f) onZoom(if (turned > 0) 1 / WHEEL_ZOOM else WHEEL_ZOOM)
+                            if (turned != 0f) currentOnZoom(if (turned > 0) 1 / WHEEL_ZOOM else WHEEL_ZOOM)
                         }
                     }
                 }
@@ -123,13 +149,13 @@ internal fun TimelineStrip(
             val left = x(stretch.start).coerceAtLeast(0f)
             // Always wide enough to see, however much time is on screen.
             val right = x(stretch.endInclusive).coerceAtMost(size.width).coerceAtLeast(left + 1.dp.toPx())
-            drawRect(colors.primary, Offset(left, bandTop), Size(right - left, band.height))
+            drawRect(colors.tertiaryContainer, Offset(left, bandTop), Size(right - left, band.height))
         }
         for (event in events) {
             if (event.at < from || event.at > until) continue
-            drawCircle(colors.error, radius = 4.dp.toPx(), center = Offset(x(event.at), 6.dp.toPx()))
+            drawCircle(colors.tertiary, radius = 4.dp.toPx(), center = Offset(x(event.at), 6.dp.toPx()))
         }
-        drawTicks(measurer, labels, zone, from, until, span, ::x, baseline = size.height - ticks)
+        drawTicks(measurer, labels, zone, is24Hour, from, until, span, ::x, baseline = size.height - ticks)
         drawLine(colors.onSurface, Offset(size.width / 2, 0f), Offset(size.width / 2, size.height - ticks), strokeWidth = 2.dp.toPx())
     }
 }
@@ -140,6 +166,7 @@ private fun DrawScope.drawTicks(
     measurer: TextMeasurer,
     style: TextStyle,
     zone: TimeZone,
+    is24Hour: Boolean,
     from: Instant,
     until: Instant,
     span: Duration,
@@ -158,8 +185,7 @@ private fun DrawScope.drawTicks(
         val local = tick.toLocalDateTime(zone)
         val text = when {
             local.hour == 0 && local.minute == 0 && local.second == 0 -> formatDay(tick)
-            step < 1.minutes -> "${local.hour.pad()}:${local.minute.pad()}:${local.second.pad()}"
-            else -> "${local.hour.pad()}:${local.minute.pad()}"
+            else -> formatTimeOfDay(tick, is24Hour, seconds = step < 1.minutes, timeZone = zone)
         }
         val measured = measurer.measure(text, style)
         val left = at - measured.size.width / 2
@@ -167,8 +193,6 @@ private fun DrawScope.drawTicks(
         tick += step
     }
 }
-
-private fun Int.pad() = toString().padStart(2, '0')
 
 private val STEPS = listOf(10.seconds, 30.seconds, 1.minutes, 5.minutes, 15.minutes, 30.minutes, 1.hours, 3.hours, 6.hours, 12.hours, 1.days)
 

@@ -2,6 +2,7 @@ package io.github.tiper.vigil.navigation
 
 import io.github.tiper.vigil.domain.model.CameraId
 import io.github.tiper.vigil.domain.model.DiscoveredDevice
+import io.github.tiper.vigil.feature.cameras.editor.EditorFold
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -18,6 +19,8 @@ class RouteSaverTest {
             Route.CameraViewer(CameraId("door")),
             Route.CameraViewer(CameraId("door"), touring = true),
             Route.Recordings(CameraId("door")),
+            Route.CameraEditor(CameraId("door"), at = EditorFold.Recording),
+            Route.Recordings(CameraId("door"), at = 1_800_000_000_000),
             Route.OnvifSetup,
             Route.MotionEvents,
             Route.Settings,

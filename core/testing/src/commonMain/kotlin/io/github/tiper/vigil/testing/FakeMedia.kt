@@ -78,7 +78,16 @@ class FakeFootage(
 
     override fun observeSegments(): Flow<List<FootageSegment>> = segments
     override suspend fun record(cameraId: CameraId, start: Instant): FootageWriter = error("Not used")
-    override fun read(segment: FootageSegment, from: Duration): Flow<FootageItem> = emptyFlow()
+    /** What each [read] gives. */
+    var items: Flow<FootageItem> = emptyFlow()
+
+    /** Where each [read] started, into its segment. */
+    val reads = mutableListOf<Duration>()
+
+    override fun read(segment: FootageSegment, from: Duration): Flow<FootageItem> {
+        reads += from
+        return items
+    }
 
     override suspend fun delete(segments: List<FootageSegment>) {
         if (failing) error("Disk full")
