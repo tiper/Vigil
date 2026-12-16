@@ -6,23 +6,30 @@ package io.github.tiper.vigil.data.platform
  * `localStorage`.
  */
 internal interface SecretStore {
-    suspend fun read(key: String): String?
-
-    /** Whether there's surely nothing at [key], where [read] also finds nothing in what the device won't open. */
-    suspend fun isMissing(key: String): Boolean
+    suspend fun lookUp(key: String): Secret
 
     suspend fun write(key: String, value: String)
 
     suspend fun delete(key: String)
 }
 
+/** What a [SecretStore] has for a key. */
+internal sealed interface Secret {
+    data class Found(val value: String) : Secret
+    data object Missing : Secret
+
+    /** The device won't open it, as before it's first unlocked after starting up. */
+    data object Unreadable : Secret
+}
+
+/** For those who can do without it, whatever the reason. */
+internal suspend fun SecretStore.read(key: String): String? = (lookUp(key) as? Secret.Found)?.value
+
 internal expect fun createSecretStore(fallback: KeyValueStore): SecretStore
 
 /** Unencrypted secrets in a [KeyValueStore], for platforms without a secure store. */
 internal class PlainSecretStore(private val store: KeyValueStore) : SecretStore {
-    override suspend fun read(key: String): String? = store.read(fileName(key))
-
-    override suspend fun isMissing(key: String): Boolean = read(key) == null
+    override suspend fun lookUp(key: String): Secret = store.read(fileName(key))?.let(Secret::Found) ?: Secret.Missing
 
     override suspend fun write(key: String, value: String) = store.write(fileName(key), value)
 

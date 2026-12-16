@@ -1,6 +1,7 @@
 package io.github.tiper.vigil.domain.usecase
 
 import dev.zacsweers.metro.Inject
+import io.github.tiper.vigil.domain.catching
 import io.github.tiper.vigil.domain.model.Camera
 import io.github.tiper.vigil.domain.model.Credentials
 import io.github.tiper.vigil.domain.model.DeviceCameraSettings
@@ -18,6 +19,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 
@@ -90,7 +92,9 @@ class AnnounceDeviceCameraUseCase(
     suspend fun keep(hosts: Flow<String?>, name: String) {
         val settings = repository.observeSettings()
         combine(hosts, settings, settings.flatMapLatest { cameras.observeCamera(it.cameraId) }) { host, _, _ -> host }
-            .collect { host -> if (host != null) invoke(deviceCameraAddress(host), deviceCameraPreviewAddress(host), name, deviceCameraOnvif(host)) }
+            .filterNotNull()
+            // Where it can't be saved for now, the camera goes on, and the next change tries again.
+            .collect { host -> catching { invoke(deviceCameraAddress(host), deviceCameraPreviewAddress(host), name, deviceCameraOnvif(host)) } }
     }
 
     /** Takes this device out of the cameras, everywhere. */

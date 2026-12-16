@@ -45,24 +45,18 @@ internal actual fun createSecretStore(fallback: KeyValueStore): SecretStore = Ke
 /** Generic-password items in the iOS Keychain, readable after first unlock and never synced. */
 private class KeychainSecretStore : SecretStore {
 
-    override suspend fun read(key: String): String? = memScoped {
+    override suspend fun lookUp(key: String): Secret = memScoped {
         val query = query(key)
         CFDictionaryAddValue(query, kSecReturnData, kCFBooleanTrue)
         CFDictionaryAddValue(query, kSecMatchLimit, kSecMatchLimitOne)
         val result = alloc<CFTypeRefVar>()
         val status = SecItemCopyMatching(query, result.ptr)
         CFRelease(query)
-        if (status != errSecSuccess) return null
-        val data = CFBridgingRelease(result.value) as? NSData ?: return null
-        NSString.create(data = data, encoding = NSUTF8StringEncoding)?.toString()
-    }
-
-    /** A device not unlocked since it started up keeps its keychain closed. */
-    override suspend fun isMissing(key: String): Boolean {
-        val query = query(key)
-        val status = SecItemCopyMatching(query, null)
-        CFRelease(query)
-        return status == errSecItemNotFound
+        if (status == errSecItemNotFound) return Secret.Missing
+        // A device not unlocked since it started up keeps its keychain closed.
+        if (status != errSecSuccess) return Secret.Unreadable
+        val data = CFBridgingRelease(result.value) as? NSData
+        data?.let { NSString.create(data = it, encoding = NSUTF8StringEncoding) }?.let { Secret.Found(it.toString()) } ?: Secret.Unreadable
     }
 
     override suspend fun write(key: String, value: String) {

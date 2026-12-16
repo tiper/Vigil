@@ -6,8 +6,10 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import io.github.tiper.vigil.data.platform.IoDispatcher
 import io.github.tiper.vigil.data.platform.KeyValueStore
+import io.github.tiper.vigil.data.platform.Secret
 import io.github.tiper.vigil.data.platform.SecretStore
 import io.github.tiper.vigil.data.platform.SecureBytes
+import io.github.tiper.vigil.data.platform.read
 import io.github.tiper.vigil.domain.catching
 import io.github.tiper.vigil.domain.model.CameraId
 import io.github.tiper.vigil.domain.model.Credentials
@@ -19,16 +21,19 @@ import io.github.tiper.vigil.domain.model.DeviceCameraStatus
 import io.github.tiper.vigil.domain.model.newDeviceCameraPassword
 import io.github.tiper.vigil.domain.repository.DeviceCameraRepository
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -48,6 +53,9 @@ internal class DefaultDeviceCameraRepository(
 ) : DeviceCameraRepository {
     private val mutex = Mutex()
     private val cache = MutableStateFlow<DeviceCameraSettings?>(null)
+
+    /** The password in use while the device won't open the one it has, and never written over that one. */
+    private var standIn: String? = null
     private val current = MutableStateFlow<DeviceCameraStatus>(DeviceCameraStatus.Off)
 
     override val status: StateFlow<DeviceCameraStatus> get() = current
@@ -56,8 +64,16 @@ internal class DefaultDeviceCameraRepository(
         current.value = status
     }
 
+    /** Goes on asking for the password while there's a [standIn] for it, so that the camera takes it back by itself. */
+    @OptIn(ExperimentalCoroutinesApi::class)
     override fun observeSettings(): Flow<DeviceCameraSettings> =
-        cache.onStart { mutex.withLock { loadLocked() } }.filterNotNull()
+        cache.onStart { mutex.withLock { loadLocked() } }.filterNotNull().transformLatest { settings ->
+            emit(settings)
+            while (settings.credentials.password == standIn) {
+                delay(RETRY_LATER)
+                mutex.withLock { loadLocked() }
+            }
+        }
 
     override suspend fun update(transform: (DeviceCameraSettings) -> DeviceCameraSettings) = mutex.withLock {
         val before = loadLocked()
@@ -72,9 +88,14 @@ internal class DefaultDeviceCameraRepository(
     /** What's kept, completed and kept again where a password or a camera id is missing. */
     @OptIn(ExperimentalUuidApi::class)
     private suspend fun loadLocked(): DeviceCameraSettings {
-        cache.value?.let { return it }
-        val (entity, password) = withContext(ioDispatcher) {
+        cache.value?.let { return withKeptPassword(it) }
+        val (entity, kept) = withContext(ioDispatcher) {
             store.read(KEY)?.let { runCatching { json.decodeFromString<Entity>(it) }.getOrNull() } to readPassword()
+        }
+        val password = when (kept) {
+            is Secret.Found -> kept.value
+            Secret.Missing -> password()
+            Secret.Unreadable -> standIn()
         }
         val settings = DeviceCameraSettings(
             enabled = entity?.enabled ?: false,
@@ -86,28 +107,40 @@ internal class DefaultDeviceCameraRepository(
             comeBack = entity?.comeBack ?: false,
             makerListChecked = entity?.makerListChecked ?: false,
             interruption = entity?.interruption(),
-            credentials = Credentials(entity?.username ?: DeviceCameraSettings.DEFAULT_USERNAME, password ?: password()),
+            credentials = Credentials(entity?.username ?: DeviceCameraSettings.DEFAULT_USERNAME, password),
             cameraId = CameraId(entity?.cameraId ?: Uuid.random().toString()),
         )
         // Where it can't be kept, the camera still works until Vigil closes.
-        if (entity?.cameraId == null || password == null) catching { write(settings) }
+        if (entity?.cameraId == null || kept == Secret.Missing) catching { write(settings) }
         cache.value = settings
         return settings
     }
 
     /** Asked for again where the device has one and won't open it for now: a new one would shut out everyone who uses it. */
-    private suspend fun readPassword(): String? {
+    private suspend fun readPassword(): Secret {
         repeat(TRIES) {
-            secrets.read(PASSWORD)?.let { return it }
-            if (secrets.isMissing(PASSWORD)) return null
+            secrets.lookUp(PASSWORD).let { if (it != Secret.Unreadable) return it }
             delay(RETRY)
         }
-        return secrets.read(PASSWORD)
+        return secrets.lookUp(PASSWORD)
+    }
+
+    /** The same one at every start, where that can be kept: the device may have lost the real one for good. */
+    private suspend fun standIn(): String = withContext(ioDispatcher) {
+        secrets.read(STAND_IN) ?: password().also { catching { secrets.write(STAND_IN, it) } }
+    }.also { standIn = it }
+
+    /** [settings] with the password that's kept instead of the [standIn], once the device opens it. */
+    private suspend fun withKeptPassword(settings: DeviceCameraSettings): DeviceCameraSettings {
+        if (settings.credentials.password != standIn) return settings
+        val kept = withContext(ioDispatcher) { secrets.read(PASSWORD) } ?: return settings
+        return settings.copy(credentials = settings.credentials.copy(password = kept)).also { cache.value = it }
     }
 
     private suspend fun write(settings: DeviceCameraSettings) {
         withContext(ioDispatcher) {
-            secrets.write(PASSWORD, settings.credentials.password)
+            val password = settings.credentials.password
+            if (password != standIn) secrets.write(PASSWORD, password)
             store.write(
                 KEY,
                 json.encodeToString(
@@ -176,6 +209,8 @@ internal class DefaultDeviceCameraRepository(
         const val KEY = "device-camera.json"
         const val TRIES = 5
         val RETRY = 500.milliseconds
+        val RETRY_LATER = 1.minutes
         const val PASSWORD = "device-camera"
+        const val STAND_IN = "device-camera.stand-in"
     }
 }

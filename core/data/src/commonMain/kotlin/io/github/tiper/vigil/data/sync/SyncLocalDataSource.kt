@@ -4,6 +4,7 @@ import dev.zacsweers.metro.Inject
 import io.github.tiper.vigil.data.platform.IoDispatcher
 import io.github.tiper.vigil.data.platform.KeyValueStore
 import io.github.tiper.vigil.data.platform.SecretStore
+import io.github.tiper.vigil.data.platform.read
 import io.github.tiper.vigil.sync.SyncGroup
 import io.github.tiper.vigil.sync.SyncSettings
 import kotlin.io.encoding.Base64

@@ -82,8 +82,9 @@ class AppLockViewModelsTest {
             this.pin.value = pin
         }
 
-        /** Takes a while, as the real one does. */
         override suspend fun canRead(): Boolean = true
+
+        /** Takes a while, as the real one does. */
         override suspend fun matches(pin: String): Boolean {
             delay(100)
             return pin == this.pin.value

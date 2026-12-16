@@ -1,5 +1,6 @@
 package io.github.tiper.vigil.data.repository
 
+import io.github.tiper.vigil.data.platform.Secret
 import io.github.tiper.vigil.data.platform.SecretStore
 import kotlin.coroutines.ContinuationInterceptor
 import kotlin.test.Test
@@ -29,14 +30,10 @@ class DefaultAppLockRepositoryTest {
             dispatchers += currentCoroutineContext()[ContinuationInterceptor]
         }
 
-        override suspend fun read(key: String): String? {
+        override suspend fun lookUp(key: String): Secret {
             visit()
-            return values[key].takeIf { isOpen }
-        }
-
-        override suspend fun isMissing(key: String): Boolean {
-            visit()
-            return isOpen && key !in values
+            if (!isOpen) return Secret.Unreadable
+            return values[key]?.let(Secret::Found) ?: Secret.Missing
         }
 
         override suspend fun write(key: String, value: String) {

@@ -5,6 +5,7 @@ import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import io.github.tiper.vigil.data.platform.IoDispatcher
+import io.github.tiper.vigil.data.platform.Secret
 import io.github.tiper.vigil.data.platform.SecretStore
 import io.github.tiper.vigil.domain.repository.AppLockRepository
 import io.github.tiper.vigil.sync.passcodeHash
@@ -32,40 +33,29 @@ internal class DefaultAppLockRepository(
     private val secrets: SecretStore,
     @param:IoDispatcher private val ioDispatcher: CoroutineDispatcher,
 ) : AppLockRepository {
-    private sealed interface Pin {
-        /** As `salt:hash`. */
-        data class Set(val hash: String) : Pin
-        data object None : Pin
-
-        /** The device won't open it, as before it's first unlocked after starting up. It counts as set until the device says. */
-        data object Unreadable : Pin
-    }
-
-    /** `null` until read. */
-    private val stored = MutableStateFlow<Pin?>(null)
+    /** `null` until read. One the device won't open counts as set until the device says. */
+    private val stored = MutableStateFlow<Secret?>(null)
 
     override fun observeEnabled(): Flow<Boolean> = channelFlow {
         launch { settle() }
-        stored.filterNotNull().collect { send(it != Pin.None) }
+        stored.filterNotNull().collect { send(it != Secret.Missing) }
     }.distinctUntilChanged()
 
     /** Reads the PIN until the device says what it is, or that there's none. */
     private suspend fun settle() {
         var tries = 0
-        while (!isSettled() && read() == Pin.Unreadable) {
-            if (++tries >= TRIES) stored.compareAndSet(null, Pin.Unreadable)
+        while (!isSettled() && read() == Secret.Unreadable) {
+            if (++tries >= TRIES) stored.compareAndSet(null, Secret.Unreadable)
             delay(if (tries < TRIES) RETRY else RETRY_LATER)
         }
     }
 
-    private fun isSettled() = stored.value.let { it != null && it != Pin.Unreadable }
+    private fun isSettled() = stored.value.let { it != null && it != Secret.Unreadable }
 
     /** What the device says now, kept unless there was something better. */
-    private suspend fun read(): Pin {
-        val pin = withContext(ioDispatcher) {
-            secrets.read(KEY)?.let(Pin::Set) ?: if (secrets.isMissing(KEY)) Pin.None else Pin.Unreadable
-        }
-        if (pin != Pin.Unreadable) stored.update { if (it == null || it == Pin.Unreadable) pin else it }
+    private suspend fun read(): Secret {
+        val pin = withContext(ioDispatcher) { secrets.lookUp(KEY) }
+        if (pin != Secret.Unreadable) stored.update { if (it == null || it == Secret.Unreadable) pin else it }
         return pin
     }
 
@@ -75,21 +65,25 @@ internal class DefaultAppLockRepository(
             Base64.encode(salt) + ":" + Base64.encode(hash(it, salt))
         }
         withContext(ioDispatcher) { if (value == null) secrets.delete(KEY) else secrets.write(KEY, value) }
-        stored.value = value?.let(Pin::Set) ?: Pin.None
+        stored.value = value?.let(Secret::Found) ?: Secret.Missing
     }
 
-    private suspend fun known(): Pin = stored.value?.takeIf { it != Pin.Unreadable } ?: read()
+    private suspend fun known(): Secret = stored.value?.takeIf { it != Secret.Unreadable } ?: read()
 
-    override suspend fun canRead(): Boolean = known() != Pin.Unreadable
+    override suspend fun canRead(): Boolean = known() != Secret.Unreadable
 
     override suspend fun matches(pin: String): Boolean {
-        val value = (known() as? Pin.Set)?.hash ?: return false
+        val value = (known() as? Secret.Found)?.value ?: return false
         val salt = Base64.decode(value.substringBefore(':', "").ifEmpty { return false })
         return hash(pin, salt).contentEquals(Base64.decode(value.substringAfter(':')))
     }
 
     override suspend fun failures(): Int? = withContext(ioDispatcher) {
-        secrets.read(FAILURES_KEY)?.toIntOrNull() ?: if (secrets.isMissing(FAILURES_KEY)) 0 else null
+        when (val failures = secrets.lookUp(FAILURES_KEY)) {
+            is Secret.Found -> failures.value.toIntOrNull()
+            Secret.Missing -> 0
+            Secret.Unreadable -> null
+        }
     }
 
     override suspend fun setFailures(count: Int) = withContext(ioDispatcher) {

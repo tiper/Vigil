@@ -27,8 +27,8 @@
     <string name="lock_save_pin">Save PIN</string>
     <string name="lock_turn_off">Turn off app lock</string>
     <string name="lock_use_device_apple">Use Face ID, Touch ID or passcode</string>
-    <string name="lock_off_body_apple">Ask for a PIN when Vigil opens, and when it comes back after 30 seconds away. Face ID, Touch ID or the device's passcode opens Vigil too, even if you forget the PIN. While the lock is on, motion notifications don't show pictures.</string>
-    <string name="lock_on_body_apple">Vigil asks for your PIN when it opens, and when it comes back after 30 seconds away. If you forget the PIN, Face ID, Touch ID or the device's passcode still opens Vigil; deleting Vigil doesn't clear it. Motion notifications don't show pictures.</string>
+    <string name="lock_off_body_apple">Ask for a PIN when Vigil opens, and when it comes back after 30 seconds away. Face ID, Touch ID or the device's passcode, if it has one, opens Vigil too, even if you forget the PIN. While the lock is on, motion notifications don't show pictures.</string>
+    <string name="lock_on_body_apple">Vigil asks for your PIN when it opens, and when it comes back after 30 seconds away. If you forget the PIN, Face ID, Touch ID or the device's passcode, if it has one, still opens Vigil; deleting Vigil doesn't clear it. Motion notifications don't show pictures.</string>
     <string name="lock_off_body_device">Ask for a PIN when Vigil opens, and when it comes back after 30 seconds away. A fingerprint, face or the device's own screen lock opens Vigil too, even if you forget the PIN. While the lock is on, motion notifications don't show pictures.</string>
     <string name="lock_on_body_device">Vigil asks for your PIN when it opens, and when it comes back after 30 seconds away. If you forget the PIN, a fingerprint, face or the device's own screen lock still opens Vigil. Motion notifications don't show pictures.</string>
     <string name="lock_unreadable">This device can't open the PIN just now. Try again in a moment.</string>

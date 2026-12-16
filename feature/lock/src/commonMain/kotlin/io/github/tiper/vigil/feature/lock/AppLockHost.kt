@@ -33,7 +33,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -66,6 +65,7 @@ import io.github.tiper.vigil.feature.lock.resources.lock_use_device_apple
 import io.github.tiper.vigil.feature.lock.resources.lock_wait
 import io.github.tiper.vigil.feature.lock.resources.lock_wrong_pin
 import io.github.tiper.vigil.ui.components.MainButton
+import io.github.tiper.vigil.ui.focus.requestOnceShown
 import io.github.tiper.vigil.ui.focus.verticalScrollKeepingFocus
 import io.github.tiper.vigil.ui.lock.rememberDeviceUnlock
 import io.github.tiper.vigil.ui.theme.VigilColors
@@ -119,9 +119,7 @@ private fun LockScreen(viewModel: AppLockViewModel, deviceUnlock: ((onResult: (B
     LaunchedEffect(Unit) {
         // The quickest way in, where there is one; the PIN is there if it's dismissed.
         if (unlockWithDevice != null) return@LaunchedEffect unlockWithDevice()
-        // Asked any sooner, the cover isn't there yet to take it.
-        snapshotFlow { window.isWindowFocused }.first { it }
-        runCatching { focus.requestFocus() }
+        focus.requestOnceShown(window)
     }
     val shake = remember { Animatable(0f) }
     LaunchedEffect(entry.problem) {
