@@ -1,29 +1,40 @@
 package io.github.tiper.vigil.ui.time
 
+import androidx.compose.runtime.Composable
 import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
 import kotlin.time.Instant
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 
-/** "08:05:09" for today, "2026-11-01 08:05:09" for older moments, in the device's time zone. */
+/** Whether this device writes "20:05" rather than "8:05 PM". */
+@Composable
+expect fun uses24HourClock(): Boolean
+
+/** The time alone for today, with the day before it for older moments, in the device's time zone. */
 @OptIn(ExperimentalTime::class)
-fun formatClockTime(at: Instant, now: Instant = Clock.System.now(), timeZone: TimeZone = currentTimeZone()): String {
-    val time = at.toLocalDateTime(timeZone)
-    val clock = formatTimeOfDay(at, timeZone)
-    return if (time.date == now.toLocalDateTime(timeZone).date) clock else "${time.date} $clock"
+fun formatClockTime(at: Instant, is24Hour: Boolean, now: Instant = Clock.System.now(), timeZone: TimeZone = currentTimeZone()): String {
+    val clock = formatTimeOfDay(at, is24Hour, timeZone = timeZone)
+    return if (at.toLocalDateTime(timeZone).date == now.toLocalDateTime(timeZone).date) clock else "${formatDay(at)}, $clock"
 }
 
-/** The same without the seconds, for what's only known to the minute. */
+/** "20:05" or "8:05 PM" in the device's time zone. [seconds] are for finding a moment, not for reading a list. */
 @OptIn(ExperimentalTime::class)
-fun formatClockMinute(at: Instant, now: Instant = Clock.System.now(), timeZone: TimeZone = currentTimeZone()): String =
-    formatClockTime(at, now, timeZone).substringBeforeLast(':')
-
-/** "08:05:09" in the device's time zone. */
-@OptIn(ExperimentalTime::class)
-fun formatTimeOfDay(at: Instant, timeZone: TimeZone = currentTimeZone()): String {
+fun formatTimeOfDay(at: Instant, is24Hour: Boolean, seconds: Boolean = false, timeZone: TimeZone = currentTimeZone()): String {
     val time = at.toLocalDateTime(timeZone)
-    return "${time.hour.pad()}:${time.minute.pad()}:${time.second.pad()}"
+    return formatTime(time.hour, time.minute, time.second.takeIf { seconds }, is24Hour)
+}
+
+/** The same, for a time of any day: [minute] counts from midnight. */
+fun formatMinuteOfDay(minute: Int, is24Hour: Boolean): String = formatTime(minute / 60, minute % 60, second = null, is24Hour)
+
+/** "06:00" or "6 AM", for a scale. */
+fun formatHour(hour: Int, is24Hour: Boolean): String = formatMinuteOfDay(hour * 60, is24Hour).let { if (is24Hour) it else it.replace(":00", "") }
+
+private fun formatTime(hour: Int, minute: Int, second: Int?, is24Hour: Boolean): String {
+    val rest = listOfNotNull(minute, second).joinToString("") { ":${it.pad()}" }
+    if (is24Hour) return "${hour.pad()}$rest"
+    return "${(hour + 11) % 12 + 1}$rest ${if (hour < 12) "AM" else "PM"}"
 }
 
 /** The day of [at], the way this device writes dates: "4 Nov 2026", "Nov 4, 2026". */

@@ -5,12 +5,15 @@ import SwiftUI
 @main
 struct iOSApp: App {
     @Environment(\.scenePhase) private var scenePhase
+    @State private var statusBarHidden = false
     private let everyFewMinutes = Timer.publish(every: 300, on: .main, in: .common).autoconnect()
 
     var body: some Scene {
         WindowGroup {
             ComposeView()
                 .ignoresSafeArea()
+                .statusBarHidden(statusBarHidden)
+                .onAppear { MainViewControllerKt.observeStatusBar { statusBarHidden = $0.boolValue } }
                 .onOpenURL(perform: WidgetUpdates.open)
                 .onReceive(everyFewMinutes) { _ in WidgetUpdates.update() }
         }

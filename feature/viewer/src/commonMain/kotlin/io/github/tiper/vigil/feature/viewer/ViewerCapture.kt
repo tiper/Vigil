@@ -186,7 +186,7 @@ private fun CaptureButton(icon: ImageVector, description: String, tint: Color, o
         enabled = enabled,
         colors = IconButtonDefaults.iconButtonColors(
             containerColor = VigilColors.Scrim,
-            disabledContainerColor = VigilColors.ScrimFaint,
+            disabledContainerColor = VigilColors.ControlFaint,
         ),
         modifier = Modifier.size(56.dp).focusHighlight(CircleShape),
     ) {

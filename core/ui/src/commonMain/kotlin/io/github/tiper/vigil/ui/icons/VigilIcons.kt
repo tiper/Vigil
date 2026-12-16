@@ -1,13 +1,32 @@
 package io.github.tiper.vigil.ui.icons
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.unit.dp
+import io.github.tiper.vigil.ui.theme.isApplePhone
 
 /** Material Symbols missing from `material-icons-core` (Apache-2.0, google/material-design-icons). */
 object VigilIcons {
+    /** The way back, as the platform draws it. */
+    val Back: ImageVector by lazy {
+        if (isApplePhone) icon("Back", "M17.51,3.87L15.73,2.1 5.84,12l9.9,9.9 1.77,-1.77L9.38,12l8.13,-8.13z", autoMirror = true) else Icons.AutoMirrored.Filled.ArrowBack
+    }
+
+    /** What else there is to do, as the platform draws it. */
+    val More: ImageVector by lazy {
+        if (!isApplePhone) return@lazy Icons.Default.MoreVert
+        icon(
+            "More",
+            "M6,10c-1.1,0 -2,0.9 -2,2s0.9,2 2,2 2,-0.9 2,-2 -0.9,-2 -2,-2zM18,10c-1.1,0 -2,0.9 -2,2s0.9,2 2,2 2,-0.9 2,-2 -0.9,-2 -2,-2z" +
+                "M12,10c-1.1,0 -2,0.9 -2,2s0.9,2 2,2 2,-0.9 2,-2 -0.9,-2 -2,-2z",
+        )
+    }
+
     val GridView: ImageVector by lazy {
         icon(
             "GridView",
@@ -177,8 +196,8 @@ object VigilIcons {
         )
     }
 
-    private fun icon(name: String, pathData: String): ImageVector =
-        ImageVector.Builder(name, defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f)
+    private fun icon(name: String, pathData: String, autoMirror: Boolean = false): ImageVector =
+        ImageVector.Builder(name, defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f, autoMirror = autoMirror)
             .addPath(PathParser().parsePathString(pathData).toNodes(), fill = SolidColor(Color.Black))
             .build()
 }

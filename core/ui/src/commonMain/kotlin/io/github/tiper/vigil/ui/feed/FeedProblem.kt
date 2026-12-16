@@ -1,6 +1,7 @@
 package io.github.tiper.vigil.ui.feed
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -12,19 +13,21 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -56,22 +59,23 @@ import io.github.tiper.vigil.core.ui.resources.feed_not_allowed
 import io.github.tiper.vigil.core.ui.resources.feed_not_allowed_hint
 import io.github.tiper.vigil.core.ui.resources.feed_not_found
 import io.github.tiper.vigil.core.ui.resources.feed_not_found_hint
-import io.github.tiper.vigil.core.ui.resources.feed_retry
-import io.github.tiper.vigil.core.ui.resources.feed_review_certificate
-import io.github.tiper.vigil.core.ui.resources.feed_unreachable
 import io.github.tiper.vigil.core.ui.resources.feed_other_network
 import io.github.tiper.vigil.core.ui.resources.feed_refused
 import io.github.tiper.vigil.core.ui.resources.feed_refused_hint
+import io.github.tiper.vigil.core.ui.resources.feed_retry
+import io.github.tiper.vigil.core.ui.resources.feed_review_certificate
 import io.github.tiper.vigil.core.ui.resources.feed_unknown_host
 import io.github.tiper.vigil.core.ui.resources.feed_unknown_host_hint
-import io.github.tiper.vigil.core.ui.resources.feed_untrusted
-import io.github.tiper.vigil.core.ui.resources.feed_untrusted_hint
+import io.github.tiper.vigil.core.ui.resources.feed_unreachable
 import io.github.tiper.vigil.core.ui.resources.feed_unsupported
 import io.github.tiper.vigil.core.ui.resources.feed_unsupported_hint
+import io.github.tiper.vigil.core.ui.resources.feed_untrusted
+import io.github.tiper.vigil.core.ui.resources.feed_untrusted_hint
 import io.github.tiper.vigil.core.ui.resources.feed_wrong_password
 import io.github.tiper.vigil.core.ui.resources.feed_wrong_password_hint
 import io.github.tiper.vigil.domain.model.FeedFailure
 import io.github.tiper.vigil.ui.icons.VigilIcons
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
@@ -90,6 +94,7 @@ internal fun FeedProblem(
     certificate: String?,
     onTrust: ((String) -> Unit)?,
     network: String? = null,
+    brief: Boolean = false,
 ) {
     val words = failure.words()
     // A camera that refuses at once is only retried, which is nothing to flash at anyone.
@@ -97,9 +102,23 @@ internal fun FeedProblem(
         if (trying) delay(SPINNER_DELAY)
         value = trying
     }
+    // Asked for, though, it has to be seen to, even if the camera refuses before a spinner would be due.
+    var asked by remember { mutableStateOf(false) }
+    if (asked) LaunchedEffect(Unit) {
+        delay(ASKED_SHOWS)
+        asked = false
+    }
+    val showsTrying = visiblyTrying || asked
     var reviewing by remember(certificate) { mutableStateOf(false) }
     if (reviewing && certificate != null && onTrust != null) {
         CertificateDialog(certificate, changed = failure == FeedFailure.ChangedCertificate, onTrust = { onTrust(certificate) }, onDismiss = { reviewing = false })
+    }
+    if (brief) {
+        // Above the middle: the screen's own words are at the bottom.
+        Box(Modifier.fillMaxSize(), contentAlignment = BiasAlignment(0f, -0.6f)) {
+            Icon(words.icon, contentDescription = null, tint = Color.White.copy(alpha = 0.6f), modifier = Modifier.size(28.dp))
+        }
+        return
     }
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         val roomy = maxWidth >= ROOMY_WIDTH && maxHeight >= ROOMY_HEIGHT
@@ -124,7 +143,7 @@ internal fun FeedProblem(
             if (roomy) {
                 Text(
                     when {
-                        visiblyTrying && certificate == null -> stringResource(Res.string.feed_connecting)
+                        showsTrying && certificate == null -> stringResource(Res.string.feed_connecting)
                         network != null -> stringResource(Res.string.feed_other_network, network)
                         else -> stringResource(words.hint)
                     },
@@ -140,7 +159,7 @@ internal fun FeedProblem(
                     ) {
                         if (certificate != null && onTrust != null) {
                             FilledTonalButton(onClick = { reviewing = true }) { Text(stringResource(Res.string.feed_review_certificate)) }
-                        } else onRetry?.let { FilledTonalButton(onClick = it, enabled = !visiblyTrying) { Text(stringResource(Res.string.feed_retry)) } }
+                        } else onRetry?.let { FilledTonalButton(onClick = { asked = true; it() }, enabled = !showsTrying) { Text(stringResource(Res.string.feed_retry)) } }
                         onEdit?.let {
                             TextButton(onClick = it) { Text(stringResource(Res.string.feed_edit), color = Color.White) }
                         }
@@ -207,3 +226,5 @@ internal fun FeedMessage(text: String, modifier: Modifier = Modifier) {
         modifier = modifier.padding(16.dp),
     )
 }
+
+private val ASKED_SHOWS = 1.seconds

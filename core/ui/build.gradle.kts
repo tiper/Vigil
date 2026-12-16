@@ -1,3 +1,6 @@
+import org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi
+import org.jetbrains.kotlin.gradle.plugin.KotlinPlatformType
+
 plugins {
     alias(libs.plugins.vigil.cmp)
 }
@@ -8,6 +11,19 @@ compose.resources {
 }
 
 kotlin {
+    @OptIn(ExperimentalKotlinGradlePluginApi::class)
+    applyDefaultHierarchyTemplate {
+        common {
+            // Where Skia draws Compose: everything but Android.
+            group("skia") {
+                withCompilations { it.platformType != KotlinPlatformType.androidJvm }
+                // So iosMain and webMain see what skiaMain declares.
+                group("native") { withNative() }
+                group("web") { withCompilations { it.platformType in setOf(KotlinPlatformType.js, KotlinPlatformType.wasm) } }
+            }
+        }
+    }
+
     sourceSets {
         commonMain.dependencies {
             api(projects.core.domain)

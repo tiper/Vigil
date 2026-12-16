@@ -1,7 +1,11 @@
 package io.github.tiper.vigil.ui.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -9,51 +13,81 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.tiper.vigil.core.ui.resources.Res
 import io.github.tiper.vigil.core.ui.resources.back
 import io.github.tiper.vigil.ui.focus.focusHighlight
+import io.github.tiper.vigil.ui.icons.VigilIcons
+import io.github.tiper.vigil.ui.theme.VigilColors
+import io.github.tiper.vigil.ui.theme.isApplePhone
 import org.jetbrains.compose.resources.stringResource
 
-/** A screen's top bar: the way back, its title, and whatever else it offers. */
+/** A screen's top bar: the way back, its title, and whatever else it offers. One of the tabs has no way back, and a bigger title. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun BackTopBar(title: String, onBack: () -> Unit, actions: @Composable RowScope.() -> Unit = {}) {
-    TopAppBar(
-        title = { Text(title) },
-        navigationIcon = {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(Res.string.back))
-            }
-        },
-        actions = actions,
-    )
+fun BackTopBar(title: String, onBack: (() -> Unit)?, actions: @Composable RowScope.() -> Unit = {}) {
+    val words = @Composable {
+        Text(
+            title,
+            style = when {
+                onBack == null -> MaterialTheme.typography.headlineSmall
+                isApplePhone -> MaterialTheme.typography.titleMedium
+                else -> LocalTextStyle.current
+            },
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.semantics { heading() },
+        )
+    }
+    val wayBack = @Composable {
+        if (onBack != null) {
+            IconButton(onClick = onBack) { Icon(VigilIcons.Back, contentDescription = stringResource(Res.string.back)) }
+        }
+    }
+    // An iPhone has the title of a page in the middle, and that of a tab at the start.
+    if (isApplePhone && onBack != null) {
+        CenterAlignedTopAppBar(title = words, navigationIcon = wayBack, actions = actions)
+    } else {
+        TopAppBar(title = words, navigationIcon = wayBack, actions = actions)
+    }
 }
 
 /** What a screen with nothing to show says instead, and what can be done about it. Scrolls where it doesn't fit. */
@@ -70,7 +104,7 @@ fun EmptyState(
         verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
         modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(32.dp),
     ) {
-        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(56.dp))
+        Icon(icon, contentDescription = null, tint = VigilColors.Amber, modifier = Modifier.size(56.dp))
         Text(title, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
         Text(
             body,
@@ -89,15 +123,33 @@ fun SectionHeader(text: String, modifier: Modifier = Modifier) {
     Text(
         text,
         style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.primary,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = modifier.fillMaxWidth().semantics { heading() },
     )
+}
+
+/** A line that explains: what a screen is for, or what a setting means. */
+@Composable
+fun Hint(text: String, modifier: Modifier = Modifier) {
+    Text(text, modifier = modifier, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 /** What's wrong with what was just entered or tried, next to it. */
 @Composable
 fun ProblemText(message: String) {
     Text(message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+}
+
+/** The one thing a screen or a step is for. Amber in light as in dark, which the theme's `primary` can't be. */
+@Composable
+fun MainButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, content: @Composable RowScope.() -> Unit) {
+    Button(
+        onClick = onClick,
+        modifier = modifier,
+        enabled = enabled,
+        colors = ButtonDefaults.buttonColors(containerColor = VigilColors.Amber, contentColor = VigilColors.OnAmber),
+        content = content,
+    )
 }
 
 /** A setting that's on or off; the whole row is the control. */
@@ -122,13 +174,38 @@ fun SwitchRow(
             .padding(horizontal = SCREEN_MARGIN),
     ) {
         RowText(title, body, Modifier.weight(1f))
-        Switch(checked = checked, onCheckedChange = null, enabled = enabled)
+        if (isApplePhone) {
+            AppleSwitch(checked, enabled)
+        } else {
+            Switch(
+                checked = checked,
+                onCheckedChange = null,
+                enabled = enabled,
+                colors = SwitchDefaults.colors(checkedTrackColor = VigilColors.Amber, checkedThumbColor = VigilColors.OnAmber),
+            )
+        }
+    }
+}
+
+/** A switch the shape iPhones have them, in Vigil's amber. The row around it is what's pressed, and what's read out. */
+@Composable
+internal fun AppleSwitch(checked: Boolean, enabled: Boolean) {
+    val track by animateColorAsState(if (checked) VigilColors.Amber else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f))
+    val offset by animateDpAsState(if (checked) 20.dp else 0.dp)
+    Box(
+        Modifier
+            .alpha(if (enabled) 1f else 0.4f)
+            .size(width = 51.dp, height = 31.dp)
+            .background(track, CircleShape)
+            .padding(2.dp),
+    ) {
+        Box(Modifier.offset(x = offset).size(27.dp).shadow(2.dp, CircleShape).background(Color.White, CircleShape))
     }
 }
 
 /** A setting that opens something or does something; the whole row is the button. */
 @Composable
-fun ActionRow(title: String, modifier: Modifier = Modifier, body: String? = null, icon: ImageVector? = null, onClick: () -> Unit) {
+fun ActionRow(title: String, modifier: Modifier = Modifier, body: String? = null, enabled: Boolean = true, onClick: () -> Unit) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -137,12 +214,18 @@ fun ActionRow(title: String, modifier: Modifier = Modifier, body: String? = null
             .heightIn(min = 56.dp)
             .overScreenMargin()
             .focusHighlight()
-            .clickable(onClick = onClick)
+            .clickable(enabled = enabled, onClick = onClick)
+            .alpha(if (enabled) 1f else DISABLED)
             .padding(horizontal = SCREEN_MARGIN),
     ) {
-        icon?.let { Icon(it, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) }
         RowText(title, body, Modifier.weight(1f))
     }
+}
+
+/** Sets a part of a screen apart without drawing the eye. */
+@Composable
+fun FaintDivider() {
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
 }
 
 /** Takes a row over the screen's margin, for its ripple to reach the edges; the row puts its content back. */
@@ -181,7 +264,7 @@ fun ConfirmDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
-        text = body?.let { { Text(it) } },
+        text = body?.let { { Text(it, Modifier.verticalScroll(rememberScrollState())) } },
         confirmButton = {
             TextButton(onClick = onConfirm) {
                 Text(confirm, color = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
@@ -191,4 +274,8 @@ fun ConfirmDialog(
     )
 }
 
-private val SCREEN_MARGIN = 16.dp
+/** From the edge of a screen to what's on it, the same on every one. */
+val SCREEN_MARGIN = 16.dp
+
+/** As faint as Material makes what can't be pressed. */
+private const val DISABLED = 0.38f

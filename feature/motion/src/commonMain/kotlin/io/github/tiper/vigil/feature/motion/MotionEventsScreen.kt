@@ -75,6 +75,7 @@ import io.github.tiper.vigil.ui.feed.JpegImage
 import io.github.tiper.vigil.ui.focus.focusHighlight
 import io.github.tiper.vigil.ui.time.formatDay
 import io.github.tiper.vigil.ui.time.formatTimeOfDay
+import io.github.tiper.vigil.ui.time.uses24HourClock
 import kotlin.time.ExperimentalTime
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.getString
@@ -256,7 +257,7 @@ private fun EventRow(event: MotionEvent, viewModel: MotionEventsViewModel, onCli
             )
             Column {
                 Text(event.headline(), style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(formatTimeOfDay(event.at), style = MaterialTheme.typography.bodyMedium)
+                Text(formatTimeOfDay(event.at, uses24HourClock()), style = MaterialTheme.typography.bodyMedium)
             }
         }
     }

@@ -70,7 +70,6 @@ import io.github.tiper.vigil.ui.components.SwitchRow
 import io.github.tiper.vigil.ui.devicecamera.rememberDeviceCameraAccess
 import io.github.tiper.vigil.ui.files.rememberOpenTextFile
 import io.github.tiper.vigil.ui.files.rememberSaveTextFile
-import io.github.tiper.vigil.ui.icons.VigilIcons
 import io.github.tiper.vigil.ui.notifications.NotificationsOffRow
 import io.github.tiper.vigil.ui.notifications.canWatchInBackground
 import io.github.tiper.vigil.ui.notifications.rememberNotificationAccess
@@ -127,7 +126,6 @@ fun SettingsScreen(
                     ActionRow(
                         stringResource(Res.string.sync),
                         body = stringResource(Res.string.sync_body),
-                        icon = VigilIcons.Sync,
                         onClick = onOpenSync,
                     )
                 }
@@ -145,7 +143,6 @@ fun SettingsScreen(
                     ActionRow(
                         stringResource(Res.string.device_camera),
                         body = stringResource(Res.string.device_camera_body),
-                        icon = VigilIcons.Videocam,
                         onClick = onOpenDeviceCamera,
                     )
                 }
@@ -182,7 +179,6 @@ fun SettingsScreen(
                 ActionRow(
                     stringResource(Res.string.app_lock),
                     body = stringResource(Res.string.app_lock_body),
-                    icon = VigilIcons.Lock,
                     onClick = onOpenAppLock,
                 )
                 SectionHeader(stringResource(Res.string.section_about), Modifier.padding(top = 20.dp))

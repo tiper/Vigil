@@ -5,6 +5,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -31,11 +32,22 @@ class ChromeState {
 
     /** Held up by the screen: a problem with the picture, or a remote on the controls. */
     var pinned by mutableStateOf(false)
-    var menuOpen by mutableStateOf(false)
     var touching by mutableStateOf(false)
     var activity by mutableIntStateOf(0)
 
-    val held: Boolean get() = pinned || menuOpen || touching
+    /** Counted, as a menu can open over a question, and something said can outlast the button it was started with. */
+    private var holds by mutableIntStateOf(0)
+
+    val held: Boolean get() = pinned || touching || holds > 0
+
+    /** Holds the controls up until [release]. */
+    fun hold() {
+        holds++
+    }
+
+    fun release() {
+        holds--
+    }
 
     fun show() {
         visible = true
@@ -53,8 +65,8 @@ class ChromeState {
 }
 
 @Composable
-fun rememberChromeState(): ChromeState {
-    val state = remember { ChromeState() }
+fun rememberChromeState(shown: Boolean = true): ChromeState {
+    val state = remember { ChromeState().apply { if (!shown) hide() } }
     // Longer, or for good, for people using accessibility services that ask for it.
     val timeout = LocalAccessibilityManager.current
         ?.calculateRecommendedTimeoutMillis(HIDE_AFTER_MS, containsIcons = true, containsControls = true)
@@ -64,12 +76,26 @@ fun rememberChromeState(): ChromeState {
         snapshotFlow { Triple(state.visible, state.held, state.activity) }.collectLatest { (visible, held) ->
             if (visible && !held) {
                 delay(timeout)
-                state.hide()
+                // Hidden, they can't be found by those who find them by ear.
+                if (!needsControlsInSight()) state.hide()
             }
         }
     }
     return state
 }
+
+/** Holds the controls up while [condition] is so and this is on screen: a menu is open, or a question over the picture. */
+@Composable
+fun ChromeState.HoldWhile(condition: Boolean) {
+    if (!condition) return
+    DisposableEffect(this) {
+        hold()
+        onDispose { release() }
+    }
+}
+
+/** Whether the device is being used through something that only reaches what's on screen, where [LocalAccessibilityManager] doesn't tell. */
+internal expect fun needsControlsInSight(): Boolean
 
 private const val HIDE_AFTER_MS = 4_000L
 

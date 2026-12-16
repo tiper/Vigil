@@ -4,6 +4,7 @@ import androidx.compose.ui.window.ComposeUIViewController
 import io.github.tiper.vigil.di.createAppGraph
 import io.github.tiper.vigil.notifications.CAMERA_ID_KEY
 import io.github.tiper.vigil.notifications.startMotionNotifications
+import io.github.tiper.vigil.ui.window.StatusBar
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.receiveAsFlow
 import platform.Foundation.NSApplicationSupportDirectory
@@ -52,4 +53,10 @@ internal val graph by lazy {
 }
 
 @Suppress("FunctionName", "unused") // Called from Swift.
-fun MainViewController(): UIViewController = ComposeUIViewController { App(graph, cameraRequests.receiveAsFlow()) }
+fun MainViewController(): UIViewController = ComposeUIViewController {
+    App(graph, cameraRequests.receiveAsFlow())
+}
+
+/** Calls [listener] with whether the status bar should be hidden, now and whenever that changes. */
+@Suppress("unused") // Called from Swift.
+fun observeStatusBar(listener: (Boolean) -> Unit) = StatusBar.observe(listener)
