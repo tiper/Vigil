@@ -10,6 +10,7 @@ import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.pointed
 import kotlinx.cinterop.ptr
 import kotlinx.cinterop.reinterpret
+import kotlinx.cinterop.toKString
 import kotlinx.cinterop.value
 import platform.Foundation.NSError
 import platform.Foundation.NSURLErrorCannotConnectToHost
@@ -58,7 +59,7 @@ private fun NSError.isRefused(): Boolean = generateSequence(this) { it.userInfo[
 }
 
 @OptIn(ExperimentalForeignApi::class)
-internal actual fun deviceAddresses(): List<String> = memScoped {
+internal actual fun interfaceAddresses(): List<InterfaceAddress> = memScoped {
     val first = alloc<CPointerVar<ifaddrs>>()
     if (getifaddrs(first.ptr) != 0) return emptyList()
     try {
@@ -70,7 +71,10 @@ internal actual fun deviceAddresses(): List<String> = memScoped {
             // Both in network byte order: the first number is the lowest byte.
             val ip = address.reinterpret<sockaddr_in>().pointed.sin_addr.s_addr
             val bits = mask.reinterpret<sockaddr_in>().pointed.sin_addr.s_addr.countOneBits()
-            (0..3).joinToString(".") { (ip shr (8 * it) and 0xFFu).toString() } + "/$bits"
+            InterfaceAddress(
+                name = entry.pointed.ifa_name?.toKString().orEmpty(),
+                address = (0..3).joinToString(".") { (ip shr (8 * it) and 0xFFu).toString() } + "/$bits",
+            )
         }.toList()
     } finally {
         freeifaddrs(first.value)

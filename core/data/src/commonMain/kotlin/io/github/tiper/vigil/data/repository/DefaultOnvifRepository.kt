@@ -5,7 +5,8 @@ import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import io.github.tiper.vigil.data.onvif.OnvifClient
 import io.github.tiper.vigil.data.onvif.WsDiscovery
-import io.github.tiper.vigil.data.network.deviceAddresses
+import io.github.tiper.vigil.data.network.interfaceAddresses
+import io.github.tiper.vigil.data.network.onLocalNetworks
 import io.github.tiper.vigil.data.onvif.multicastProbe
 import io.github.tiper.vigil.data.onvif.neighbours
 import io.github.tiper.vigil.data.onvif.unicastProbe
@@ -47,9 +48,9 @@ internal class DefaultOnvifRepository(
             multicastProbe(WsDiscovery.probe().encodeToByteArray(), WsDiscovery.GROUP, WsDiscovery.PORT, timeout)
                 .flatMap { (_, reply) -> WsDiscovery.parse(reply.decodeToString()) }
         }
-        // Asked one by one as well: a phone running Vigil as a camera drops multicast while its screen is off.
+        // Asked one by one as well, on Wi-Fi and cable: a phone running Vigil as a camera drops multicast while its screen is off.
         val asked = async {
-            catching { unicastProbe(WsDiscovery.probe().encodeToByteArray(), neighbours(deviceAddresses()), WsDiscovery.PORT, timeout) }.getOrDefault(emptyList())
+            catching { unicastProbe(WsDiscovery.probe().encodeToByteArray(), neighbours(interfaceAddresses().onLocalNetworks()), WsDiscovery.PORT, timeout) }.getOrDefault(emptyList())
                 .flatMap { (_, reply) -> WsDiscovery.parse(reply.decodeToString()) }
         }
         val rtsp = async {
