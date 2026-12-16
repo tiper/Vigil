@@ -1,6 +1,7 @@
 package io.github.tiper.vigil.domain
 
 import io.github.tiper.vigil.domain.model.otherNetwork
+import io.github.tiper.vigil.domain.model.privateNetwork
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -42,6 +43,13 @@ class OtherNetworkTest {
     fun aDeviceWhoseAddressesAreNotKnownSaysNothing() {
         assertNull(otherNetwork("192.168.1.104", emptyList()))
         assertNull(otherNetwork("192.168.1.104", listOf("fe80::1/64", "nonsense")))
+    }
+
+    @Test
+    fun aPrivateNetworkHasTheSameNameWhereverTheDeviceIs() {
+        assertEquals("192.168.1.x", privateNetwork("rtsp://admin:secret@192.168.1.104:554/live"))
+        assertNull(privateNetwork("rtsp://203.0.113.9/live"))
+        assertNull(privateNetwork("http://camera.local/video"))
     }
 
     @Test
