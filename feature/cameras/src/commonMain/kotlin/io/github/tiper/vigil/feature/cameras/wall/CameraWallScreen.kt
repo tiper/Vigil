@@ -53,7 +53,6 @@ import dev.zacsweers.metrox.viewmodel.metroViewModel
 import io.github.tiper.vigil.core.ui.resources.Res as CoreRes
 import io.github.tiper.vigil.core.ui.resources.back
 import io.github.tiper.vigil.domain.model.Camera
-import io.github.tiper.vigil.domain.model.gridSource
 import io.github.tiper.vigil.domain.model.CameraId
 import io.github.tiper.vigil.domain.model.MotionEvent
 import io.github.tiper.vigil.domain.model.stream
@@ -233,11 +232,8 @@ private fun WallPage(
                                 modifier = Modifier.fillMaxSize(),
                                 orientation = camera.orientation,
                                 pictureKey = camera.id.value,
-                                // A camera with a smaller stream of its own is light enough to show
-                                // whole; one without is shown whole while an Android device has room, and
-                                // a keyframe at a time otherwise, so that a weak phone has decoding
-                                // left for the other cameras.
-                                smooth = camera.gridSource != null,
+                                // So that a weak phone has decoding left for the other cameras.
+                                smooth = false,
                             )
                             Spotlight(remember(camera.id) { viewModel.alerts(camera) }, Modifier.matchParentSize())
                             // The stats sit bottom left as everywhere else, above the camera's name.

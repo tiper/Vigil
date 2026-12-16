@@ -175,8 +175,8 @@ class DeviceCameraService : Service() {
             parameters = controls.parameters,
             speaker = speaker::play,
         )
-        // The same camera, small, for grids: its own listener and sign-in on its own port, so that
-        // a viewer wanting little doesn't wake the whole stream, and neither waits on the other.
+        // The same camera for grids, small where the phone can make both at once: its own listener and
+        // sign-in on its own port, so that neither port's viewers wait on the other's.
         val previewServer = RtspServer(
             username = settings.credentials.username,
             password = settings.credentials.password,

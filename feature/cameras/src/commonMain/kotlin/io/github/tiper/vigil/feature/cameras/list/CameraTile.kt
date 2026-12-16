@@ -39,7 +39,6 @@ import io.github.tiper.vigil.core.ui.resources.Res as CoreRes
 import io.github.tiper.vigil.core.ui.resources.delete
 import io.github.tiper.vigil.core.ui.resources.more_options
 import io.github.tiper.vigil.domain.model.Camera
-import io.github.tiper.vigil.domain.model.gridSource
 import io.github.tiper.vigil.domain.model.CameraFeed
 import io.github.tiper.vigil.domain.model.StreamStats
 import io.github.tiper.vigil.domain.usecase.MoveCameraUseCase.Direction
@@ -84,10 +83,8 @@ internal fun CameraTile(
                 modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
                 orientation = camera.orientation,
                 pictureKey = camera.id.value,
-                // A camera with a smaller stream of its own is light enough to show whole; one
-                // without is shown whole while an Android device has room, and a keyframe at a time
-                // otherwise, so that a weak phone has decoding left for the other cameras.
-                smooth = camera.gridSource != null,
+                // So that a weak phone has decoding left for the other cameras.
+                smooth = false,
             )
             StreamStatsLabel(stats, Modifier.align(Alignment.BottomStart).padding(8.dp))
             // Out on the picture rather than in the menu, so which cameras this device hears is plain at a glance.

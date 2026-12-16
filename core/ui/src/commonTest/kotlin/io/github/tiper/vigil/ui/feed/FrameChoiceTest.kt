@@ -118,6 +118,51 @@ class FrameChoiceTest {
     }
 
     @Test
+    fun aGridTileShowsEveryFrameOfASmallStreamWhateverTheRoom() {
+        assertEquals(List(45) { Next.Decode }, FrameChoice(smooth = false, budget = null).play(fps = 15, seconds = 3, size = 960 to 540))
+        val full = DecodeBudget(capacity = fullHd * 30)
+        FrameChoice(smooth = true, full).play(fps = 30, seconds = 2)
+        assertEquals(List(45) { Next.Decode }, FrameChoice(smooth = false, full).play(fps = 15, seconds = 3, size = 640 to 480))
+    }
+
+    @Test
+    fun gridTilesAt720pShareWhatIsLeftToo() {
+        // A Redmi 7A has room for one at 30 a second in full, and not for three.
+        val budget = DecodeBudget(capacity = fullHd * 30)
+        val tiles = List(3) { FrameChoice(smooth = false, budget).apply { play(fps = 30, seconds = 2, size = 1280 to 720) } }
+        assertEquals(listOf(true, false, false), tiles.map { it.everyFrame })
+    }
+
+    @Test
+    fun aGridTileWhoseStreamGrowsLeavesTheOthersTheirRoom() {
+        val budget = DecodeBudget(capacity = fullHd * 30)
+        val other = FrameChoice(smooth = false, budget)
+        other.play(fps = 15, seconds = 2)
+        // A phone camera that can't make its smaller stream any more, and sends all of it.
+        val phone = FrameChoice(smooth = false, budget)
+        phone.play(fps = 15, seconds = 2, size = 640 to 480)
+        assertTrue(phone.everyFrame)
+        val taken = phone.play(fps = 30, seconds = 3, size = 3840 to 2160)
+        assertEquals(taken.indices.map { if (it % 30 == 0) Next.Decode else Next.Skip }, taken)
+        other.play(fps = 15, seconds = 2, start = false)
+        assertTrue(other.everyFrame)
+        // And back, once it can.
+        assertEquals(List(30) { Next.Decode }, phone.play(fps = 15, seconds = 2, size = 640 to 480))
+    }
+
+    @Test
+    fun aGridTileSparedOneSizeAsksAgainForABiggerOne() {
+        val budget = DecodeBudget(capacity = fullHd * 160)
+        val (other, phone) = List(2) { FrameChoice(smooth = false, budget).apply { play(fps = 30, seconds = 2) } }
+        assertEquals(listOf(true, true), listOf(other.everyFrame, phone.everyFrame))
+        phone.next(VideoFrame(emptyList(), clock, isKeyframe = true))
+        phone.started(3840, 2160)
+        // The other is the first to see whether there's too much in use.
+        other.play(fps = 30, seconds = 2, start = false)
+        assertEquals(listOf(true, false), listOf(other.everyFrame, phone.everyFrame))
+    }
+
+    @Test
     fun aViewThatMustShowEveryFrameDecodesThemAll() {
         val choice = FrameChoice(smooth = true, budget = null)
         assertEquals(List(30) { Next.Decode }, choice.play(fps = 15, seconds = 2))
@@ -145,15 +190,22 @@ class FrameChoiceTest {
     }
 
     /**
-     * Gives [choice] [seconds] of a stream at [fps] with a keyframe every [keyframeEvery] frames, starting a
-     * decoder at the first keyframe when [start], as the decoder does; the answer to each frame.
+     * Gives this [seconds] of a stream at [fps] with a keyframe every [keyframeEvery] frames, starting a
+     * decoder for pictures of [size] at the first keyframe when [start], as the decoder does; the answer to each frame.
      */
-    private fun FrameChoice.play(fps: Int, seconds: Int, start: Boolean = true, keyframeEvery: Int = fps, codec: VideoCodec = VideoCodec.H264): List<Next> {
+    private fun FrameChoice.play(
+        fps: Int,
+        seconds: Int,
+        start: Boolean = true,
+        keyframeEvery: Int = fps,
+        codec: VideoCodec = VideoCodec.H264,
+        size: Pair<Int, Int> = 1920 to 1080,
+    ): List<Next> {
         val first = clock
         return (0 until fps * seconds).map { index ->
             val keyframe = index % keyframeEvery == 0
             clock = first + index * 90_000L / fps
-            next(VideoFrame(emptyList(), clock, keyframe, codec)).also { if (start && index == 0) started(1920, 1080) }
+            next(VideoFrame(emptyList(), clock, keyframe, codec)).also { if (start && index == 0) started(size.first, size.second) }
         }.also { clock += 90_000L / fps }
     }
 

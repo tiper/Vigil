@@ -35,7 +35,8 @@ val Camera.stream: CameraStream get() = CameraStream(source, credentials, certif
 
 /**
  * The lighter stream grids show: [Camera.preview], or for a phone running Vigil as a camera its
- * own smaller one, which it always serves, however the camera was added here.
+ * own one for grids, however the camera was added here: smaller, or the whole one where the phone
+ * can't make both at once.
  */
 val Camera.gridSource: StreamSource?
     get() = preview ?: (source as? StreamSource.Rtsp)?.url

@@ -157,7 +157,8 @@ fun deviceCameraAddress(host: String): String = "rtsp://${urlHost(host)}:$DEVICE
 
 /**
  * Where viewers find the smaller stream of a device at [host]: the same camera, small enough that
- * a grid of them can be decoded at once by a phone that could only manage one at full size.
+ * a grid of them can be decoded at once by a phone that could only manage one at full size. Where
+ * the device can't make both at once, it's the whole one.
  */
 fun deviceCameraPreviewAddress(host: String): String = "rtsp://${urlHost(host)}:$DEVICE_CAMERA_PREVIEW_PORT$DEVICE_CAMERA_PATH"
 
