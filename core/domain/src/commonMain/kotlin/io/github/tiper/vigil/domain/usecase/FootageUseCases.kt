@@ -10,10 +10,12 @@ import io.github.tiper.vigil.domain.model.FootageRetention
 import io.github.tiper.vigil.domain.model.FootageSegment
 import io.github.tiper.vigil.domain.model.FootageTimeline
 import io.github.tiper.vigil.domain.model.RecordingMode
+import io.github.tiper.vigil.domain.model.expired
 import io.github.tiper.vigil.domain.repository.FootageRepository
 import io.github.tiper.vigil.domain.repository.MediaRepository
 import io.github.tiper.vigil.domain.repository.Recording
 import io.github.tiper.vigil.domain.repository.SettingsRepository
+import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.ExperimentalTime
 import kotlin.time.Instant
@@ -49,6 +51,17 @@ class SetRecordingModeUseCase(private val settings: SettingsRepository) {
 @Inject
 class SetFootageRetentionUseCase(private val settings: SettingsRepository) {
     suspend operator fun invoke(retention: FootageRetention) = settings.updateViewSettings { it.copy(retention = retention) }
+}
+
+/** Whether keeping footage within new limits would delete any that the ones in use keep. */
+@OptIn(ExperimentalTime::class)
+@Inject
+class RetentionDeletesUseCase(private val footage: FootageRepository, private val settings: SettingsRepository) {
+    suspend operator fun invoke(retention: FootageRetention): Boolean {
+        val now = Clock.System.now()
+        val segments = footage.observeSegments().first()
+        return retention.expired(segments, now).size > settings.observeViewSettings().first().retention.expired(segments, now).size
+    }
 }
 
 /** One camera's footage, as it grows and as the oldest goes. */

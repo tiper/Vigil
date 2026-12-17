@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.tiper.vigil.core.ui.resources.Res as CoreRes
 import io.github.tiper.vigil.core.ui.resources.cancel
 import io.github.tiper.vigil.core.ui.resources.delete
@@ -16,9 +17,12 @@ import io.github.tiper.vigil.feature.settings.resources.footage_days_forever
 import io.github.tiper.vigil.feature.settings.resources.footage_days_value
 import io.github.tiper.vigil.feature.settings.resources.footage_delete_all
 import io.github.tiper.vigil.feature.settings.resources.footage_delete_all_body
+import io.github.tiper.vigil.feature.settings.resources.footage_delete_all_title
 import io.github.tiper.vigil.feature.settings.resources.footage_gigabytes
 import io.github.tiper.vigil.feature.settings.resources.footage_limit
 import io.github.tiper.vigil.feature.settings.resources.footage_limit_value
+import io.github.tiper.vigil.feature.settings.resources.footage_shorten_body
+import io.github.tiper.vigil.feature.settings.resources.footage_shorten_title
 import io.github.tiper.vigil.feature.settings.resources.size_gigabytes
 import io.github.tiper.vigil.feature.settings.resources.size_megabytes
 import io.github.tiper.vigil.ui.components.ActionRow
@@ -29,17 +33,34 @@ import org.jetbrains.compose.resources.stringResource
 
 /** How much footage this device keeps, how much it has, and a way to be rid of it. */
 @Composable
-internal fun FootageRows(footage: FootageUiState, onRetention: (FootageRetention) -> Unit, onDeleteAll: () -> Unit) {
+internal fun FootageRows(
+    footage: FootageUiState,
+    viewModel: SettingsViewModel,
+    onDeleteAll: () -> Unit,
+) {
     val retention = footage.retention
     var choosing by remember { mutableStateOf<Choosing?>(null) }
+    val toConfirm by viewModel.retentionToConfirm.collectAsStateWithLifecycle()
     ActionRow(
         stringResource(Res.string.footage_limit),
-        body = stringResource(Res.string.footage_limit_value, retention.maxGigabytes, size(footage.bytes)),
+        body = stringResource(Res.string.footage_limit_value, retention.maxGigabytes, footage.bytes?.let { size(it) } ?: "…"),
         onClick = { choosing = Choosing.Size },
     )
     ActionRow(stringResource(Res.string.footage_days), body = days(retention.maxDays), onClick = { choosing = Choosing.Days })
-    if (footage.bytes > 0) ActionRow(stringResource(Res.string.footage_delete_all), onClick = { choosing = Choosing.Deleting })
+    // Always there, so that nothing moves once the size is known.
+    ActionRow(stringResource(Res.string.footage_delete_all), enabled = (footage.bytes ?: 0L) > 0L, onClick = { choosing = Choosing.Deleting })
 
+    if (toConfirm != null) {
+        ConfirmDialog(
+            title = stringResource(Res.string.footage_shorten_title),
+            body = stringResource(Res.string.footage_shorten_body),
+            confirm = stringResource(CoreRes.string.delete),
+            dismiss = stringResource(CoreRes.string.cancel),
+            onConfirm = viewModel::confirmRetention,
+            onDismiss = viewModel::dismissRetention,
+            destructive = true,
+        )
+    }
     when (choosing) {
         Choosing.Size -> ChoiceDialog(
             title = stringResource(Res.string.footage_limit),
@@ -47,19 +68,19 @@ internal fun FootageRows(footage: FootageUiState, onRetention: (FootageRetention
             options = (FootageRetention.GIGABYTES + retention.maxGigabytes).distinct().sorted(),
             selected = retention.maxGigabytes,
             label = { stringResource(Res.string.footage_gigabytes, it) },
-            onSelect = { onRetention(retention.copy(maxGigabytes = it)) },
+            onSelect = { viewModel.chooseRetention(retention.copy(maxGigabytes = it)) },
             onDismiss = { choosing = null },
         )
         Choosing.Days -> ChoiceDialog(
             title = stringResource(Res.string.footage_days),
-            options = (FootageRetention.DAYS + retention.maxDays).distinct().sortedBy { it ?: Int.MAX_VALUE },
+            options = (FootageRetention.DAYS + null + retention.maxDays).distinct().sortedBy { it ?: Int.MAX_VALUE },
             selected = retention.maxDays,
             label = { days(it) },
-            onSelect = { onRetention(retention.copy(maxDays = it)) },
+            onSelect = { viewModel.chooseRetention(retention.copy(maxDays = it)) },
             onDismiss = { choosing = null },
         )
         Choosing.Deleting -> ConfirmDialog(
-            title = stringResource(Res.string.footage_delete_all),
+            title = stringResource(Res.string.footage_delete_all_title),
             body = stringResource(Res.string.footage_delete_all_body),
             confirm = stringResource(CoreRes.string.delete),
             dismiss = stringResource(CoreRes.string.cancel),

@@ -2,6 +2,7 @@ package io.github.tiper.vigil.ui.notifications
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
+import io.github.tiper.vigil.ui.theme.isApplePhone
 
 /** Whether Vigil may show notifications, and the ways to change that. */
 @Stable
@@ -24,3 +25,6 @@ expect fun rememberNotificationAccess(): NotificationAccess
 
 /** Whether Vigil can keep watching with the app closed. */
 expect val canWatchInBackground: Boolean
+
+/** Whether the system stops Vigil once it's left, and the alerts with it: an iPhone does. */
+val alertsStopWhenLeft: Boolean get() = isApplePhone

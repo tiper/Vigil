@@ -19,11 +19,16 @@ import io.github.tiper.vigil.domain.repository.CameraFeedRepository
 import io.github.tiper.vigil.domain.repository.FootageRepository
 import io.github.tiper.vigil.domain.repository.FootageWriter
 import io.github.tiper.vigil.domain.repository.SettingsRepository
+import io.github.tiper.vigil.domain.usecase.RetentionDeletesUseCase
 import io.github.tiper.vigil.video.VideoFrame
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlin.time.Clock
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.ExperimentalTime
 import kotlin.time.Instant
@@ -191,6 +196,24 @@ class FootageRecorderTest {
     }
 
     private fun FakeFootage.seconds() = tapes.flatMap { tape -> tape.items.map { (tape.start + it.at - epoch).inWholeSeconds.toInt() } }
+
+    @Test
+    fun onlyLimitsThatDeleteMoreSaySo() = runTest {
+        val footage = FakeFootage()
+        val settings = FakeSettings()
+        val deletes = RetentionDeletesUseCase(footage, settings)
+        assertFalse(deletes(FootageRetention(maxGigabytes = 1)), "nothing recorded")
+
+        val now = Clock.System.now()
+        footage.segments.value = listOf(5, 1).map { FootageSegment(CameraId("a"), now - it.days, 2.minutes, 800_000_000) }
+        assertTrue(deletes(FootageRetention(maxGigabytes = 1)))
+        assertTrue(deletes(FootageRetention(maxGigabytes = 10, maxDays = 3)))
+        assertFalse(deletes(FootageRetention(maxGigabytes = 5)))
+        assertFalse(deletes(FootageRetention(maxGigabytes = 25, maxDays = 30)))
+
+        settings.settings.value = ViewSettings(retention = FootageRetention(maxGigabytes = 1))
+        assertFalse(deletes(FootageRetention(maxGigabytes = 5)), "more room than now")
+    }
 
     private class Tape(val start: Instant) : FootageWriter {
         val items = mutableListOf<FootageItem>()

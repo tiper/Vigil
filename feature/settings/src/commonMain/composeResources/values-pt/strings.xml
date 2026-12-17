@@ -17,10 +17,11 @@
     <string name="settings">Definições</string>
     <string name="section_cameras">Câmaras</string>
     <string name="section_privacy">Privacidade</string>
+    <string name="section_advanced">Avançadas</string>
     <string name="section_about">Sobre</string>
     <string name="sync_body">Partilhe as câmaras com os seus outros dispositivos</string>
     <string name="show_stream_stats_body">Débito e fotogramas por segundo sobre cada imagem</string>
-    <string name="app_lock_body">Pedir um código ou biometria para abrir o Vigil</string>
+    <string name="app_lock_body">Pedir um PIN, ou o que desbloqueia este dispositivo, para abrir o Vigil</string>
     <string name="copy_log">Copiar registo</string>
     <string name="log_copied">Registo copiado. Cole-o onde quiser pedir ajuda. Tem endereços mas não palavras-passe.</string>
     <string name="about_version">Versão %1$s</string>
@@ -42,9 +43,9 @@
     <string name="footage_limit_value">Até %1$d GB. %2$s usados.</string>
     <string name="footage_days">Guardar gravações durante</string>
     <string name="footage_days_forever">Enquanto houver espaço</string>
-    <string name="footage_delete_all">Apagar todas as gravações</string>
-    <string name="footage_delete_all_body">Tudo o que o Vigil gravou sozinho neste dispositivo é apagado. Os vídeos que guardou ficam.</string>
-    <string name="footage_deleted">Gravações apagadas</string>
+    <string name="footage_delete_all">Eliminar todas as gravações</string>
+    <string name="footage_delete_all_body">Tudo o que o Vigil gravou sozinho neste dispositivo é eliminado. Os vídeos que guardou ficam.</string>
+    <string name="footage_deleted">Gravações eliminadas</string>
     <string name="footage_gigabytes">%1$d GB</string>
     <string name="size_megabytes">%1$d MB</string>
     <string name="size_gigabytes">%1$s GB</string>
@@ -55,4 +56,8 @@
     </plurals>
     <string name="device_camera">Usar este dispositivo como câmara</string>
     <string name="device_camera_body">Transmita a câmara dele para a sua rede</string>
+    <string name="footage_delete_all_title">Eliminar todas as gravações?</string>
+    <string name="app_lock_on">Ativo</string>
+    <string name="footage_shorten_title">Eliminar as gravações mais antigas?</string>
+    <string name="footage_shorten_body">Tem mais gravações do que este limite guarda. As mais antigas são eliminadas até as restantes caberem. Os vídeos que guardou ficam.</string>
 </resources>
