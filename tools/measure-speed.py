@@ -36,10 +36,6 @@ def wait_for(port: int, camera: subprocess.Popen) -> None:
     sys.exit("The fake camera didn't start")
 
 
-def adb(*args: str) -> None:
-    subprocess.run(["adb", *args], check=True, stdout=subprocess.DEVNULL)
-
-
 def main() -> None:
     rtsp = free_port()
     camera = subprocess.Popen(
@@ -49,16 +45,19 @@ def main() -> None:
     try:
         wait_for(rtsp, camera)
         # Over adb, so that Wi-Fi isn't measured too.
-        adb("reverse", f"tcp:{DEVICE_PORT}", f"tcp:{rtsp}")
+        subprocess.run(["adb", "reverse", f"tcp:{DEVICE_PORT}", f"tcp:{rtsp}"], check=True, stdout=subprocess.DEVNULL)
         started = time.time()
         if subprocess.run(["./gradlew", ":benchmark:connectedBenchmarkAndroidTest"], cwd=ROOT).returncode != 0:
             sys.exit("Nothing measured: Gradle says why above")
     finally:
         camera.terminate()
+        # Unchecked: it fails when the device is gone, which mustn't hide why.
+        subprocess.run(["adb", "reverse", "--remove", f"tcp:{DEVICE_PORT}"], stderr=subprocess.DEVNULL)
 
-    for path in glob.glob(f"{RESULTS}/**/*-benchmarkData.json", recursive=True):
-        if os.path.getmtime(path) < started:
-            continue
+    fresh = [path for path in glob.glob(f"{RESULTS}/**/*-benchmarkData.json", recursive=True) if os.path.getmtime(path) >= started]
+    if not fresh:
+        sys.exit("Gradle passed but left no results")
+    for path in fresh:
         with open(path) as f:
             results = json.load(f)
         build = results["context"]["build"]

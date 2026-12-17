@@ -11,9 +11,9 @@ It needs ffmpeg, `adb` on the PATH, and one device or emulator with Android 10 o
 | Measurement | From | To |
 |---|---|---|
 | `coldStart` | Starting Vigil with none of it in memory | The first frame it draws, whatever is on it |
-| `openCamera` | A running Vigil being asked for a camera, as a notification or shortcut does | The camera's first live picture being drawn |
+| `openCamera` | A running Vigil being asked for a camera, as a notification or shortcut does | The camera's first live picture being drawn, under whatever covers it |
 
-`openCamera` covers changing screens, connecting over RTSP and decoding. The viewer's fade from black comes after it.
+`openCamera` covers creating the viewer, connecting over RTSP and decoding. It says when the live picture is ready, not when you see it: the viewer first shows the still the grid remembered, for at least 350 ms. Here the picture is ready before that, so only a slowdown past it would show on screen.
 
 It measures the minified release build, installed as an app of its own (`io.github.tiper.vigil.benchmark`) with one made-up camera, so a Vigil with real cameras on the same device isn't touched. `tools/fake-camera` plays that camera, over adb rather than Wi-Fi, and sends a keyframe at once. A real camera often makes you wait for both.
 
@@ -25,21 +25,23 @@ A number means little by itself, and nothing against another device's. To check 
 
 ## First baseline
 
-Commit f5d33a22 on an Android 15 emulator (4 cores, 2 GB) on an Apple silicon Mac, 17 December 2026. Medians in ms, with the middle half:
+Vigil as of f5d33a22, on an Android 15 emulator (4 cores, 2 GB) on an Apple silicon Mac, 17 December 2026. Medians in ms, with the middle half:
 
 | Run | `coldStart` | `openCamera` |
 |---|---|---|
-| 1 | 191 (188-198) | 228 (200-244) |
-| 2 | 218 (209-225) | 215 (191-232) |
-| 3 | 216 (212-224) | 230 (200-234) |
-| With 40 ms added to the start and 100 ms to the camera's answer | 248 (237-258) | 331 (299-347) |
+| 1 | 214 (209-219) | 225 (197-236) |
+| 2 | 224 (220-231) | 225 (200-236) |
+| 3 | 214 (208-221) | 226 (194-233) |
+| With 40 ms added to the start and 100 ms to the camera's answer | 252 (246-260) | 334 (319-344) |
 
-The same code moved by up to 27 ms between runs, so here a difference under about 30 ms says nothing.
+Three runs earlier that day gave 191 to 218 ms for `coldStart` and 215 to 230 ms for `openCamera`. So here, take a difference under about 35 ms as nothing.
 
 ## What an emulator can't tell
 
-It can show that a change made Vigil slower on that computer. It can't say how long anything takes on a phone: its processor is the computer's, its video decoder isn't a phone's, and there is no Wi-Fi. It's also no judge of coming back to Vigil after a while away, which this doesn't measure. For those, use a real phone. This isn't a CI check, since shared machines would make it fail at random.
+It can show that a change made Vigil slower on that computer. It can't say how long anything takes on a phone: its processor is the computer's, and its video decoder isn't a phone's. For those, run this on a real phone.
+
+Wi-Fi, and coming back to Vigil after a while away, aren't measured on any device: try those by hand on a phone. This isn't a CI check, since times on shared machines vary too much to pass or fail a change on.
 
 ## Why there's no Baseline Profile of Vigil's own
 
-The libraries Vigil uses bring theirs. On the emulator above, using one recorded from Vigil itself instead took the median from 217 to 207 ms for `coldStart` and from 222 to 193 ms for `openCamera`, about as much as the same code moves between runs. Worth trying again on a phone.
+The libraries Vigil uses bring theirs. On the emulator above, compiling Vigil from a profile recorded while it warmed up, instead of theirs, gained 8 to 10 ms on `coldStart` and 5 to 9 ms on `openCamera` in two runs, less than the same code moves by itself. Worth trying again on a phone.

@@ -28,7 +28,7 @@ class SpeedBenchmark {
         startActivityAndWait(vigil)
     }
 
-    /** From asking a running Vigil for a camera, as a notification or shortcut does, to the camera's first live picture. */
+    /** From asking a running Vigil for a camera, as a notification or shortcut does, to the camera's first live picture being drawn. */
     @OptIn(ExperimentalMetricApi::class)
     @Test
     fun openCamera() = rule.measureRepeated(
@@ -42,8 +42,8 @@ class SpeedBenchmark {
             Thread.sleep(SETTLE_MS)
         },
     ) {
-        // FirstPictureMetric needs to see which videos were playing already.
-        Thread.sleep(500)
+        // FirstPictureMetric needs to see which videos were playing already: a weak device shows a grid only its keyframes, one a second.
+        Thread.sleep(1_500)
         startActivityAndWait(Intent(vigil).putExtra("io.github.tiper.vigil.CAMERA_ID", "benchmark"))
         Thread.sleep(SETTLE_MS)
     }
