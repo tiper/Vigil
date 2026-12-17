@@ -28,6 +28,9 @@ class ObserveDeviceCameraUseCase(private val repository: DeviceCameraRepository)
     operator fun invoke(): Flow<DeviceCameraSettings> = repository.observeSettings()
 
     val status: StateFlow<DeviceCameraStatus> get() = repository.status
+
+    /** What this device sees, to aim it by. */
+    suspend fun picture(): ByteArray? = repository.picture()
 }
 
 @Inject
@@ -51,6 +54,9 @@ class UpdateDeviceCameraUseCase(private val repository: DeviceCameraRepository) 
 @Inject
 class ReportDeviceCameraUseCase(private val repository: DeviceCameraRepository) {
     operator fun invoke(status: DeviceCameraStatus) = repository.report(status)
+
+    /** Lets the user see what the camera does, through [take], until this is cancelled. */
+    suspend fun offerPictures(take: suspend () -> ByteArray?): Nothing = repository.offerPictures(take)
 }
 
 /**

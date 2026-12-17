@@ -32,6 +32,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** The camera can't be used right now: there's none, something else has it, or it broke off. */
 internal class CameraUnavailableException(
@@ -139,7 +140,8 @@ internal class CameraStream(
     suspend fun still(): ByteArray? {
         // Starting takes a moment, and until it has, nothing here knows whether this camera draws
         // stills at all. Waiting for that beats refusing a recorder that asked a second too early.
-        if (drawsStills.first { it != null } == false) return null
+        // Not for ever: one that's replaced before it starts never knows.
+        if (withTimeoutOrNull(STILLS_KNOWN) { drawsStills.first { it != null } } != true) return null
         return stills?.take()
     }
 
@@ -370,6 +372,9 @@ internal class CameraStream(
 
     private companion object {
         const val TAG = "VigilCamera"
+
+        /** How long a camera may take to start before a still is given up on, in milliseconds. */
+        const val STILLS_KNOWN = 6_000L
     }
 }
 

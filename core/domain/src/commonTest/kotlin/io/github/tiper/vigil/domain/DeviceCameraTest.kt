@@ -34,6 +34,7 @@ import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Instant
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
@@ -52,6 +53,8 @@ class DeviceCameraTest {
 
         override suspend fun newPassword() = settings.update { it.copy(credentials = it.credentials.copy(password = "another-password")) }
 
+        override suspend fun picture(): ByteArray? = null
+        override suspend fun offerPictures(take: suspend () -> ByteArray?): Nothing = awaitCancellation()
         override fun report(status: DeviceCameraStatus) {
             this.status.value = status
         }

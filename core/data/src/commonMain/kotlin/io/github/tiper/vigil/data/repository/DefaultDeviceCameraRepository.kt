@@ -27,6 +27,7 @@ import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -62,6 +63,20 @@ internal class DefaultDeviceCameraRepository(
 
     override fun report(status: DeviceCameraStatus) {
         current.value = status
+    }
+
+    private val camera = MutableStateFlow<(suspend () -> ByteArray?)?>(null)
+
+    override suspend fun picture(): ByteArray? = camera.value?.invoke()
+
+    override suspend fun offerPictures(take: suspend () -> ByteArray?): Nothing {
+        camera.value = take
+        try {
+            awaitCancellation()
+        } finally {
+            // Unless another has taken over since.
+            camera.compareAndSet(take, null)
+        }
     }
 
     /** Goes on asking for the password while there's a [standIn] for it, so that the camera takes it back by itself. */
