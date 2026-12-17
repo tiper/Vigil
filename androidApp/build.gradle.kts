@@ -71,6 +71,13 @@ android {
                 signingConfig = signingConfigs.getByName("release")
             }
         }
+        // The release build as :benchmark measures it: an app of its own, beside any Vigil with real cameras.
+        create("benchmark") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".benchmark"
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += "release"
+        }
     }
 }
 

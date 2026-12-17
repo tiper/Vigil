@@ -35,6 +35,7 @@ include(
     ":feature:devicecamera",
     ":shared",
     ":androidApp",
+    ":benchmark",
     ":desktopApp",
     ":webApp",
     ":webApp:webos-service",
