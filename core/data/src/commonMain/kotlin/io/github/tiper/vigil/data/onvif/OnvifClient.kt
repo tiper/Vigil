@@ -52,7 +52,7 @@ internal class OnvifClient(private val soap: OnvifSoapClient) {
     /** Snapshot URIs by device and profile, asked once and dropped with the device's [endpoints]. */
     private val snapshotUris = mutableMapOf<Pair<String, String>, String>()
 
-    /** Whether a device's profile zooms, asked once: a lens doesn't change. */
+    /** Whether a device's profile zooms, asked once and dropped with the device's [endpoints]: another camera may have its address. */
     private val zooms = mutableMapOf<Pair<String, String>, Boolean>()
 
     suspend fun inspect(deviceUrl: String, credentials: Credentials?): OnvifDevice = coroutineScope {
@@ -180,9 +180,11 @@ internal class OnvifClient(private val soap: OnvifSoapClient) {
             0 -> false
             // A server that gives its position in motor steps (Dafang Hacks') claims a zoom for any camera.
             nodes.size -> {
-                val status = catching { ptz(deviceUrl, credentials, "GetStatus", profileToken) }.getOrElse { problem ->
-                    // One that won't say is believed, and one that didn't answer is asked again next time.
-                    if (problem is OnvifException) null else return true
+                val status = try {
+                    ptz(deviceUrl, credentials, "GetStatus", profileToken)
+                } catch (_: OnvifException) {
+                    // One that can't say is believed. One that didn't answer hasn't said, and can be asked again.
+                    null
                 }
                 motorSteps(status?.position.orEmpty()) == null
             }
@@ -312,6 +314,7 @@ internal class OnvifClient(private val soap: OnvifSoapClient) {
     private suspend fun forget(deviceUrl: String) = mutex.withLock {
         endpoints.remove(deviceUrl)
         snapshotUris.keys.removeAll { it.first == deviceUrl }
+        zooms.keys.removeAll { it.first == deviceUrl }
     }
 
     private val XmlElement.ptzConfiguration: XmlElement? get() = child("PTZConfiguration") ?: path("Configurations", "PTZ")
@@ -344,6 +347,8 @@ internal class OnvifClient(private val soap: OnvifSoapClient) {
         mutex.withLock {
             // Fresh services may have moved, so the URIs asked of the old ones go.
             if (endpoints.put(deviceUrl, found) != found) snapshotUris.keys.removeAll { it.first == deviceUrl }
+            // A camera of the same make has the same services, and not always the same lens.
+            zooms.keys.removeAll { it.first == deviceUrl }
         }
         return found
     }

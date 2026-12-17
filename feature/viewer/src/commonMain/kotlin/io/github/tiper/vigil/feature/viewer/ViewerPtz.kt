@@ -40,6 +40,7 @@ import kotlinx.coroutines.withContext
  *
  * @param cameras the camera on screen, as it changes.
  * @param hasPicture whether the camera has sent a picture, before which it's busy enough to be left alone.
+ *  For RTSP in a browser it only says that the player has been given the camera to open.
  * @param shown the camera on screen now.
  */
 class ViewerPtz internal constructor(

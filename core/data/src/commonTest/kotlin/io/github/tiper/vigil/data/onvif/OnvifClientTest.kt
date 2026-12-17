@@ -278,15 +278,28 @@ class OnvifClientTest {
     }
 
     @Test
-    fun whatsOnlyGuessedAboutAZoomIsAskedAgain() = runTest {
+    fun aCameraThatDoesntSayWhereItPointsIsntGuessedToZoom() = runTest {
         var silent = true
         val client = client(
             onRequest = { if (silent && "GetStatus" in it) throw IOException("no answer") },
             answers = arrayOf(nodes(node("PTZNODETOKEN", zooms = true)), position("1300", "350")),
         )
-        assertTrue(client.canZoom(device, "main", null), "its position unknown")
+        assertFails { client.canZoom(device, "main", null) }
         silent = false
         assertFalse(client.canZoom(device, "main", null))
+    }
+
+    @Test
+    fun aCameraPutInAnothersPlaceIsAskedWhetherItZooms() = runTest {
+        val client = client(
+            answers = arrayOf(nodes(node("a", zooms = false)), "GetProfiles" to "<GetProfilesResponse>${profile("main")}</GetProfilesResponse>"),
+        )
+        repeat(2) { client.canZoom(device, "main", null) }
+        assertEquals(1, sent.count { "GetNodes" in it }, "its answer is kept")
+
+        client.inspect(device, null)
+        client.canZoom(device, "main", null)
+        assertEquals(2, sent.count { "GetNodes" in it })
     }
 
     @Test
