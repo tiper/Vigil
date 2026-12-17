@@ -7,6 +7,7 @@ import android.os.Build
 import android.provider.Settings
 import io.github.tiper.vigil.data.PlatformContext
 import io.github.tiper.vigil.domain.diagnostics.Diagnostics
+import io.github.tiper.vigil.domain.model.deviceName
 import io.github.tiper.vigil.sync.SecureRandom
 import io.github.tiper.vigil.sync.SyncAdvert
 import io.github.tiper.vigil.sync.SyncDiscovery
@@ -30,8 +31,15 @@ internal actual fun syncDiscovery(context: PlatformContext): SyncDiscovery = Nsd
 
 internal actual val secureRandom = SecureRandom { count -> ByteArray(count).also { java.security.SecureRandom().nextBytes(it) } }
 
-internal actual fun deviceName(context: PlatformContext): String =
-    Settings.Global.getString(context.contentResolver, "device_name")?.takeIf { it.isNotBlank() } ?: Build.MODEL
+actual fun deviceName(context: PlatformContext): String = deviceName(
+    given = Settings.Global.getString(context.contentResolver, "device_name"),
+    bluetooth = try {
+        Settings.Secure.getString(context.contentResolver, "bluetooth_name")
+    } catch (_: SecurityException) {
+        null // Android 12L and newer keep it from apps that target them.
+    },
+    model = Build.MODEL,
+)
 
 /** What a resolve came back with, where not coming back at all has to be told apart from "no service". */
 private class Answer(val service: SyncService?)
