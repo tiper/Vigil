@@ -49,3 +49,6 @@ data class Credentials(
     val username: String,
     val password: String,
 )
+
+/** The groups these cameras are in, by name. */
+fun List<Camera>.groups(): List<String> = mapNotNull { it.group }.distinct().sortedBy { it.lowercase() }

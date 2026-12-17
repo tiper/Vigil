@@ -1,5 +1,7 @@
 package io.github.tiper.vigil
 
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.uikit.OnFocusBehavior
 import androidx.compose.ui.window.ComposeUIViewController
 import io.github.tiper.vigil.di.createAppGraph
 import io.github.tiper.vigil.notifications.CAMERA_ID_KEY
@@ -53,7 +55,11 @@ internal val graph by lazy {
 }
 
 @Suppress("FunctionName", "unused") // Called from Swift.
-fun MainViewController(): UIViewController = ComposeUIViewController {
+@OptIn(ExperimentalComposeUiApi::class)
+fun MainViewController(): UIViewController = ComposeUIViewController(
+    // Each screen makes room for the keyboard itself. Moving all of it up as well leaves a blank page on a phone held sideways.
+    configure = { onFocusBehavior = OnFocusBehavior.DoNothing },
+) {
     PrivacyCover(graph.appLock)
     App(graph, cameraRequests.receiveAsFlow())
 }

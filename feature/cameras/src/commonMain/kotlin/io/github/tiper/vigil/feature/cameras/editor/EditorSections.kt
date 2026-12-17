@@ -5,14 +5,20 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -28,14 +34,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import io.github.tiper.vigil.core.ui.resources.Res as CoreRes
+import io.github.tiper.vigil.core.ui.resources.alerts_while_open
 import io.github.tiper.vigil.domain.model.BackgroundRecording
 import io.github.tiper.vigil.domain.model.Detection
 import io.github.tiper.vigil.domain.model.FeedFailure
 import io.github.tiper.vigil.domain.model.MotionSensitivity
-import io.github.tiper.vigil.domain.model.SoundSensitivity
 import io.github.tiper.vigil.domain.model.RecordingMode
 import io.github.tiper.vigil.domain.model.Rotation
+import io.github.tiper.vigil.domain.model.SoundSensitivity
 import io.github.tiper.vigil.domain.model.TalkLoudness
 import io.github.tiper.vigil.feature.cameras.resources.Res
 import io.github.tiper.vigil.feature.cameras.resources.camera_preview
@@ -47,8 +56,8 @@ import io.github.tiper.vigil.feature.cameras.resources.motion_alert_for
 import io.github.tiper.vigil.feature.cameras.resources.motion_alert_for_body
 import io.github.tiper.vigil.feature.cameras.resources.motion_alert_lines
 import io.github.tiper.vigil.feature.cameras.resources.motion_alert_people
-import io.github.tiper.vigil.feature.cameras.resources.motion_alert_vehicles
 import io.github.tiper.vigil.feature.cameras.resources.motion_alert_sounds
+import io.github.tiper.vigil.feature.cameras.resources.motion_alert_vehicles
 import io.github.tiper.vigil.feature.cameras.resources.motion_clips
 import io.github.tiper.vigil.feature.cameras.resources.motion_clips_body
 import io.github.tiper.vigil.feature.cameras.resources.motion_detection
@@ -86,14 +95,17 @@ import io.github.tiper.vigil.feature.cameras.resources.talk_loudness_max
 import io.github.tiper.vigil.feature.cameras.resources.talk_loudness_normal
 import io.github.tiper.vigil.feature.cameras.resources.talk_loudness_quiet
 import io.github.tiper.vigil.ui.components.ActionRow
+import io.github.tiper.vigil.ui.components.Hint
 import io.github.tiper.vigil.ui.components.ProblemText
 import io.github.tiper.vigil.ui.components.SwitchRow
 import io.github.tiper.vigil.ui.feed.JpegImage
 import io.github.tiper.vigil.ui.feed.title
 import io.github.tiper.vigil.ui.notifications.NotificationsOffRow
+import io.github.tiper.vigil.ui.notifications.alertsStopWhenLeft
 import io.github.tiper.vigil.ui.notifications.rememberNotificationAccess
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
+import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
 /**
@@ -134,17 +146,7 @@ internal fun CameraPreview(form: CameraForm, picture: suspend () -> ByteArray?, 
 internal fun TalkLoudnessSection(form: CameraForm, onChange: FormChange) {
     Text(stringResource(Res.string.talk_loudness), style = MaterialTheme.typography.labelLarge)
     SegmentedChoice(TalkLoudness.entries, form.talkLoudness, { loudness -> onChange { it.copy(talkLoudness = loudness) } }) { loudness ->
-        Text(
-            stringResource(
-                when (loudness) {
-                    TalkLoudness.Quiet -> Res.string.talk_loudness_quiet
-                    TalkLoudness.Normal -> Res.string.talk_loudness_normal
-                    TalkLoudness.Loud -> Res.string.talk_loudness_loud
-                    TalkLoudness.Max -> Res.string.talk_loudness_max
-                },
-            ),
-            maxLines = 1,
-        )
+        Text(stringResource(loudness.label), maxLines = 1)
     }
     Text(
         stringResource(Res.string.talk_loudness_body),
@@ -272,6 +274,13 @@ internal fun SoundSection(state: CameraEditorUiState, onChange: FormChange) {
     )
 }
 
+/** Nobody would guess from a switch that's on that its alerts stop when Vigil is left. */
+@Composable
+internal fun AlertsWhileOpenNote(state: CameraEditorUiState) {
+    val alerts = state.form.motion.enabled || state.form.motion.sound != null
+    if (alerts && alertsStopWhenLeft) Hint(stringResource(CoreRes.string.alerts_while_open))
+}
+
 /** A video of each event, whatever was seen or heard. */
 @Composable
 internal fun EventClipsSection(state: CameraEditorUiState, onChange: FormChange) {
@@ -334,15 +343,7 @@ internal fun RecordingSection(state: CameraEditorUiState, by: BackgroundRecordin
         form.recording,
         { mode -> onChange { it.copy(recording = mode) } },
     ) { mode ->
-        Text(
-            stringResource(
-                when (mode) {
-                    RecordingMode.Off -> Res.string.recording_off
-                    RecordingMode.Motion -> Res.string.recording_motion
-                    RecordingMode.Always -> Res.string.recording_always
-                },
-            ),
-        )
+        Text(stringResource(mode.label))
     }
     val notes = listOfNotNull(
         when (form.recording) {
@@ -363,16 +364,36 @@ internal fun RecordingSection(state: CameraEditorUiState, by: BackgroundRecordin
     }
 }
 
+internal val TalkLoudness.label: StringResource
+    get() = when (this) {
+        TalkLoudness.Quiet -> Res.string.talk_loudness_quiet
+        TalkLoudness.Normal -> Res.string.talk_loudness_normal
+        TalkLoudness.Loud -> Res.string.talk_loudness_loud
+        TalkLoudness.Max -> Res.string.talk_loudness_max
+    }
+
+internal val RecordingMode.label: StringResource
+    get() = when (this) {
+        RecordingMode.Off -> Res.string.recording_off
+        RecordingMode.Motion -> Res.string.recording_motion
+        RecordingMode.Always -> Res.string.recording_always
+    }
+
 /** One of [options], across the whole width. */
 @Composable
 internal fun <T> SegmentedChoice(options: List<T>, selected: T, onSelect: (T) -> Unit, label: @Composable (T) -> Unit) {
-    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+    // All as tall as the one whose name takes two lines, in a language or a size of text where one does.
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
         options.forEachIndexed { index, option ->
             SegmentedButton(
                 selected = option == selected,
                 onClick = { onSelect(option) },
                 shape = SegmentedButtonDefaults.itemShape(index, options.size),
-            ) { label(option) }
+                // Its colour says which is chosen. A tick beside it would push longer names onto a second line.
+                icon = {},
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
+                modifier = Modifier.fillMaxHeight(),
+            ) { ProvideTextStyle(LocalTextStyle.current.copy(textAlign = TextAlign.Center)) { label(option) } }
         }
     }
 }

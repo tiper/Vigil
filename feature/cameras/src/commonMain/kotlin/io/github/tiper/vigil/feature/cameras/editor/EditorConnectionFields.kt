@@ -1,24 +1,36 @@
 package io.github.tiper.vigil.feature.cameras.editor
 
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.dp
 import io.github.tiper.vigil.domain.usecase.SaveCameraUseCase.ValidationError
 import io.github.tiper.vigil.feature.cameras.resources.Res
 import io.github.tiper.vigil.feature.cameras.resources.error_name_blank
@@ -35,32 +47,85 @@ import io.github.tiper.vigil.feature.cameras.resources.field_refresh_seconds
 import io.github.tiper.vigil.feature.cameras.resources.field_url
 import io.github.tiper.vigil.feature.cameras.resources.field_username
 import io.github.tiper.vigil.feature.cameras.resources.hide_password
+import io.github.tiper.vigil.feature.cameras.resources.name_driveway
+import io.github.tiper.vigil.feature.cameras.resources.name_front_door
+import io.github.tiper.vigil.feature.cameras.resources.name_garage
+import io.github.tiper.vigil.feature.cameras.resources.name_garden
+import io.github.tiper.vigil.feature.cameras.resources.name_hall
+import io.github.tiper.vigil.feature.cameras.resources.name_living_room
+import io.github.tiper.vigil.feature.cameras.resources.name_nursery
 import io.github.tiper.vigil.feature.cameras.resources.show_password
 import io.github.tiper.vigil.feature.cameras.resources.simple_address
 import io.github.tiper.vigil.ui.icons.VigilIcons
 import org.jetbrains.compose.resources.stringResource
 
-/** What the camera is called, and the group it shows in. */
+/** What the camera is called, and the group it shows in, with likely answers a tap away. */
 @Composable
-internal fun IdentityFields(form: CameraForm, errors: Set<ValidationError>, onChange: FormChange) {
+internal fun IdentityFields(state: CameraEditorUiState, viewModel: CameraEditorViewModel) {
+    val focus = LocalFocusManager.current
+    val errors = state.errors
+    val nameFocus = remember { FocusRequester() }
+    val nameInView = remember { BringIntoViewRequester() }
+    LaunchedEffect(state.refusals) {
+        if (ValidationError.BlankName in errors) {
+            nameFocus.requestFocus()
+            // It may have had it already, out of sight.
+            nameInView.bringIntoView()
+        }
+    }
     OutlinedTextField(
-        value = form.name,
-        onValueChange = { name -> onChange { it.copy(name = name) } },
+        value = state.form.name,
+        onValueChange = { typed -> viewModel.updateForm { it.copy(name = typed) } },
         label = { Text(stringResource(Res.string.field_name)) },
+        placeholder = state.suggestedName?.let { { Text(it) } },
         isError = ValidationError.BlankName in errors,
         supportingText = errorText(errors, ValidationError.BlankName to stringResource(Res.string.error_name_blank)),
         singleLine = true,
-        modifier = Modifier.fillMaxWidth(),
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
+        modifier = Modifier.fillMaxWidth().bringIntoViewRequester(nameInView).focusRequester(nameFocus),
     )
+    if (state.isNew && state.form.name.isBlank()) {
+        Suggestions(usualNames.map { stringResource(it) }.filter { it.lowercase() !in state.takenNames }) { chosen ->
+            viewModel.updateForm { it.copy(name = chosen) }
+            focus.clearFocus()
+        }
+    }
+    val group = state.form.group
     OutlinedTextField(
-        value = form.group,
-        onValueChange = { group -> onChange { it.copy(group = group) } },
+        value = group,
+        onValueChange = { typed -> viewModel.updateForm { it.copy(group = typed) } },
         label = { Text(stringResource(Res.string.field_group)) },
         placeholder = { Text(stringResource(Res.string.field_group_hint)) },
         singleLine = true,
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
         modifier = Modifier.fillMaxWidth(),
     )
+    if (group.isBlank()) {
+        Suggestions(state.groups) { chosen ->
+            viewModel.updateForm { it.copy(group = chosen) }
+            focus.clearFocus()
+        }
+    }
 }
+
+/** Answers to tap rather than type, in one row that scrolls. */
+@Composable
+private fun Suggestions(words: List<String>, onChoose: (String) -> Unit) {
+    if (words.isEmpty()) return
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+        words.forEach { word -> SuggestionChip(onClick = { onChoose(word) }, label = { Text(word) }) }
+    }
+}
+
+private val usualNames = listOf(
+    Res.string.name_front_door,
+    Res.string.name_garden,
+    Res.string.name_driveway,
+    Res.string.name_living_room,
+    Res.string.name_hall,
+    Res.string.name_garage,
+    Res.string.name_nursery,
+)
 
 /** How to reach the camera: its stream's address, or the camera's own to find one from, and its sign-in. */
 @Composable
@@ -72,7 +137,7 @@ internal fun ConnectionFields(state: CameraEditorUiState, viewModel: CameraEdito
         SegmentedChoice(Protocol.entries, form.protocol, { protocol -> onChange { it.copy(protocol = protocol) } }) { Text(it.label) }
         OutlinedTextField(
             value = form.url,
-            onValueChange = { url -> onChange { it.copy(url = url) } },
+            onValueChange = { url -> onChange { it.withUrl(url) } },
             label = { Text(stringResource(Res.string.field_url)) },
             placeholder = { Text(form.protocol.urlHint) },
             isError = streamFieldError(state, StreamRole.FullScreen) != null,

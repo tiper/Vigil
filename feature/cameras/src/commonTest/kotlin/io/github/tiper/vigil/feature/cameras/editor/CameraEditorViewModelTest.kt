@@ -4,6 +4,7 @@ import io.github.tiper.vigil.domain.model.Camera
 import io.github.tiper.vigil.domain.model.CameraBrand
 import io.github.tiper.vigil.domain.model.CameraFeed
 import io.github.tiper.vigil.domain.model.CameraId
+import io.github.tiper.vigil.domain.model.CameraModel
 import io.github.tiper.vigil.domain.model.Credentials
 import io.github.tiper.vigil.domain.model.FeedFailure
 import io.github.tiper.vigil.domain.model.MotionSettings
@@ -14,6 +15,7 @@ import io.github.tiper.vigil.domain.model.RecordingMode
 import io.github.tiper.vigil.domain.model.RtspProbeResult
 import io.github.tiper.vigil.domain.model.SoundSensitivity
 import io.github.tiper.vigil.domain.model.StreamDetection
+import io.github.tiper.vigil.domain.model.StreamPaths
 import io.github.tiper.vigil.domain.model.StreamSource
 import io.github.tiper.vigil.domain.model.StreamTrial
 import io.github.tiper.vigil.domain.model.WebPtz
@@ -23,11 +25,12 @@ import io.github.tiper.vigil.domain.usecase.AddCameraChannelsUseCase
 import io.github.tiper.vigil.domain.usecase.DeleteCameraUseCase
 import io.github.tiper.vigil.domain.usecase.DetectCameraStreamsUseCase
 import io.github.tiper.vigil.domain.usecase.FindStreamProblemUseCase
-import io.github.tiper.vigil.domain.usecase.LearnStreamPathsUseCase
 import io.github.tiper.vigil.domain.usecase.FindWebPtzUseCase
 import io.github.tiper.vigil.domain.usecase.GetDetectionKindsUseCase
 import io.github.tiper.vigil.domain.usecase.HearsSoundUseCase
+import io.github.tiper.vigil.domain.usecase.LearnStreamPathsUseCase
 import io.github.tiper.vigil.domain.usecase.ObserveCameraUseCase
+import io.github.tiper.vigil.domain.usecase.ObserveCamerasUseCase
 import io.github.tiper.vigil.domain.usecase.ObserveOwnAlertsUseCase
 import io.github.tiper.vigil.domain.usecase.ObserveRecordingModeUseCase
 import io.github.tiper.vigil.domain.usecase.RecordCameraUseCase
@@ -60,8 +63,6 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
-import io.github.tiper.vigil.domain.model.CameraModel
-import io.github.tiper.vigil.domain.model.StreamPaths
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
@@ -69,11 +70,12 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 
@@ -116,6 +118,7 @@ class CameraEditorViewModelTest {
         takePicture = TakeCameraPictureUseCase(FakeFeeds(ending = true), onvif, FakeKeyframes(decodesVideo)),
         findStreamProblem = FindStreamProblemUseCase(feeds),
         learnStreamPaths = LearnStreamPathsUseCase(learned),
+        observeCameras = ObserveCamerasUseCase(cameras),
     )
 
     /** A camera with a main stream and a smaller one for grids. */
@@ -131,6 +134,64 @@ class CameraEditorViewModelTest {
 
     private fun found(editor: CameraEditorViewModel) = (editor.state.value.detection as StreamDetection.Found).streams
 
+    private fun TestScope.foundCamera(): CameraEditorViewModel {
+        onvif.device = device
+        return editor().also {
+            it.updateForm { form -> form.copy(address = "192.168.1.20") }
+            it.detect()
+            advanceUntilIdle()
+        }
+    }
+
+    @Test
+    fun suggestsANameAndKeepsItUntilThereIsABetterOne() = runTest {
+        val editor = foundCamera()
+        assertTrue(editor.state.value.isFound)
+        assertEquals("", editor.state.value.form.name)
+        assertEquals("Acme Dome", editor.state.value.name)
+
+        editor.updateForm { it.copy(name = "Front door") }
+        assertEquals("Front door", editor.state.value.name)
+
+        editor.updateForm { it.copy(name = "") }
+        assertEquals("Acme Dome", editor.state.value.name)
+    }
+
+    @Test
+    fun anotherAddressIsntCalledAfterTheCameraBeforeIt() = runTest {
+        val editor = foundCamera()
+        editor.updateForm { it.copy(password = "secret") }
+        assertEquals("Acme Dome", editor.state.value.name)
+        editor.updateForm { it.copy(address = "192.0.2.6") }
+        assertEquals("", editor.state.value.name)
+    }
+
+    @Test
+    fun choosingAStreamThatDoesntPlayKeepsTheCameraFound() = runTest {
+        val editor = foundCamera()
+        editor.selectStream(found(editor).first().copy(trial = StreamTrial.NoPicture))
+        assertTrue(editor.state.value.isFound)
+    }
+
+    @Test
+    fun lookingForAnotherCameraForgetsTheOneFound() = runTest {
+        val editor = foundCamera()
+        editor.findAnother()
+        assertFalse(editor.state.value.isFound)
+        assertEquals("", editor.state.value.name)
+        assertEquals("", editor.state.value.form.url)
+        assertEquals("192.168.1.20", editor.state.value.form.address)
+    }
+
+    @Test
+    fun knowsTheOtherCamerasNamesAndGroups() = runTest {
+        cameras.save(camera("1").copy(name = "Garden ", group = "Outside"))
+        cameras.save(camera("2").copy(name = "Hall", group = "Inside"))
+        val editor = editor(CameraId("2"))
+        assertEquals(setOf("garden"), editor.state.value.takenNames)
+        assertEquals(listOf("Outside"), editor.state.value.groups)
+    }
+
     @Test
     fun findingAStreamPicksTheMainOneWithItsSubForGrids() = runTest {
         onvif.device = device
@@ -142,7 +203,7 @@ class CameraEditorViewModelTest {
         val form = editor.state.value.form
         assertEquals("rtsp://192.168.1.20/main", form.url)
         assertEquals("rtsp://192.168.1.20/sub", form.previewUrl)
-        assertEquals("Acme Dome", form.name)
+        assertEquals("Acme Dome", editor.state.value.name)
         assertEquals(Protocol.Rtsp, form.protocol)
         assertEquals(found(editor).first(), editor.state.value.selectedStream)
         assertEquals("main", editor.state.value.onvif?.profileToken)
@@ -170,6 +231,78 @@ class CameraEditorViewModelTest {
         editor.detect()
         advanceUntilIdle()
         assertEquals(FeedFailure.WrongPassword, editor.streamProblem())
+    }
+
+    @Test
+    fun aPastedPasswordIsNeverPartOfTheName() = runTest {
+        val editor = editor()
+        editor.updateForm { it.copy(address = "rtsp://admin:hunter22@192.0.2.5:8554/live") }
+        editor.typeStreamUrl(StreamRole.FullScreen, "rtsp://192.0.2.5:8554/live")
+        assertEquals("192.0.2.5", editor.state.value.name)
+    }
+
+    @Test
+    fun theAddressTypedStartsTheFullOne() = runTest {
+        fun full(address: String, port: String = "") = editor().run {
+            updateForm { it.copy(address = address, port = port) }
+            setAdvanced(true)
+            state.value.form
+        }
+        assertEquals("rtsp://192.0.2.5:554/", full("192.0.2.5").url)
+        assertEquals("rtsp://192.0.2.5:8554/", full("192.0.2.5", port = "8554").url)
+        assertEquals("", full("").url)
+        assertEquals("", full("rtsp://admin:pa/ss@192.0.2.5/live").url, "a password it can't tell from the path")
+        assertEquals("rtsp://192.0.2.5:8554/live", full("rtsp://192.0.2.5/live", port = "8554").url)
+
+        val pasted = full("rtsp://admin:p%40ss@192.0.2.5/live")
+        assertEquals("rtsp://192.0.2.5/live", pasted.url)
+        assertEquals("admin" to "p@ss", pasted.username to pasted.password)
+        assertEquals("rtsp://192.0.2.5/live", pasted.address, "where a password would show")
+
+        val web = full("http://192.0.2.5:8080/video")
+        assertEquals("http://192.0.2.5:8080/video", web.url)
+        assertEquals(Protocol.Mjpeg, web.protocol)
+    }
+
+    @Test
+    fun aPastedSignInIsTheOneMeant() = runTest {
+        val editor = editor()
+        fun after(address: String): List<String> {
+            editor.updateForm { it.copy(address = address) }
+            editor.detect()
+            return editor.state.value.form.let { listOf(it.address, it.username, it.password) }
+        }
+        assertEquals(listOf("rtsp://192.0.2.5/live", "admin", "wrong"), after("rtsp://admin:wrong@192.0.2.5/live"))
+        assertEquals(listOf("rtsp://192.0.2.5/live", "admin", "right"), after("rtsp://admin:right@192.0.2.5/live"), "corrected")
+        assertEquals(listOf("rtsp://192.0.2.5/live", "admin", "right"), after("rtsp://admin@192.0.2.5/live"), "without a password")
+        assertEquals(listOf("192.0.2.5:554/live", "viewer", "other"), after("viewer:other@192.0.2.5:554/live"), "without its start")
+    }
+
+    @Test
+    fun goingBackTakesAwayOnlyTheAddressFilledIn() = runTest {
+        val editor = editor()
+        editor.updateForm { it.copy(address = "192.0.2.5") }
+        editor.setAdvanced(true)
+        editor.setAdvanced(false)
+        assertEquals("", editor.state.value.form.url)
+
+        editor.setAdvanced(true)
+        editor.updateForm { it.withUrl("rtsp://192.0.2.5/live") }
+        editor.setAdvanced(false)
+        assertEquals("rtsp://192.0.2.5/live", editor.state.value.form.url)
+    }
+
+    @Test
+    fun theSameMistakeIsPointedOutEachTime() = runTest {
+        val editor = editor()
+        editor.setAdvanced(true)
+        editor.updateForm { it.withUrl("rtsp://192.0.2.5/live") }
+        repeat(2) {
+            editor.save()
+            advanceUntilIdle()
+            assertTrue(ValidationError.BlankName in editor.state.value.errors)
+            assertEquals(it + 1, editor.state.value.refusals)
+        }
     }
 
     @Test
@@ -335,7 +468,7 @@ class CameraEditorViewModelTest {
         editor.typeStreamUrl(StreamRole.FullScreen, "rtsp://192.168.1.20/typed")
         assertFalse(editor.state.value.isMissing(StreamRole.FullScreen))
         assertTrue(editor.state.value.isConnected)
-        assertEquals("Acme Dome", editor.state.value.form.name)
+        assertEquals("Acme Dome", editor.state.value.name)
         editor.detect()
         advanceUntilIdle()
 

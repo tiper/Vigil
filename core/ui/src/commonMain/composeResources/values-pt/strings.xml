@@ -56,4 +56,6 @@
     <string name="notifications_off">As notificações do Vigil estão desativadas, por isso os alertas só aparecem com a app aberta.</string>
     <string name="notifications_turn_on">Ativar</string>
     <string name="alerts_while_open">Os alertas só chegam com o Vigil aberto: o iOS para-o pouco depois de sair.</string>
+    <string name="fold_open">Expandido</string>
+    <string name="fold_closed">Recolhido</string>
 </resources>

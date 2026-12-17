@@ -37,6 +37,8 @@ data class CameraEditorUiState(
     /** Waiting for a stored camera to fill the form. */
     val isLoading: Boolean = false,
     val errors: Set<ValidationError> = emptySet(),
+    /** How many times saving was refused, so that the same mistake is pointed out again. */
+    val refusals: Int = 0,
     val isSaving: Boolean = false,
     val isSaved: Boolean = false,
     /** New cameras start from their IP address; existing ones, and anyone who asks, edit the full stream URL. */
@@ -46,6 +48,12 @@ data class CameraEditorUiState(
     val trying: Trying? = null,
     val detection: StreamDetection? = null,
     val selectedStream: DetectedStream? = null,
+    /** What Vigil would call the camera, until the user calls it something. */
+    val suggestedName: String? = null,
+    /** Names other cameras have, so as not to offer them again. */
+    val takenNames: Set<String> = emptySet(),
+    /** Groups other cameras are in. */
+    val groups: List<String> = emptyList(),
     /**
      * The streams detection looked for and couldn't find, so their fields were left for the
      * user rather than filled with a guess.
@@ -65,6 +73,15 @@ data class CameraEditorUiState(
     /** Whether there's a camera to save: a new one has to be found first. */
     val isConnected: Boolean get() = isAdvanced || selectedStream != null || form.url.isNotBlank()
 
+    /** Whether a new camera was found by its address, with a stream to show, so that all it needs is a name. */
+    val isFound: Boolean get() = isNew && !isAdvanced && streams.any { it.isWorking }
+
+    /** What the camera will be called. */
+    val name: String get() = form.name.ifBlank { suggestedName.orEmpty() }
+
+    /** The streams found, if any. */
+    val streams: List<DetectedStream> get() = (detection as? StreamDetection.Found)?.streams.orEmpty()
+
     /** Whether to say, under the stream's field, that it couldn't be found. */
     fun isMissing(role: StreamRole): Boolean = role in unfound && when (role) {
         StreamRole.FullScreen -> form.url.isBlank()
@@ -81,7 +98,7 @@ data class CameraEditorUiState(
             val url = form.url.trim()
             if (form.protocol != Protocol.Rtsp || url.isEmpty() || url != playedUrl) return null
             // What detection found, it finds again by itself.
-            if ((detection as? StreamDetection.Found)?.streams.orEmpty().any { it.source.url == url && it.isWorking }) return null
+            if (streams.any { it.source.url == url && it.isWorking }) return null
             return StreamPaths.of(form.url, form.previewUrl, Credentials(form.username.trim(), form.password))?.let { PathsToShare(model, it) }
         }
 
@@ -116,6 +133,7 @@ enum class Protocol(val label: String, val urlHint: String) {
 }
 
 data class CameraForm(
+    /** As the user typed it; blank to leave it at the one suggested. */
     val name: String = "",
     val protocol: Protocol = Protocol.Mjpeg,
     val url: String = "",

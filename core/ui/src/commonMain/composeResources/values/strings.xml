@@ -56,4 +56,6 @@
     <string name="notifications_off">Notifications are off for Vigil, so alerts will only show up while it's open.</string>
     <string name="notifications_turn_on">Turn on</string>
     <string name="alerts_while_open">Alerts only come while Vigil is open: iOS stops it soon after you leave.</string>
+    <string name="fold_open">Expanded</string>
+    <string name="fold_closed">Collapsed</string>
 </resources>

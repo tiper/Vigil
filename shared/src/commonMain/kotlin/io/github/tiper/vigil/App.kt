@@ -127,7 +127,16 @@ fun App(graph: AppGraph, cameraRequests: Flow<String> = emptyFlow()) {
                                         )
                                     }
                                     entry<Route.CameraEditor>(metadata = taskScreen) { route ->
-                                        CameraEditorScreen(cameraId = route.cameraId, found = route.found, onDone = { backStack.removeLastOrNull() })
+                                        CameraEditorScreen(
+                                            cameraId = route.cameraId,
+                                            found = route.found,
+                                            onDone = { backStack.removeLastOrNull() },
+                                            onSaved = {
+                                                backStack.removeLastOrNull()
+                                                // Found, so there's no more looking to go back to.
+                                                if (backStack.lastOrNull() == Route.OnvifSetup) backStack.removeLastOrNull()
+                                            },
+                                        )
                                     }
                                     // Keyed by camera alone, so turning the tour on or off keeps the viewer as it is.
                                     // The default key is the whole route, which would make it a new screen.
@@ -151,10 +160,7 @@ fun App(graph: AppGraph, cameraRequests: Flow<String> = emptyFlow()) {
                                     entry<Route.OnvifSetup>(metadata = taskScreen) {
                                         OnvifSetupScreen(
                                             onBack = { backStack.removeLastOrNull() },
-                                            onAddCamera = {
-                                                backStack.removeLastOrNull()
-                                                backStack += Route.CameraEditor(cameraId = null, found = it)
-                                            },
+                                            onAddCamera = { backStack.open(Route.OnvifSetup, Route.CameraEditor(cameraId = null, found = it)) },
                                         )
                                     }
                                     entry<Route.Settings> {
