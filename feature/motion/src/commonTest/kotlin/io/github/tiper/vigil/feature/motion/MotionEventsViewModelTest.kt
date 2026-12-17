@@ -2,11 +2,13 @@ package io.github.tiper.vigil.feature.motion
 
 import io.github.tiper.vigil.domain.model.CameraId
 import io.github.tiper.vigil.domain.model.Detection
+import io.github.tiper.vigil.domain.model.FootageSegment
 import io.github.tiper.vigil.domain.model.MotionEvent
 import io.github.tiper.vigil.domain.usecase.DeleteMotionClipsUseCase
 import io.github.tiper.vigil.domain.usecase.GetMotionEventPictureUseCase
 import io.github.tiper.vigil.domain.usecase.MarkMotionEventsSeenUseCase
 import io.github.tiper.vigil.domain.usecase.ObserveCamerasUseCase
+import io.github.tiper.vigil.domain.usecase.ObserveFootageUseCase
 import io.github.tiper.vigil.domain.usecase.ObserveMotionEventsUseCase
 import io.github.tiper.vigil.domain.usecase.PlayMotionClipUseCase
 import io.github.tiper.vigil.domain.usecase.RemoveMotionEventUseCase
@@ -14,13 +16,16 @@ import io.github.tiper.vigil.domain.usecase.RemoveMotionEventsUseCase
 import io.github.tiper.vigil.domain.usecase.RestoreMotionEventsUseCase
 import io.github.tiper.vigil.domain.usecase.SaveMotionEventPictureUseCase
 import io.github.tiper.vigil.testing.FakeCameras
+import io.github.tiper.vigil.testing.FakeFootage
 import io.github.tiper.vigil.testing.FakeMedia
 import io.github.tiper.vigil.testing.FakeMotionEvents
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.ExperimentalTime
@@ -30,6 +35,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -50,6 +56,7 @@ class MotionEventsViewModelTest {
         event("parcel", porch, 3 * 86_400 + 60, Detection.Person),
     )
     private val media = FakeMedia()
+    private val footage = FakeFootage()
 
     private fun event(id: String, camera: CameraId, second: Int, kind: Detection, clip: String? = null) =
         MotionEvent(id, camera, camera.value, epoch + second.seconds, jpeg = null, detection = kind, clip = clip)
@@ -73,6 +80,7 @@ class MotionEventsViewModelTest {
             deleteClips = DeleteMotionClipsUseCase(media),
             playClip = PlayMotionClipUseCase(media),
             savePicture = SaveMotionEventPictureUseCase(events, media),
+            observeFootage = ObserveFootageUseCase(footage),
             appScope = CoroutineScope(backgroundScope.coroutineContext + UnconfinedTestDispatcher(testScheduler)),
         )
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
@@ -82,13 +90,15 @@ class MotionEventsViewModelTest {
     private fun MotionEventsViewModel.shown() = state.value.shown.map { it.id }
 
     @Test
-    fun everythingIsShownADayAtATimeAndCountsAsSeen() = runTest {
+    fun everythingIsShownADayAtATimeAndCountsAsSeenOnceOnScreen() = runTest {
         events.add(event("late", porch, 3 * 86_400 + 120, Detection.Motion))
         val log = log()
         assertEquals(listOf("late", "parcel", "visitor", "old"), log.shown())
-        assertEquals(log.shown(), log.state.value.days.flatMap { it.events }.map { it.id })
+        assertEquals(log.shown(), log.state.value.days.flatMap { it.happenings }.flatMap { it.events }.map { it.id })
         // Three days apart, whatever the time zone.
-        assertEquals("old", log.state.value.days.last().events.single().id)
+        assertEquals("old", log.state.value.days.last().happenings.single().latest.id)
+        assertTrue(events.unseenCount > 0)
+        log.seen()
         assertEquals(0, events.unseenCount)
     }
 
@@ -137,6 +147,27 @@ class MotionEventsViewModelTest {
         val removed = log.clearShown()
         assertEquals(listOf("visitor", "old"), removed.map { it.id })
         assertEquals(listOf("parcel"), events.events.value.map { it.id })
+    }
+
+    @Test
+    fun removingARowTakesAllItStandsFor() = runTest {
+        events.add(event("visitor again", door, 3 * 86_400 + 120, Detection.Person))
+        val log = log()
+        val row = log.state.value.days.first().happenings.first { it.camera == door }
+        assertEquals(listOf("visitor again", "visitor"), row.events.map { it.id })
+
+        assertEquals(2, log.remove(row).size)
+        assertEquals(listOf("parcel", "old"), log.shown())
+    }
+
+    @Test
+    fun knowsWhichEventsWereRecorded() = runTest {
+        footage.segments.value = listOf(FootageSegment(door, epoch + (3 * 86_400 - 10).seconds, 60.seconds, 1))
+        val log = log()
+        suspend fun recorded(id: String) = log.isRecorded(log.state.value.shown.first { it.id == id }).first()
+        assertTrue(recorded("visitor"))
+        assertFalse(recorded("old"))
+        assertFalse(recorded("parcel"))
     }
 
     @Test

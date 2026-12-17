@@ -55,6 +55,20 @@
     <string name="all_cameras">Todas</string>
     <string name="notifications_off">As notificações do Vigil estão desativadas, por isso os alertas só aparecem com a app aberta.</string>
     <string name="notifications_turn_on">Ativar</string>
+    <string name="detection_person">Pessoa</string>
+    <string name="detection_vehicle">Veículo</string>
+    <string name="detection_animal">Animal</string>
+    <string name="detection_line">Linha atravessada</string>
+    <string name="detection_sound">Som</string>
+    <string name="detection_motion">Movimento</string>
+    <plurals name="happened_at">
+        <item quantity="one">%1$d vez, %2$s</item>
+        <item quantity="other">%1$d vezes, %2$s</item>
+    </plurals>
+    <plurals name="happened_between">
+        <item quantity="one">%1$d vez, das %2$s às %3$s</item>
+        <item quantity="other">%1$d vezes, das %2$s às %3$s</item>
+    </plurals>
     <string name="video_unplayable">Este dispositivo não consegue reproduzir este vídeo</string>
     <string name="video_unplayable_body">Está guardado no formato que a câmara enviou. Um leitor como o VLC, num computador, consegue mostrá-lo.</string>
     <string name="video_unplayable_open">Está guardado no formato que a câmara enviou. Outra app, como o VLC, pode conseguir mostrá-lo.</string>

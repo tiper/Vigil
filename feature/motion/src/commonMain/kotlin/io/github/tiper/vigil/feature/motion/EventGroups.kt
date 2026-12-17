@@ -1,6 +1,8 @@
 package io.github.tiper.vigil.feature.motion
 
 import io.github.tiper.vigil.domain.model.MotionEvent
+import io.github.tiper.vigil.domain.motion.Happening
+import io.github.tiper.vigil.domain.motion.happenings
 import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
 import kotlinx.datetime.DatePeriod
@@ -9,8 +11,8 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.minus
 import kotlinx.datetime.toLocalDateTime
 
-/** One day's events, and how to name it. */
-internal class EventDay(val date: LocalDate, val name: DayName, val events: List<MotionEvent>)
+/** One day's events, those that were one thing happening together, and how to name it. */
+internal class EventDay(val date: LocalDate, val name: DayName, val happenings: List<Happening>)
 
 internal enum class DayName { Today, Yesterday, Date }
 
@@ -23,5 +25,5 @@ internal fun groupByDay(events: List<MotionEvent>, timeZone: TimeZone, today: Lo
             today.minus(DatePeriod(days = 1)) -> DayName.Yesterday
             else -> DayName.Date
         }
-        EventDay(date, name, events)
+        EventDay(date, name, happenings(events))
     }

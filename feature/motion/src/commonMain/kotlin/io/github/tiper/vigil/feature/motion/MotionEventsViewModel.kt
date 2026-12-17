@@ -12,10 +12,12 @@ import io.github.tiper.vigil.domain.model.CameraId
 import io.github.tiper.vigil.domain.model.Detection
 import io.github.tiper.vigil.domain.model.MotionEvent
 import io.github.tiper.vigil.domain.model.SavedMedia
+import io.github.tiper.vigil.domain.motion.Happening
 import io.github.tiper.vigil.domain.usecase.DeleteMotionClipsUseCase
 import io.github.tiper.vigil.domain.usecase.GetMotionEventPictureUseCase
 import io.github.tiper.vigil.domain.usecase.MarkMotionEventsSeenUseCase
 import io.github.tiper.vigil.domain.usecase.ObserveCamerasUseCase
+import io.github.tiper.vigil.domain.usecase.ObserveFootageUseCase
 import io.github.tiper.vigil.domain.usecase.ObserveMotionEventsUseCase
 import io.github.tiper.vigil.domain.usecase.PlayMotionClipUseCase
 import io.github.tiper.vigil.domain.usecase.RemoveMotionEventUseCase
@@ -25,12 +27,13 @@ import io.github.tiper.vigil.domain.usecase.SaveMotionEventPictureUseCase
 import io.github.tiper.vigil.ui.launchCatching
 import io.github.tiper.vigil.ui.time.currentTimeZone
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -77,14 +80,14 @@ class MotionEventsViewModel(
     private val deleteClips: DeleteMotionClipsUseCase,
     private val playClip: PlayMotionClipUseCase,
     private val savePicture: SaveMotionEventPictureUseCase,
+    private val observeFootage: ObserveFootageUseCase,
     private val appScope: CoroutineScope,
 ) : ViewModel() {
 
     private val chosen = MutableStateFlow(EventFilters())
 
     internal val state: StateFlow<MotionEventsUiState> = combine(
-        // Anything that arrives with this on screen has been seen.
-        observeEvents().onEach { launchCatching { markSeen() } },
+        observeEvents(),
         chosen,
     ) { events, chosen ->
         // Dropped for good, as a tap would: an event arriving later doesn't bring a filter back.
@@ -100,6 +103,11 @@ class MotionEventsViewModel(
         .map { cameras -> cameras.mapTo(mutableSetOf()) { it.id } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
 
+    /** The events are on screen. */
+    fun seen() {
+        launchCatching { markSeen() }
+    }
+
     /** Shows [camera]'s events alone; `null` for every camera's. */
     fun showCamera(camera: CameraId?) = chosen.update { it.copy(camera = camera) }
 
@@ -111,10 +119,17 @@ class MotionEventsViewModel(
         chosen.value = saved
     }
 
+    /** Whether this device recorded [event]'s camera when it happened. */
+    fun isRecorded(event: MotionEvent): Flow<Boolean> = observeFootage(event.cameraId).map { event.at in it }.distinctUntilChanged()
+
     suspend fun picture(event: MotionEvent): ByteArray? = getPicture(event)
 
     /** @return what was removed, to give to [settle]; nothing if it couldn't be. */
     suspend fun remove(event: MotionEvent): List<MotionEvent> = catching { listOfNotNull(removeEvent(event.id)) }.getOrDefault(emptyList())
+
+    /** Removes a row of the log: everything it stands for. @return as [remove]. */
+    suspend fun remove(happening: Happening): List<MotionEvent> =
+        catching { removeEvents(happening.events.mapTo(HashSet()) { it.id }) }.getOrDefault(emptyList())
 
     /** Removes the events on screen. @return as [remove]. */
     suspend fun clearShown(): List<MotionEvent> =

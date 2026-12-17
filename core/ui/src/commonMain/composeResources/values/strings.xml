@@ -55,6 +55,20 @@
     <string name="all_cameras">All</string>
     <string name="notifications_off">Notifications are off for Vigil, so alerts will only show up while it's open.</string>
     <string name="notifications_turn_on">Turn on</string>
+    <string name="detection_person">Person</string>
+    <string name="detection_vehicle">Vehicle</string>
+    <string name="detection_animal">Animal</string>
+    <string name="detection_line">Line crossed</string>
+    <string name="detection_sound">Sound</string>
+    <string name="detection_motion">Motion</string>
+    <plurals name="happened_at">
+        <item quantity="one">%1$d time, %2$s</item>
+        <item quantity="other">%1$d times, %2$s</item>
+    </plurals>
+    <plurals name="happened_between">
+        <item quantity="one">%1$d time, %2$s to %3$s</item>
+        <item quantity="other">%1$d times, %2$s to %3$s</item>
+    </plurals>
     <string name="video_unplayable">This device can't play this video</string>
     <string name="video_unplayable_body">It is kept in the format the camera sent. A player such as VLC on a computer can show it.</string>
     <string name="video_unplayable_open">It is kept in the format the camera sent. Another app, such as VLC, may be able to show it.</string>

@@ -32,4 +32,28 @@ class OpenCameraTest {
             stack(Route.CameraList, Route.CameraViewer(porch), Route.Recordings(porch)),
         )
     }
+
+    @Test
+    fun watchingLiveFromAnEventGoesBackToTheViewerItOpenedFrom() {
+        val event = Route.MotionEvents(door, event = "42")
+        val stack = mutableListOf(Route.CameraList, Route.CameraViewer(door), event).apply { watchLive(event, door) }
+        assertEquals(listOf(Route.CameraList, Route.CameraViewer(door)), stack)
+    }
+
+    @Test
+    fun watchingLiveFromTheLogOpensTheViewerOnTop() {
+        val log = Route.MotionEvents()
+        val stack = mutableListOf(Route.CameraList, log).apply { watchLive(log, door) }
+        assertEquals(listOf(Route.CameraList, log, Route.CameraViewer(door)), stack)
+    }
+
+    @Test
+    fun aSecondTapOnWatchLiveDoesNothing() {
+        val log = Route.MotionEvents()
+        val stack = mutableListOf(Route.CameraList, log).apply {
+            watchLive(log, door)
+            watchLive(log, porch)
+        }
+        assertEquals(listOf(Route.CameraList, log, Route.CameraViewer(door)), stack)
+    }
 }
