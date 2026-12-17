@@ -28,7 +28,6 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.ExperimentalTime
 import kotlin.time.Instant
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -40,6 +39,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.transformLatest
@@ -64,6 +64,8 @@ data class RecordingsUiState(
 @AssistedInject
 class RecordingsViewModel(
     @Assisted private val cameraId: CameraId,
+    /** The event to open at; `null` for the last moments recorded. */
+    @Assisted private val at: Instant?,
     observeCamera: ObserveCameraUseCase,
     observeFootage: ObserveFootageUseCase,
     observeEvents: ObserveMotionEventsUseCase,
@@ -73,7 +75,7 @@ class RecordingsViewModel(
 ) : ViewModel() {
     private val timeline = MutableStateFlow<FootageTimeline?>(null)
     private val playback = MutableStateFlow<Playback?>(null)
-    private val saving = MutableStateFlow<Job?>(null)
+    private val saving = MutableStateFlow(false)
 
     private val _position = MutableStateFlow<Instant?>(null)
 
@@ -92,20 +94,26 @@ class RecordingsViewModel(
         playback,
         saving,
     ) { camera, timeline, events, playback, saving ->
-        RecordingsUiState(camera, timeline, events, playback?.playing == true, playback?.speed ?: 1, saving != null)
+        RecordingsUiState(camera, timeline, events, playback?.playing == true, playback?.speed ?: 1, saving)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), RecordingsUiState())
 
     /** The footage as a live picture: whatever is watching it sees the moment asked for, each time it looks. */
-    val picture: Flow<CameraFeed> = playback.filterNotNull().transformLatest { playback ->
+    val picture: Flow<CameraFeed> = flow {
+        // Looked at again after being away, it goes on from where it had got to.
+        playback.update { it?.copy(from = _position.value ?: it.from) }
         emitAll(
-            playFootage(
-                playback,
-                timeline = { timeline.value ?: FootageTimeline(emptyList()) },
-                read = { segment, from -> readFootage(segment, from) },
-                onPosition = { _position.value = it },
-                onSound = { _sound.tryEmit(it) },
-                onEnd = ::pause,
-            ),
+            playback.filterNotNull().transformLatest { playback ->
+                emitAll(
+                    playFootage(
+                        playback,
+                        timeline = { timeline.value ?: FootageTimeline(emptyList()) },
+                        read = { segment, from -> readFootage(segment, from) },
+                        onPosition = { _position.value = it },
+                        onSound = { _sound.tryEmit(it) },
+                        onEnd = ::pause,
+                    ),
+                )
+            },
         )
     }
 
@@ -115,7 +123,9 @@ class RecordingsViewModel(
                 timeline.value = footage
                 // Opens on the last moments recorded, which is most often what's being looked for.
                 val end = footage.end
-                if (playback.value == null && end != null) show(end - OPENS_BEFORE_END, playing = false)
+                // Not from before the last stretch, when that has only just started: nothing may have been recorded then.
+                val last = footage.stretches.lastOrNull()?.start
+                if (playback.value == null && end != null && last != null) show(at?.minus(EVENT_LEAD) ?: maxOf(last, end - OPENS_BEFORE_END), playing = at != null)
             }
         }
     }
@@ -166,17 +176,18 @@ class RecordingsViewModel(
         playback.update { it?.copy(from = _position.value ?: it.from, speed = SPEEDS[(SPEEDS.indexOf(it.speed) + 1) % SPEEDS.size]) }
     }
 
-    /** Saves [length] from the moment on screen as a video among the user's own. */
-    fun save(length: Duration) {
+    /** Saves [length] from [from] as a video among the user's own. */
+    fun save(length: Duration, from: Instant) {
         val camera = state.value.camera ?: return
         val footage = timeline.value ?: return
-        val from = _position.value ?: return
-        if (saving.value != null) return
-        saving.value = launchCatching {
+        if (!saving.compareAndSet(false, true)) return
+        launchCatching {
             try {
-                exportFootage(camera, footage, from, length)
+                // Near the end of a stretch, the last of it: a clip as long as was asked for, wherever there's that much.
+                val stretch = footage.stretches.firstOrNull { from in it }
+                exportFootage(camera, footage, if (stretch == null) from else minOf(from, stretch.endInclusive - length).coerceAtLeast(stretch.start), length)
             } finally {
-                saving.value = null
+                saving.value = false
             }
         }
     }
@@ -204,7 +215,7 @@ class RecordingsViewModel(
     @ManualViewModelAssistedFactoryKey
     @ContributesIntoMap(AppScope::class)
     interface Factory : ManualViewModelAssistedFactory {
-        fun create(cameraId: CameraId): RecordingsViewModel
+        fun create(cameraId: CameraId, at: Instant?): RecordingsViewModel
     }
 
     internal companion object {

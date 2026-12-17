@@ -1,6 +1,7 @@
 package io.github.tiper.vigil.feature.recordings
 
 import io.github.tiper.vigil.domain.model.CameraId
+import io.github.tiper.vigil.domain.model.FootageItem
 import io.github.tiper.vigil.domain.model.FootageSegment
 import io.github.tiper.vigil.domain.model.MotionEvent
 import io.github.tiper.vigil.domain.usecase.DeleteFootageUseCase
@@ -22,11 +23,14 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.ExperimentalTime
 import kotlin.time.Instant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -57,9 +61,10 @@ class RecordingsViewModelTest {
     fun tearDown() = Dispatchers.resetMain()
 
     /** The recordings of the door, watched as the screen would. */
-    private fun TestScope.recordings(): RecordingsViewModel {
+    private fun TestScope.recordings(openAt: Instant? = null): RecordingsViewModel {
         val viewModel = RecordingsViewModel(
             cameraId = door,
+            at = openAt,
             observeCamera = ObserveCameraUseCase(FakeCameras(camera("door"))),
             observeFootage = ObserveFootageUseCase(footage),
             observeEvents = ObserveMotionEventsUseCase(events),
@@ -80,6 +85,19 @@ class RecordingsViewModelTest {
     }
 
     @Test
+    fun opensOnAPictureWhenRecordingHasOnlyJustGoneOn() = runTest {
+        footage.segments.value += FootageSegment(door, at(600), 4.seconds, 1)
+        assertEquals(at(600), recordings().position.value)
+    }
+
+    @Test
+    fun opensPlayingJustBeforeTheEventItWasAskedFor() = runTest {
+        val recordings = recordings(openAt = at(20))
+        assertEquals(at(17), recordings.position.value)
+        assertTrue(recordings.state.value.playing)
+    }
+
+    @Test
     fun scrubbingWhilePlayingPicksPlayingBackUp() = runTest {
         val recordings = recordings()
         recordings.toggle()
@@ -92,6 +110,41 @@ class RecordingsViewModelTest {
 
         assertEquals(at(12), recordings.position.value)
         assertTrue(recordings.state.value.playing)
+    }
+
+    @Test
+    fun comingBackGoesOnFromWhereItHadGotTo() = runTest {
+        footage.items = flow {
+            emit(FootageItem.Picture(30.seconds, ByteArray(1)))
+            awaitCancellation()
+        }
+        val recordings = recordings(openAt = at(20))
+        val dispatcher = UnconfinedTestDispatcher(testScheduler)
+        backgroundScope.launch(dispatcher) { recordings.picture.collect {} }.cancel()
+        assertEquals(at(30), recordings.position.value)
+
+        backgroundScope.launch(dispatcher) { recordings.picture.collect {} }
+        assertEquals(listOf(17.seconds, 30.seconds), footage.reads)
+    }
+
+    @Test
+    fun aClipAskedForNearTheEndIsTheLastOfTheFootage() = runTest {
+        val recordings = recordings()
+        recordings.seek(at(55))
+        recordings.save(30.seconds, recordings.position.value!!)
+        recordings.seek(at(10))
+        recordings.save(30.seconds, recordings.position.value!!)
+        recordings.save(5.minutes, recordings.position.value!!)
+        assertEquals(listOf(30.seconds, 10.seconds, 0.seconds), footage.reads)
+    }
+
+    @Test
+    fun aClipNearTheEndOfAnEarlierStretchIsTheLastOfThatStretch() = runTest {
+        footage.segments.value += FootageSegment(door, at(600), 60.seconds, 1)
+        val recordings = recordings()
+        recordings.seek(at(55))
+        recordings.save(30.seconds, recordings.position.value!!)
+        assertEquals(listOf(30.seconds), footage.reads)
     }
 
     @Test

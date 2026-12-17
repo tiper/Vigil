@@ -20,6 +20,7 @@ import dev.zacsweers.metrox.viewmodel.LocalMetroViewModelFactory
 import io.github.tiper.vigil.di.AppGraph
 import io.github.tiper.vigil.domain.model.CameraId
 import io.github.tiper.vigil.feature.cameras.editor.CameraEditorScreen
+import io.github.tiper.vigil.feature.cameras.editor.EditorFold
 import io.github.tiper.vigil.feature.cameras.list.CameraListScreen
 import io.github.tiper.vigil.feature.settings.SettingsScreen
 import io.github.tiper.vigil.feature.cameras.wall.CameraWallScreen
@@ -40,6 +41,8 @@ import io.github.tiper.vigil.navigation.Route
 import io.github.tiper.vigil.ui.input.LastInputHost
 import io.github.tiper.vigil.ui.theme.VigilTheme
 import io.github.tiper.vigil.ui.window.LocalWindowLifecycle
+import kotlin.time.ExperimentalTime
+import kotlin.time.Instant
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 
@@ -73,6 +76,7 @@ private val opaqueToTouches = NavEntryDecorator<Route>(decorate = { entry ->
  *
  * @param cameraRequests camera ids to open, e.g. from a tapped notification.
  */
+@OptIn(ExperimentalTime::class)
 @Composable
 fun App(graph: AppGraph, cameraRequests: Flow<String> = emptyFlow()) {
     CompositionLocalProvider(
@@ -132,6 +136,7 @@ fun App(graph: AppGraph, cameraRequests: Flow<String> = emptyFlow()) {
                                         CameraEditorScreen(
                                             cameraId = route.cameraId,
                                             found = route.found,
+                                            at = route.at,
                                             onDone = { backStack.removeLastOrNull() },
                                             onSaved = {
                                                 backStack.removeLastOrNull()
@@ -155,7 +160,8 @@ fun App(graph: AppGraph, cameraRequests: Flow<String> = emptyFlow()) {
                                     entry<Route.Recordings> { route ->
                                         RecordingsScreen(
                                             cameraId = route.cameraId,
-                                            onEditCamera = { backStack.open(route, Route.CameraEditor(route.cameraId)) },
+                                            at = route.at?.let(Instant::fromEpochMilliseconds),
+                                            onEditCamera = { backStack.open(route, Route.CameraEditor(route.cameraId, at = EditorFold.Recording)) },
                                             onBack = { backStack.removeLastOrNull() },
                                         )
                                     }
