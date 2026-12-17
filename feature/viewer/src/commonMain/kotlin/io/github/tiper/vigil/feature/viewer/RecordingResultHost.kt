@@ -3,8 +3,10 @@ package io.github.tiper.vigil.feature.viewer
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -19,6 +21,8 @@ import io.github.tiper.vigil.feature.viewer.resources.Res
 import io.github.tiper.vigil.feature.viewer.resources.recording_saved
 import io.github.tiper.vigil.feature.viewer.resources.recording_stopped_full
 import io.github.tiper.vigil.feature.viewer.resources.save_failed
+import io.github.tiper.vigil.feature.viewer.resources.video_gone
+import io.github.tiper.vigil.feature.viewer.resources.watch_saved
 import io.github.tiper.vigil.ui.media.describe
 import org.jetbrains.compose.resources.getString
 
@@ -26,16 +30,18 @@ import org.jetbrains.compose.resources.getString
  * Shows [content] and says how recordings ended. It sits above the screens, since leaving the
  * viewer is one way to end a recording.
  *
+ * @param onPlay shows what a recording was saved as, and says whether it could.
  * @param overViewer the viewer is showing: stay clear of its controls.
+ * @param overRecordings the recordings are, whose controls stack as high either way up.
  */
 @Composable
-fun RecordingResultHost(results: RecordingResults, overViewer: Boolean, content: @Composable () -> Unit) {
+fun RecordingResultHost(results: RecordingResults, onPlay: suspend (fileName: String) -> Boolean, overViewer: Boolean, overRecordings: Boolean, content: @Composable () -> Unit) {
     val haptics = LocalHapticFeedback.current
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(results) {
         results.results.collect { result ->
             if (result is RecordingResult.Failed) haptics.performHapticFeedback(HapticFeedbackType.Reject)
-            snackbarHostState.showSnackbar(
+            val chosen = snackbarHostState.showSnackbar(
                 when (result) {
                     is RecordingResult.Saved -> getString(
                         if (result.storageFull) Res.string.recording_stopped_full else Res.string.recording_saved,
@@ -43,12 +49,17 @@ fun RecordingResultHost(results: RecordingResults, overViewer: Boolean, content:
                     )
                     RecordingResult.Failed -> getString(Res.string.save_failed)
                 },
+                actionLabel = if (result is RecordingResult.Saved) getString(Res.string.watch_saved) else null,
+                duration = SnackbarDuration.Short,
             )
+            if (chosen == SnackbarResult.ActionPerformed && result is RecordingResult.Saved && !onPlay(result.media.fileName)) {
+                snackbarHostState.showSnackbar(getString(Res.string.video_gone))
+            }
         }
     }
     BoxWithConstraints {
         content()
-        val raised = overViewer && maxHeight > maxWidth
+        val raised = overRecordings || (overViewer && maxHeight > maxWidth)
         SnackbarHost(
             hostState = snackbarHostState,
             modifier = Modifier.align(Alignment.BottomCenter).clearOfBottomControls(raised),

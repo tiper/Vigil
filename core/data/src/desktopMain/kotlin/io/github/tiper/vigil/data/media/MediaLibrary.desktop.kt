@@ -9,7 +9,7 @@ import kotlinx.io.Buffer
 import kotlinx.io.RawSink
 import kotlinx.io.files.Path
 
-internal actual fun createMediaLibrary(context: PlatformContext): MediaLibrary = DesktopMediaLibrary()
+internal actual fun createMediaLibrary(context: PlatformContext, onVideoClosed: () -> Unit): MediaLibrary = DesktopMediaLibrary()
 
 /** ~/Pictures/Vigil and ~/Movies/Vigil (~/Videos/Vigil outside macOS). */
 private class DesktopMediaLibrary : MediaLibrary {

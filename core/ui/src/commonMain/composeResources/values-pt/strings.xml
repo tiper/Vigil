@@ -55,7 +55,14 @@
     <string name="all_cameras">Todas</string>
     <string name="notifications_off">As notificações do Vigil estão desativadas, por isso os alertas só aparecem com a app aberta.</string>
     <string name="notifications_turn_on">Ativar</string>
+    <string name="video_unplayable">Este dispositivo não consegue reproduzir este vídeo</string>
+    <string name="video_unplayable_body">Está guardado no formato que a câmara enviou. Um leitor como o VLC, num computador, consegue mostrá-lo.</string>
+    <string name="video_unplayable_open">Está guardado no formato que a câmara enviou. Outra app, como o VLC, pode conseguir mostrá-lo.</string>
+    <string name="video_open_elsewhere">Abrir noutra app</string>
     <string name="alerts_while_open">Os alertas só chegam com o Vigil aberto: o iOS para-o pouco depois de sair.</string>
     <string name="fold_open">Expandido</string>
     <string name="fold_closed">Recolhido</string>
+    <string name="video_play">Reproduzir</string>
+    <string name="video_pause">Pausa</string>
+    <string name="video_position">Posição no vídeo</string>
 </resources>

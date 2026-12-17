@@ -82,4 +82,6 @@
     <string name="ptz_preset_delete_confirm">Eliminar</string>
     <string name="ptz_preset_save_confirm">Guardar</string>
     <string name="recordings">Gravações</string>
+    <string name="watch_saved">Ver</string>
+    <string name="video_gone">Esse vídeo já não está disponível</string>
 </resources>

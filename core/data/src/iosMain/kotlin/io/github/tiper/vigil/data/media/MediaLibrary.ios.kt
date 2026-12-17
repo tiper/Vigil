@@ -12,13 +12,16 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.io.RawSink
 import kotlinx.io.files.Path
 import platform.AVFoundation.AVPlayer
+import platform.AVFoundation.pause
 import platform.AVFoundation.play
 import platform.AVKit.AVPlayerViewController
 import platform.Foundation.NSData
 import platform.Foundation.NSDocumentDirectory
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSFileSystemFreeSize
+import platform.Foundation.NSNotificationCenter
 import platform.Foundation.NSNumber
+import platform.Foundation.NSOperationQueue
 import platform.Foundation.NSTemporaryDirectory
 import platform.Foundation.NSURL
 import platform.Foundation.NSURLIsExcludedFromBackupKey
@@ -28,16 +31,18 @@ import platform.Photos.PHAssetCreationRequest
 import platform.Photos.PHAssetResourceTypePhoto
 import platform.Photos.PHPhotoLibrary
 import platform.UIKit.UIApplication
+import platform.UIKit.UIApplicationDidEnterBackgroundNotification
+import platform.darwin.NSObjectProtocol
 import platform.darwin.dispatch_async
 import platform.darwin.dispatch_get_main_queue
 
-internal actual fun createMediaLibrary(context: PlatformContext): MediaLibrary = IosMediaLibrary()
+internal actual fun createMediaLibrary(context: PlatformContext, onVideoClosed: () -> Unit): MediaLibrary = IosMediaLibrary(onVideoClosed)
 
 /**
  * Snapshots go to Photos. Recordings go to the app's Documents folder, which the Files app shows
  * under "Vigil".
  */
-private class IosMediaLibrary : MediaLibrary {
+private class IosMediaLibrary(private val onVideoClosed: () -> Unit) : MediaLibrary {
     override val supportsRecording = true
 
     @OptIn(ExperimentalForeignApi::class, BetaInteropApi::class)
@@ -69,7 +74,7 @@ private class IosMediaLibrary : MediaLibrary {
         dispatch_async(dispatch_get_main_queue()) {
             var top = UIApplication.sharedApplication.keyWindow?.rootViewController
             while (top?.presentedViewController != null) top = top?.presentedViewController
-            val player = AVPlayerViewController().apply { setPlayer(AVPlayer(uRL = NSURL.fileURLWithPath(path))) }
+            val player = VideoPlayer(onVideoClosed).apply { setPlayer(AVPlayer(uRL = NSURL.fileURLWithPath(path))) }
             top?.presentViewController(player, animated = true) { player.player?.play() }
         }
         return true
@@ -101,4 +106,30 @@ private class IosMediaLibrary : MediaLibrary {
     @OptIn(ExperimentalForeignApi::class)
     private fun documents(): String =
         NSFileManager.defaultManager.URLForDirectory(NSDocumentDirectory, NSUserDomainMask, null, true, null)!!.path!!
+}
+
+/** Plays one video, until it's closed or Vigil is left: coming back goes through the app lock, which can't cover this. */
+private class VideoPlayer(private val onClosed: () -> Unit) : AVPlayerViewController(nibName = null, bundle = null) {
+    private var leaving: NSObjectProtocol? = null
+
+    override fun viewDidAppear(animated: Boolean) {
+        super.viewDidAppear(animated)
+        if (leaving != null) return
+        leaving = NSNotificationCenter.defaultCenter.addObserverForName(UIApplicationDidEnterBackgroundNotification, null, NSOperationQueue.mainQueue) {
+            dismissViewControllerAnimated(false, completion = null)
+        }
+    }
+
+    override fun viewWillDisappear(animated: Boolean) {
+        super.viewWillDisappear(animated)
+        // Before Vigil's own screen appears again, which is when the lock decides.
+        onClosed()
+    }
+
+    override fun viewDidDisappear(animated: Boolean) {
+        super.viewDidDisappear(animated)
+        leaving?.let(NSNotificationCenter.defaultCenter::removeObserver)
+        leaving = null
+        player?.pause()
+    }
 }

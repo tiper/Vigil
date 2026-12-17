@@ -95,7 +95,9 @@ fun App(graph: AppGraph, cameraRequests: Flow<String> = emptyFlow()) {
                     ) {
                         RecordingResultHost(
                             results = graph.recordingResults,
+                            onPlay = { graph.playVideo(it) },
                             overViewer = backStack.lastOrNull() is Route.CameraViewer,
+                            overRecordings = backStack.lastOrNull() is Route.Recordings,
                         ) {
                             NavDisplay(
                                 backStack = backStack,

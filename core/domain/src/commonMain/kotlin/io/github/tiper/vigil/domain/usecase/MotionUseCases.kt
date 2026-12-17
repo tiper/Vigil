@@ -63,6 +63,12 @@ class PlayMotionClipUseCase(private val media: MediaRepository) {
     suspend operator fun invoke(event: MotionEvent): Boolean = event.clip?.let { media.playVideo(it) } == true
 }
 
+/** Plays a video saved under this name. @return `false` if it has gone, or nothing here can play it. */
+@Inject
+class PlayVideoUseCase(private val media: MediaRepository) {
+    suspend operator fun invoke(fileName: String): Boolean = media.playVideo(fileName)
+}
+
 @Inject
 class RestoreMotionEventsUseCase(private val repository: MotionEventRepository) {
     suspend operator fun invoke(events: List<MotionEvent>) = repository.restore(events)

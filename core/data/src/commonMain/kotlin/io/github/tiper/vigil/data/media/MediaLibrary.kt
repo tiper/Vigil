@@ -44,4 +44,5 @@ internal interface Scratch {
     fun delete()
 }
 
-internal expect fun createMediaLibrary(context: PlatformContext): MediaLibrary
+/** @param onVideoClosed called when a video that played over Vigil, where it plays in the same window, has gone. */
+internal expect fun createMediaLibrary(context: PlatformContext, onVideoClosed: () -> Unit): MediaLibrary
