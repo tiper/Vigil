@@ -51,5 +51,8 @@ data class Credentials(
     val password: String,
 )
 
-/** The groups these cameras are in, by name. */
-fun List<Camera>.groups(): List<String> = mapNotNull { it.group }.distinct().sortedBy { it.lowercase() }
+/** The groups these cameras are in: in [order], and after it, by name, the ones it doesn't have. */
+fun List<Camera>.groups(order: List<String>): List<String> {
+    val byName = mapNotNull { it.group }.distinct().sortedBy { it.lowercase() }
+    return order.filter { it in byName } + (byName - order)
+}

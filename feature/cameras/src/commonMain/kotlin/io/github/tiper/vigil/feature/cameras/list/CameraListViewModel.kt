@@ -18,6 +18,7 @@ import io.github.tiper.vigil.domain.model.forPreview
 import io.github.tiper.vigil.domain.usecase.DeleteCameraUseCase
 import io.github.tiper.vigil.domain.usecase.HearsSoundUseCase
 import io.github.tiper.vigil.domain.usecase.MoveCameraUseCase
+import io.github.tiper.vigil.domain.usecase.MoveGroupUseCase
 import io.github.tiper.vigil.domain.usecase.ObserveCameraFeedUseCase
 import io.github.tiper.vigil.domain.usecase.ObserveCameraWallUseCase
 import io.github.tiper.vigil.domain.usecase.ObserveMotionEventsUseCase
@@ -54,6 +55,7 @@ class CameraListViewModel(
     private val moveCamera: MoveCameraUseCase,
     private val setGridLayout: SetGridLayoutUseCase,
     private val selectGroup: SelectGroupUseCase,
+    private val moveGroup: MoveGroupUseCase,
     private val observePreviewStats: ObservePreviewStatsUseCase,
     observeEvents: ObserveMotionEventsUseCase,
     hearsSound: HearsSoundUseCase,
@@ -117,6 +119,10 @@ class CameraListViewModel(
 
     fun selectGroup(group: String?) {
         launchCatching { selectGroup.invoke(group) }
+    }
+
+    fun placeGroup(group: String, index: Int) {
+        launchCatching { moveGroup(group, index) }
     }
 }
 

@@ -23,7 +23,7 @@ class ObserveCameraWallUseCase(
 
     operator fun invoke(): Flow<CameraWall> =
         combine(cameras.observeCameras(), settings.observeViewSettings()) { all, settings ->
-            val groups = all.groups()
+            val groups = all.groups(settings.groupOrder)
             // A group that no longer has cameras falls back to "all".
             val group = settings.group?.takeIf { it in groups }
             CameraWall(

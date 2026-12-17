@@ -27,22 +27,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onKeyEvent
-import androidx.compose.ui.input.key.type
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.PointerEventType
-import androidx.compose.ui.input.pointer.isSecondaryPressed
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -140,10 +129,7 @@ internal fun CameraTile(
         modifier = modifier
             .scale(scale)
             .focusHighlight(CardDefaults.shape)
-            .onKeyEvent { event ->
-                (event.key == Key.Menu).also { if (it && event.type == KeyEventType.KeyUp) onMenu(true) }
-            }
-            .onSecondaryClick { onMenu(true) }
+            .opensMenu { onMenu(true) }
             .semantics {
                 contentDescription = spoken
                 customActions = buildList {
@@ -228,22 +214,6 @@ internal fun CameraTile(
                         Icon(VigilIcons.More, contentDescription = stringResource(CoreRes.string.more_options))
                     }
                     menu()
-                }
-            }
-        }
-    }
-}
-
-/** A mouse's other button. */
-private fun Modifier.onSecondaryClick(onClick: () -> Unit): Modifier = composed {
-    val click by rememberUpdatedState(onClick)
-    pointerInput(Unit) {
-        awaitPointerEventScope {
-            while (true) {
-                val event = awaitPointerEvent(PointerEventPass.Initial)
-                if (event.type == PointerEventType.Press && event.buttons.isSecondaryPressed) {
-                    event.changes.forEach { it.consume() }
-                    click()
                 }
             }
         }

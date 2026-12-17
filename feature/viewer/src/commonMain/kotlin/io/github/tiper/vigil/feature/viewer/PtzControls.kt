@@ -72,6 +72,7 @@ import io.github.tiper.vigil.feature.viewer.resources.ptz_zoom_in
 import io.github.tiper.vigil.feature.viewer.resources.ptz_zoom_out
 import io.github.tiper.vigil.ui.focus.focusHighlight
 import io.github.tiper.vigil.ui.icons.VigilIcons
+import io.github.tiper.vigil.ui.input.isOk
 import io.github.tiper.vigil.ui.theme.VigilColors
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineScope

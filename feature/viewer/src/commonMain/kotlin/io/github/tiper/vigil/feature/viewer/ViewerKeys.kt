@@ -23,6 +23,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.tiper.vigil.domain.model.CameraId
 import io.github.tiper.vigil.domain.model.PtzPreset
 import io.github.tiper.vigil.domain.model.PtzVelocity
+import io.github.tiper.vigil.ui.input.isOk
 import kotlin.math.abs
 import kotlin.math.sign
 import kotlinx.coroutines.CoroutineScope
@@ -73,9 +74,6 @@ internal fun Modifier.switchCameraOnSwipe(
 
 private val SWIPE_THRESHOLD = 64.dp
 private const val SWIPE_OUT_MILLIS = 160
-
-/** OK on a remote, or Enter. */
-internal val KeyEvent.isOk: Boolean get() = key == Key.DirectionCenter || key == Key.Enter || key == Key.NumPadEnter
 
 internal val KeyEvent.isZoomIn: Boolean
     get() = key == Key.Plus || key == Key.NumPadAdd || key == Key.Equals || key == Key.ChannelUp || key == Key.ZoomIn
