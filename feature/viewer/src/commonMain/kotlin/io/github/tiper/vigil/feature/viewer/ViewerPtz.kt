@@ -71,7 +71,7 @@ class ViewerPtz internal constructor(
         .distinctUntilChanged { a, b -> a.onvif == b.onvif && a.webPtz == b.webPtz && a.credentials == b.credentials }
         .transformLatest { camera ->
             emit(false)
-            hasPicture.first { it }
+            if (useCase.asksAboutZoom(camera)) hasPicture.first { it }
             // One that's slow to wake is asked again.
             repeat(ZOOM_TRIES) {
                 catching { useCase.canZoom(camera) }.onSuccess { answer ->

@@ -8,6 +8,8 @@ import io.github.tiper.vigil.domain.model.LightLevel
 import io.github.tiper.vigil.domain.model.OnvifBinding
 import io.github.tiper.vigil.domain.model.SoundSensitivity
 import io.github.tiper.vigil.domain.model.StreamSource
+import io.github.tiper.vigil.domain.model.WebPtz
+import io.github.tiper.vigil.domain.model.WebPtzBrand
 import io.github.tiper.vigil.domain.usecase.CameraControlsUseCase
 import io.github.tiper.vigil.domain.usecase.CameraInfoUseCase
 import io.github.tiper.vigil.domain.usecase.CameraSpeakerUseCase
@@ -142,6 +144,15 @@ class CameraViewerViewModelTest {
 
         feeds.feed = flowOf(CameraFeed.Frame(byteArrayOf(1)))
         backgroundScope.launch { viewer.feed.collect {} }
+        runCurrent()
+        assertTrue(viewer.ptz.canZoom.value)
+    }
+
+    @Test
+    fun aCameraTurnedThroughItsWebPageZoomsWithoutItsPicture() = runTest {
+        cameras.cameras.value = listOf(camera("a").copy(webPtz = WebPtz(WebPtzBrand.entries.first(), "http://192.0.2.5/")))
+        val viewer = viewer()
+        backgroundScope.launch { viewer.ptz.canZoom.collect {} }
         runCurrent()
         assertTrue(viewer.ptz.canZoom.value)
     }

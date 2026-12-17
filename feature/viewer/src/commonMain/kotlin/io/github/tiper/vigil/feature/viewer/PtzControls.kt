@@ -21,6 +21,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -150,11 +151,15 @@ private fun Modifier.above() = layout { measurable, _ ->
 }
 
 /** A short move for assistive technology, where nothing can be held down. */
-private fun CoroutineScope.nudge(velocity: PtzVelocity, onMove: (PtzVelocity) -> Unit, onStop: () -> Unit): Boolean {
+internal fun CoroutineScope.nudge(velocity: PtzVelocity, onMove: (PtzVelocity) -> Unit, onStop: () -> Unit): Boolean {
     launch {
         onMove(velocity)
-        delay(NUDGE)
-        onStop()
+        try {
+            delay(NUDGE)
+        } finally {
+            // What was pressed can go before the camera has stopped.
+            onStop()
+        }
     }
     return true
 }
@@ -179,6 +184,8 @@ private fun HoldButton(
     var pressed by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(if (pressed) 0.9f else 1f)
     val description = stringResource(label)
+    // The button can go while a key holds it, and that key's release with it.
+    DisposableEffect(Unit) { onDispose { if (pressed) stop() } }
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier

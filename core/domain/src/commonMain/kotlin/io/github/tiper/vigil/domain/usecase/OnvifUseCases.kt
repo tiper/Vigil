@@ -76,6 +76,9 @@ class PtzUseCase(private val onvif: OnvifRepository, private val web: WebPtzRepo
     /** Whether the camera's lens zooms, which many that turn don't. Web interfaces have no common way to ask, so those are taken to. */
     suspend fun canZoom(camera: Camera): Boolean = camera.onvifPtz?.let { onvif.canZoom(it, camera.credentials) } ?: (camera.webPtz != null)
 
+    /** Whether [canZoom] has to ask the camera itself. */
+    fun asksAboutZoom(camera: Camera): Boolean = camera.onvifPtz != null
+
     /** @param velocity the direction as seen on screen, which a turned picture changes for the camera. */
     suspend fun move(camera: Camera, velocity: PtzVelocity) {
         val toCamera = camera.orientation.toCamera(velocity)
