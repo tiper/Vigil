@@ -350,7 +350,7 @@ private suspend fun decode(
 /** What every view decoding every picture shares; `null` where the device doesn't say what its decoder manages. */
 private val decodeBudget: DecodeBudget? by lazy {
     runCatching { decodeCapacity() }
-        .onFailure { Log.w(TAG, "No word on what this device's decoder manages: grid tiles on full streams show keyframes", it) }
+        .onFailure { Log.w(TAG, "No word on what this device's decoder manages: grid tiles on streams bigger than 960x540 show keyframes", it) }
         .getOrNull()
         ?.let { capacity ->
             Log.d(TAG, "This device's H.264 decoder gets through $capacity blocks a second")

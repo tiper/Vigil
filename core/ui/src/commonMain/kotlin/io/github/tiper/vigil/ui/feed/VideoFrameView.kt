@@ -29,8 +29,8 @@ internal expect fun VideoFrameView(
     grabber: PictureGrabber,
     onPicture: () -> Unit,
     /**
-     * Whether to show every picture; otherwise, on Android, every picture while the decoder has
-     * room for it, and a keyframe now and then when it hasn't. Elsewhere every picture is shown.
+     * Whether to show every picture; otherwise, on Android, every picture while they're small or the
+     * decoder has room for it, and a keyframe now and then when it hasn't. Elsewhere every picture is shown.
      */
     smooth: Boolean,
     modifier: Modifier = Modifier,

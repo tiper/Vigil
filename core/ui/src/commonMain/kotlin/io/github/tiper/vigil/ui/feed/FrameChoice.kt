@@ -63,9 +63,11 @@ internal class DecodeBudget(val capacity: Long) {
 
 /**
  * Which of a stream's frames a view decodes. A [smooth] one decodes them all. One that isn't, a
- * grid tile on a camera's full stream, decodes every frame while the budget for its codec, [budgetFor], has room for that and a
+ * grid tile, does too while its pictures are small, as the streams made for grids are. Of bigger
+ * ones it decodes every frame while the budget for its codec, [budgetFor], has room for that and a
  * keyframe now and then otherwise, so that a weak phone still has decoding left for the rest of the
- * grid. Not thread-safe: one per decoding loop.
+ * grid. It goes by the pictures that come, as a phone camera that can't make a smaller stream sends
+ * grids its whole one. Not thread-safe: one per decoding loop.
  */
 internal class FrameChoice(private val smooth: Boolean, private val budgetFor: (VideoCodec) -> DecodeBudget?) {
     constructor(smooth: Boolean, budget: DecodeBudget?) : this(smooth, { budget })
@@ -90,15 +92,19 @@ internal class FrameChoice(private val smooth: Boolean, private val budgetFor: (
     /** The decoder failed decoding every frame: the device has less room than it says. */
     private var refused = false
 
-    /** Whether every frame is decoded now. */
-    val everyFrame: Boolean get() = smooth || share != null
+    /** Whether every frame is decoded whatever the room. */
+    private val always: Boolean get() = smooth || blocks in 1..SMALL_BLOCKS
 
-    /** A decoder started for pictures [width] by [height]: a view that must show every one asks for its share now. */
+    /** Whether every frame is decoded now. */
+    val everyFrame: Boolean get() = always || share != null
+
+    /** A decoder started for pictures [width] by [height]: a view that shows every one, room or not, takes its share now. */
     fun started(width: Int, height: Int) {
-        blocks = ((width + 15) / 16).toLong() * ((height + 15) / 16)
-        val cost = blocks * (fps ?: ASSUMED_FPS)
-        val held = share
-        if (held != null) held.resize(cost) else if (smooth) share = budget?.take(cost)
+        val size = ((width + 15) / 16).toLong() * ((height + 15) / 16)
+        // A share is for pictures of one size: others ask for theirs anew.
+        if (size != blocks) close()
+        blocks = size
+        if (always && share == null) share = budget?.take(blocks * (fps ?: ASSUMED_FPS))
     }
 
     fun next(frame: VideoFrame): Next {
@@ -112,7 +118,7 @@ internal class FrameChoice(private val smooth: Boolean, private val budgetFor: (
             if (blocks > 0) share?.resize(blocks * measured)
         }
         // Checked once a second, as the rate is measured: what was spared is taken back.
-        if (measured != null && !smooth && budget?.overSpent == true) close()
+        if (measured != null && !always && budget?.overSpent == true) close()
         if (everyFrame) return Next.Decode
         // Asked once a second, as the rate is measured, rather than at the next keyframe, which
         // can be ten seconds off: the latest one is still at hand to start again from, unless
@@ -127,7 +133,7 @@ internal class FrameChoice(private val smooth: Boolean, private val budgetFor: (
 
     /** The decoder failed. If it was decoding every frame by choice, that's over. */
     fun failed() {
-        if (smooth || share == null) return
+        if (always || share == null) return
         refused = true
         close()
     }
@@ -140,6 +146,9 @@ internal class FrameChoice(private val smooth: Boolean, private val budgetFor: (
     private companion object {
         /** Until a stream is measured, what most cameras send at most. */
         const val ASSUMED_FPS = 30
+
+        /** Pictures up to 960 by 540, in blocks, are small: even a weak phone decodes a few such streams at once. */
+        const val SMALL_BLOCKS = 60L * 34
     }
 }
 

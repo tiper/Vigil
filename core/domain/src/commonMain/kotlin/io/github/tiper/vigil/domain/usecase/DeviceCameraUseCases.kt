@@ -64,8 +64,9 @@ class AnnounceDeviceCameraUseCase(
 ) {
     /**
      * @param address where the stream is now, from [io.github.tiper.vigil.domain.model.deviceCameraAddress].
-     * @param preview where its smaller stream is, which grids show instead; every device paired
-     * with this one is told, so none of them decodes the whole picture for a tile.
+     * @param preview where its stream for grids is, smaller where it can make both at once; every
+     * device paired with this one is told, so none of them decodes the whole picture for a tile
+     * when it needn't.
      * @param name what to call the camera when it's new. One that's there keeps its name, and
      * whatever else was set up for it on any device.
      * @param onvif where its ONVIF side is, from [io.github.tiper.vigil.domain.model.deviceCameraOnvif]:

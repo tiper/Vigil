@@ -114,7 +114,7 @@ fun CameraFeedView(
     onStatus: ((FeedStatus?) -> Unit)? = null,
     grabber: PictureGrabber? = null,
     pictureKey: String? = null,
-    /** Whether every picture is shown, or on Android only while the decoder has room, and a keyframe now and then otherwise: all a weak device can spare for a grid. */
+    /** Whether every picture is shown, or on Android those of a big stream only while the decoder has room, and a keyframe now and then otherwise: all a weak device can spare for a grid. */
     smooth: Boolean = true,
     /** Told what keeps the camera from showing anything, or `null`, for a screen that says so itself: then a sign is all that's shown here. */
     onFailure: ((FeedFailure?) -> Unit)? = null,

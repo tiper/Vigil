@@ -81,9 +81,9 @@ internal class CameraStream(
     private val lens: () -> CameraCapabilities.Lens?,
     /** How it streams, once known: the nearest the lens and its encoder manage to what was asked. */
     private val onStreaming: (DeviceCameraMode) -> Unit,
-    /** Where the smaller stream goes, for grids; `null` on a device that serves only the one. */
+    /** Where the stream for grids goes: the smaller one, or the whole one where the camera or its encoders only manage that. */
     private val preview: RtspServer? = null,
-    /** Whether anyone is watching the smaller stream: it costs nothing while nobody is. */
+    /** Whether anyone is watching the stream for grids: a smaller one costs nothing while nobody is. */
     private val previewWanted: () -> Boolean = { false },
 ) {
     @Volatile
@@ -148,9 +148,9 @@ internal class CameraStream(
         encoder?.requestKeyframe()
     }
 
-    /** The same for the smaller stream, which has an encoder of its own. */
+    /** The same for grids, from whichever encoder makes their pictures. */
     fun requestPreviewKeyframe() {
-        previewEncoder?.requestKeyframe()
+        (previewEncoder ?: encoder)?.requestKeyframe()
     }
 
     /**
@@ -173,6 +173,7 @@ internal class CameraStream(
         var meter: ImageReader? = null
         var stillReader: ImageReader? = null
         var smaller: EncoderInput? = null
+        val outlet = StreamOutlet(server)
         try {
             val manager = context.getSystemService(CameraManager::class.java)
             val found = lens() ?: throw CameraUnavailableException("The cameras can't be asked about")
@@ -213,7 +214,7 @@ internal class CameraStream(
                 val (width, height, frameRate) = mode
                 untried = untried.filter { it.pixels < mode.pixels }
                 try {
-                    input = opened.start(server, mode, broken, handler)
+                    input = opened.start(outlet, mode, broken, handler)
                 } catch (e: RuntimeException) { // MediaCodec.CodecException, or a size it won't take.
                     Log.w(TAG, "The encoder won't take ${width}x$height", e)
                     // One that's gone for good takes no smaller size either.
@@ -250,6 +251,8 @@ internal class CameraStream(
                         stillReader = null
                         smaller?.let {
                             it.release()
+                            // Stopped first: otherwise its last output could reach grids after the whole stream's.
+                            runCatching { it.codec.stop() }
                             runCatching { it.codec.release() }
                         }
                         smaller = null
@@ -267,6 +270,7 @@ internal class CameraStream(
             }
             val (mode, session) = streaming
             encoder = codec
+            if (smaller == null) preview?.let(outlet::serveToo)
             val control = ExposureControl(
                 settings, characteristics, camera, session, input!!.surface, meter, longExposure, mode.frameRate, handler,
                 light = { light },
@@ -328,7 +332,7 @@ internal class CameraStream(
                 return null
             }
             try {
-                val input = opened.start(server, mode, broken, handler)
+                val input = opened.start(StreamOutlet(server), mode, broken, handler)
                 Log.i(TAG, "Grids are served ${mode.width}x${mode.height} at ${mode.frameRate} a second")
                 return input
             } catch (e: RuntimeException) { // MediaCodec.CodecException, or a size it won't take.
@@ -340,8 +344,8 @@ internal class CameraStream(
     }
 
     /** Starts the encoder on pictures as [mode] has them, and gives what the camera draws them on. */
-    private fun OpenedEncoder<MediaCodec>.start(server: RtspServer, mode: DeviceCameraMode, broken: CompletableDeferred<Nothing>, handler: Handler): EncoderInput {
-        codec.setCallback(EncoderOutput(server, broken), handler)
+    private fun OpenedEncoder<MediaCodec>.start(outlet: StreamOutlet, mode: DeviceCameraMode, broken: CompletableDeferred<Nothing>, handler: Handler): EncoderInput {
+        codec.setCallback(EncoderOutput(outlet, broken), handler)
         codec.configure(format(mode, paced = encoder.software), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
         val input = EncoderInput(codec, redraws = encoder.software, mode, broken::fail)
         try {

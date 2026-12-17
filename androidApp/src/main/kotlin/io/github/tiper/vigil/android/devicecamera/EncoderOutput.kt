@@ -3,15 +3,14 @@ package io.github.tiper.vigil.android.devicecamera
 import android.media.MediaCodec
 import android.media.MediaFormat
 import android.os.Bundle
-import io.github.tiper.vigil.rtsp.server.RtspServer
 import io.github.tiper.vigil.video.NalType
 import io.github.tiper.vigil.video.nalType
 import io.github.tiper.vigil.video.splitAnnexB
 import java.nio.ByteBuffer
 import kotlinx.coroutines.CompletableDeferred
 
-/** Hands what the encoder makes to [server], on the camera's thread; what goes wrong completes [broken]. */
-internal class EncoderOutput(private val server: RtspServer, private val broken: CompletableDeferred<Nothing>) : MediaCodec.Callback() {
+/** Hands what the encoder makes to [outlet], on the camera's thread; what goes wrong completes [broken]. */
+internal class EncoderOutput(private val outlet: StreamOutlet, private val broken: CompletableDeferred<Nothing>) : MediaCodec.Callback() {
     /** From the camera's clock, which starts wherever, to the time of day, which viewers line sound up by. */
     private var clockOffset = Long.MIN_VALUE
     private val keyframes = Keyframes()
@@ -31,7 +30,7 @@ internal class EncoderOutput(private val server: RtspServer, private val broken:
                 } else {
                     if (clockOffset == Long.MIN_VALUE) clockOffset = System.currentTimeMillis() * 1000 - info.presentationTimeUs
                     val keyframe = info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME != 0
-                    server.videoFrame(nals, info.presentationTimeUs + clockOffset, keyframe)
+                    outlet.videoFrame(nals, info.presentationTimeUs + clockOffset, keyframe)
                     if (keyframes.late(info.presentationTimeUs, keyframe)) codec.requestKeyframe()
                 }
             }
@@ -52,7 +51,7 @@ internal class EncoderOutput(private val server: RtspServer, private val broken:
     private fun learn(nals: List<ByteArray>) {
         val sps = nals.firstOrNull { it.nalType == NalType.SPS } ?: return
         val pps = nals.firstOrNull { it.nalType == NalType.PPS } ?: return
-        server.parameterSets(sps, pps)
+        outlet.parameterSets(sps, pps)
     }
 
     /** The NAL units in [size] bytes from [offset], each a copy of its own. */
