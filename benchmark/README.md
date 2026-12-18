@@ -6,7 +6,7 @@ How long Vigil makes people wait, so that a slowdown shows in numbers before any
 python3 tools/measure-speed.py
 ```
 
-It needs ffmpeg, `adb` on the PATH, and one device or emulator with Android 10 or newer, unlocked. With more than one connected, name it in `ANDROID_SERIAL`. It takes about six minutes, plus the first build.
+It needs ffmpeg, `adb` on the PATH, and one device or emulator with Android 10 or newer, unlocked. With more than one connected, name it in `ANDROID_SERIAL`. It takes about six minutes, plus the first build. Once Vigil is built, if the computer's or the device's 1-minute load average reaches its number of processors, it waits up to five minutes for that to drop, then measures anyway with a warning.
 
 | Measurement | From | To |
 |---|---|---|
