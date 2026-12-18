@@ -7,10 +7,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
@@ -21,6 +19,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.tiper.vigil.domain.model.CameraId
 import io.github.tiper.vigil.domain.model.PtzPreset
 import io.github.tiper.vigil.domain.model.PtzVelocity
@@ -87,33 +86,50 @@ internal val KeyEvent.isZoomOut: Boolean
 /**
  * D-pad / arrow keys pan and tilt, +/- and channel keys zoom, for as long as the key is held.
  * Key repeats are ignored so a held key sends a single move.
+ *
+ * @param zooms whether the camera does; the zoom keys are left alone where it doesn't.
  */
 @Composable
-internal fun Modifier.ptzKeys(onMove: (PtzVelocity) -> Unit, onStop: () -> Unit): Modifier {
+internal fun Modifier.ptzKeys(zooms: Boolean, onMove: (PtzVelocity) -> Unit, onStop: () -> Unit): Modifier {
     val move by rememberUpdatedState(onMove)
     val stop by rememberUpdatedState(onStop)
-    var held by remember { mutableStateOf<Key?>(null) }
+    val held = remember { HeldMove({ move(it) }, { stop() }) }
     return onKeyEvent { event ->
         val velocity = when {
             event.key == Key.DirectionUp -> PtzVelocity(tilt = PTZ_SPEED)
             event.key == Key.DirectionDown -> PtzVelocity(tilt = -PTZ_SPEED)
             event.key == Key.DirectionLeft -> PtzVelocity(pan = -PTZ_SPEED)
             event.key == Key.DirectionRight -> PtzVelocity(pan = PTZ_SPEED)
+            !zooms -> null
             event.isZoomIn -> PtzVelocity(zoom = PTZ_SPEED)
             event.isZoomOut -> PtzVelocity(zoom = -PTZ_SPEED)
-            else -> return@onKeyEvent false
+            else -> null
         }
-        when (event.type) {
-            KeyEventType.KeyDown -> if (held == null) {
-                held = event.key
-                move(velocity)
-            }
-            KeyEventType.KeyUp -> if (held == event.key) {
-                held = null
-                stop()
-            }
+        held.onKey(event.key, event.type, velocity)
+    }
+}
+
+/** Moves the camera for as long as a key is held, one key at a time. */
+internal class HeldMove(private val onMove: (PtzVelocity) -> Unit, private val onStop: () -> Unit) {
+    private var held: Key? = null
+
+    /**
+     * @param velocity what [key] does now, or `null` if nothing.
+     * @return whether the key was used.
+     */
+    fun onKey(key: Key, type: KeyEventType, velocity: PtzVelocity?): Boolean {
+        // First, whatever the key does by now: the camera is still moving.
+        if (type == KeyEventType.KeyUp && key == held) {
+            held = null
+            onStop()
+            return true
         }
-        true
+        if (velocity == null) return false
+        if (type == KeyEventType.KeyDown && held == null) {
+            held = key
+            onMove(velocity)
+        }
+        return true
     }
 }
 
@@ -194,6 +210,10 @@ internal fun Modifier.viewerKeys(
     onControls: () -> Unit,
 ): Modifier = when {
     !onPicture -> backToPicture(onBackToPicture)
-    ptz != null -> ptzKeys(ptz::move, ptz::stopMoving).presetKeys(presets, ptz::goToPreset).okKey(onControls)
+    ptz != null -> {
+        val zooms by ptz.canZoom.collectAsStateWithLifecycle()
+        val keys = ptzKeys(zooms, ptz::move, ptz::stopMoving)
+        (if (zooms) keys else keys.digitalZoomKeys(onZoom)).presetKeys(presets, ptz::goToPreset).okKey(onControls)
+    }
     else -> digitalZoomKeys(onZoom).switchCameraKeys(neighbours, onSwitchCamera).okKey(onControls)
 }

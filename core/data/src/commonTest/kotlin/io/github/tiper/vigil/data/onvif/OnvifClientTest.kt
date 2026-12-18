@@ -13,8 +13,9 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.TextContent
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertFails
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -28,6 +29,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.datetime.toLocalDateTime
+import kotlinx.io.IOException
 
 class OnvifClientTest {
     private val device = "http://10.0.0.5/onvif/device_service"
@@ -251,6 +253,77 @@ class OnvifClientTest {
         for (operation in listOf("GotoHomePosition", "SetHomePosition")) {
             assertTrue(sent.any { """<$operation xmlns="http://www.onvif.org/ver20/ptz/wsdl"><ProfileToken>main</ProfileToken>""" in it }, sent.toString())
         }
+    }
+
+    private fun node(token: String, zooms: Boolean) = """<PTZNode token="$token"><SupportedPTZSpaces><ContinuousPanTiltVelocitySpace/>""" +
+        (if (zooms) "<ContinuousZoomVelocitySpace/>" else "") + "</SupportedPTZSpaces></PTZNode>"
+
+    private fun nodes(vararg nodes: String) = "GetNodes" to "<GetNodesResponse>${nodes.joinToString("")}</GetNodesResponse>"
+
+    private fun position(x: String, y: String) = "GetStatus" to
+        """<GetStatusResponse><PTZStatus><Position><PanTilt x="$x" y="$y"/><Zoom x="1"/></Position></PTZStatus></GetStatusResponse>"""
+
+    @Test
+    fun onlyACameraThatSaysItZoomsDoes() = runTest {
+        assertFalse(client(answers = arrayOf(nodes(node("a", zooms = false)))).canZoom(device, "main", null))
+        assertTrue(client(answers = arrayOf(nodes(node("a", zooms = true)), position("0.5", "-0.25"))).canZoom(device, "main", null))
+        assertTrue(client(answers = arrayOf(nodes(node("a", zooms = true)))).canZoom(device, "main", null), "its position unknown")
+        assertFalse(client(ptz = false).canZoom(device, "main", null))
+    }
+
+    @Test
+    fun aServerThatClaimsAZoomForAnyCameraIsNotBelieved() = runTest {
+        val client = client(answers = arrayOf(nodes(node("PTZNODETOKEN", zooms = true)), position("1300", "350")))
+        assertFalse(client.canZoom(device, "main", null))
+    }
+
+    @Test
+    fun aCameraThatDoesntSayWhereItPointsIsntGuessedToZoom() = runTest {
+        var silent = true
+        val client = client(
+            onRequest = { if (silent && "GetStatus" in it) throw IOException("no answer") },
+            answers = arrayOf(nodes(node("PTZNODETOKEN", zooms = true)), position("1300", "350")),
+        )
+        assertFails { client.canZoom(device, "main", null) }
+        silent = false
+        assertFalse(client.canZoom(device, "main", null))
+    }
+
+    @Test
+    fun aCameraPutInAnothersPlaceIsAskedWhetherItZooms() = runTest {
+        val client = client(
+            answers = arrayOf(nodes(node("a", zooms = false)), "GetProfiles" to "<GetProfilesResponse>${profile("main")}</GetProfilesResponse>"),
+        )
+        repeat(2) { client.canZoom(device, "main", null) }
+        assertEquals(1, sent.count { "GetNodes" in it }, "its answer is kept")
+
+        client.inspect(device, null)
+        client.canZoom(device, "main", null)
+        assertEquals(2, sent.count { "GetNodes" in it })
+    }
+
+    @Test
+    fun aCameraThatRefusesToSayWhetherItZoomsIsMetAnew() = runTest {
+        var refusing = true
+        val client = client(refusing = { refusing && "GetNodes" in it }, answers = arrayOf(nodes(node("a", zooms = false))))
+        assertFailsWith<OnvifException> { client.canZoom(device, "main", null) }
+        refusing = false
+        assertFalse(client.canZoom(device, "main", null))
+        assertEquals(2, sent.count { "GetCapabilities" in it })
+    }
+
+    @Test
+    fun aRecordersChannelsZoomEachForThemselves() = runTest {
+        fun channel(token: String, node: String) =
+            """<Profiles token="$token"><Name>$token</Name><PTZConfiguration><NodeToken>$node</NodeToken></PTZConfiguration></Profiles>"""
+        val client = client(
+            answers = arrayOf(
+                nodes(node("dome", zooms = true), node("mini", zooms = false)),
+                "GetProfiles" to "<GetProfilesResponse>${channel("ch1", "dome")}${channel("ch2", "mini")}</GetProfilesResponse>",
+            ),
+        )
+        assertTrue(client.canZoom(device, "ch1", null))
+        assertFalse(client.canZoom(device, "ch2", null))
     }
 
     @Test

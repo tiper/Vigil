@@ -35,6 +35,9 @@ interface OnvifRepository {
     /** Keeps where the camera is pointing as its home position. */
     suspend fun setHome(binding: OnvifBinding, credentials: Credentials?)
 
+    /** Whether the camera's lens zooms: most that turn don't. */
+    suspend fun canZoom(binding: OnvifBinding, credentials: Credentials?): Boolean
+
     suspend fun move(binding: OnvifBinding, credentials: Credentials?, velocity: PtzVelocity)
 
     /** Turns the camera a small [amount] and no further. Throws [OnvifUnsupportedException] if it can't be that exact. */

@@ -21,6 +21,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -88,6 +89,7 @@ internal const val PTZ_SPEED = 0.5f
 @Composable
 internal fun PtzControls(ptz: ViewerPtz, pad: Boolean, modifier: Modifier = Modifier) {
     val failed by ptz.ptzFailed.collectAsStateWithLifecycle()
+    val canZoom by ptz.canZoom.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val actions = listOf(
         stringResource(Res.string.ptz_pan_left) to PtzVelocity(pan = -PTZ_SPEED),
@@ -117,9 +119,14 @@ internal fun PtzControls(ptz: ViewerPtz, pad: Boolean, modifier: Modifier = Modi
                 HoldButton(Icons.Default.KeyboardArrowDown, Res.string.ptz_tilt_down, PtzVelocity(tilt = -PTZ_SPEED), ptz::move, ptz::stopMoving)
                 Spacer(Modifier.size(16.dp))
             }
-            HoldButton(Icons.Default.Add, Res.string.ptz_zoom_in, PtzVelocity(zoom = PTZ_SPEED), ptz::move, ptz::stopMoving)
-            Spacer(Modifier.size(8.dp))
-            HoldButton(VigilIcons.Remove, Res.string.ptz_zoom_out, PtzVelocity(zoom = -PTZ_SPEED), ptz::move, ptz::stopMoving)
+            if (canZoom) {
+                HoldButton(Icons.Default.Add, Res.string.ptz_zoom_in, PtzVelocity(zoom = PTZ_SPEED), ptz::move, ptz::stopMoving)
+                Spacer(Modifier.size(8.dp))
+                HoldButton(VigilIcons.Remove, Res.string.ptz_zoom_out, PtzVelocity(zoom = -PTZ_SPEED), ptz::move, ptz::stopMoving)
+            } else if (!pad) {
+                // Nothing to see, but assistive technology still needs something to find its actions on.
+                Spacer(Modifier.size(48.dp))
+            }
         }
         if (failed) {
             Text(
@@ -144,11 +151,15 @@ private fun Modifier.above() = layout { measurable, _ ->
 }
 
 /** A short move for assistive technology, where nothing can be held down. */
-private fun CoroutineScope.nudge(velocity: PtzVelocity, onMove: (PtzVelocity) -> Unit, onStop: () -> Unit): Boolean {
+internal fun CoroutineScope.nudge(velocity: PtzVelocity, onMove: (PtzVelocity) -> Unit, onStop: () -> Unit): Boolean {
     launch {
         onMove(velocity)
-        delay(NUDGE)
-        onStop()
+        try {
+            delay(NUDGE)
+        } finally {
+            // What was pressed can go before the camera has stopped.
+            onStop()
+        }
     }
     return true
 }
@@ -173,6 +184,8 @@ private fun HoldButton(
     var pressed by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(if (pressed) 0.9f else 1f)
     val description = stringResource(label)
+    // The button can go while a key holds it, and that key's release with it.
+    DisposableEffect(Unit) { onDispose { if (pressed) stop() } }
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier

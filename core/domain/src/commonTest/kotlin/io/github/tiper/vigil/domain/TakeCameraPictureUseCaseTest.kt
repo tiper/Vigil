@@ -139,6 +139,7 @@ class TakeCameraPictureUseCaseTest {
         override suspend fun goHome(binding: OnvifBinding, credentials: Credentials?) = Unit
         override suspend fun setHome(binding: OnvifBinding, credentials: Credentials?) = Unit
         override suspend fun move(binding: OnvifBinding, credentials: Credentials?, velocity: PtzVelocity) = Unit
+        override suspend fun canZoom(binding: OnvifBinding, credentials: Credentials?) = false
         override suspend fun step(binding: OnvifBinding, credentials: Credentials?, amount: PtzVelocity) = Unit
         override suspend fun stop(binding: OnvifBinding, credentials: Credentials?) = Unit
         override suspend fun presets(binding: OnvifBinding, credentials: Credentials?) = emptyList<PtzPreset>()

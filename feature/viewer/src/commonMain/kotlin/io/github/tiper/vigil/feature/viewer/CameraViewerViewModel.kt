@@ -279,7 +279,7 @@ class CameraViewerViewModel(
         launchCatching { rotateCamera(camera.id) }
     }
 
-    val ptz = ViewerPtz(viewModelScope, ptzUseCase, camera) { shown }
+    val ptz = ViewerPtz(viewModelScope, ptzUseCase, camera, hasPicture = _canCapture) { shown }
 
     /** The picture was pressed and held: readies [dragPicture] and [centre] for how it's shown. */
     fun holdPicture(grabber: PictureGrabber) {

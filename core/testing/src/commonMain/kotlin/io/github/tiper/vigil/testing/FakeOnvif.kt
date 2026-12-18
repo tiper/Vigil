@@ -34,6 +34,7 @@ class FakeOnvif(var device: OnvifDevice? = null) : OnvifRepository {
     var clockStaysWrong = false
     var restarts = 0
     var clockSets = 0
+    var zooms = false
 
     override val isDiscoverySupported = false
     override suspend fun discover(timeout: Duration): List<DiscoveredDevice> = emptyList()
@@ -55,6 +56,7 @@ class FakeOnvif(var device: OnvifDevice? = null) : OnvifRepository {
     override suspend fun goHome(binding: OnvifBinding, credentials: Credentials?) = error("Not used")
     override suspend fun setHome(binding: OnvifBinding, credentials: Credentials?) = error("Not used")
     override suspend fun move(binding: OnvifBinding, credentials: Credentials?, velocity: PtzVelocity) = error("Not used")
+    override suspend fun canZoom(binding: OnvifBinding, credentials: Credentials?): Boolean = if (failing) error("No answer") else zooms
     override suspend fun step(binding: OnvifBinding, credentials: Credentials?, amount: PtzVelocity) = error("Not used")
     override suspend fun stop(binding: OnvifBinding, credentials: Credentials?) = error("Not used")
     override suspend fun presets(binding: OnvifBinding, credentials: Credentials?): List<PtzPreset> = error("Not used")
