@@ -3,7 +3,9 @@ package io.github.tiper.vigil.feature.viewer
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -22,6 +24,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,6 +57,7 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.tiper.vigil.domain.model.PtzVelocity
@@ -69,12 +73,12 @@ import io.github.tiper.vigil.feature.viewer.resources.ptz_zoom_out
 import io.github.tiper.vigil.ui.focus.focusHighlight
 import io.github.tiper.vigil.ui.icons.VigilIcons
 import io.github.tiper.vigil.ui.theme.VigilColors
-import org.jetbrains.compose.resources.StringResource
-import org.jetbrains.compose.resources.stringResource
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.stringResource
 
 internal const val PTZ_SPEED = 0.5f
 
@@ -88,8 +92,61 @@ internal const val PTZ_SPEED = 0.5f
  */
 @Composable
 internal fun PtzControls(ptz: ViewerPtz, pad: Boolean, modifier: Modifier = Modifier) {
-    val failed by ptz.ptzFailed.collectAsStateWithLifecycle()
     val canZoom by ptz.canZoom.collectAsStateWithLifecycle()
+    Box(modifier) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.turnActions(ptz)) {
+            if (pad) Cross(ptz, OverPicture, gap = 8.dp)
+            if (canZoom) {
+                ZoomButtons(ptz, OverPicture, Modifier.padding(top = if (pad) 16.dp else 0.dp))
+            } else if (!pad) {
+                // Nothing to see, but assistive technology still needs something to find its actions on.
+                Spacer(Modifier.size(48.dp))
+            }
+        }
+        MoveFailure(ptz, Modifier.align(Alignment.TopEnd).above())
+    }
+}
+
+/** The same below the picture, where there's room for the zoom buttons beside the rest. */
+@Composable
+internal fun PtzPad(ptz: ViewerPtz, modifier: Modifier = Modifier) {
+    val colors = HoldColors(MaterialTheme.colorScheme.surfaceContainerHighest, MaterialTheme.colorScheme.onSurface)
+    val canZoom by ptz.canZoom.collectAsStateWithLifecycle()
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(40.dp),
+        modifier = modifier.turnActions(ptz),
+    ) {
+        // Apart enough to keep the cross a cross, with nothing in the middle to press.
+        Cross(ptz, colors, gap = 48.dp)
+        if (canZoom) ZoomButtons(ptz, colors)
+    }
+}
+
+@Composable
+private fun ZoomButtons(ptz: ViewerPtz, colors: HoldColors, modifier: Modifier = Modifier) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        HoldButton(Icons.Default.Add, Res.string.ptz_zoom_in, PtzVelocity(zoom = PTZ_SPEED), ptz, colors)
+        HoldButton(VigilIcons.Remove, Res.string.ptz_zoom_out, PtzVelocity(zoom = -PTZ_SPEED), ptz, colors)
+    }
+}
+
+/** @param gap between left and right. */
+@Composable
+private fun Cross(ptz: ViewerPtz, colors: HoldColors, gap: Dp) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        HoldButton(Icons.Default.KeyboardArrowUp, Res.string.ptz_tilt_up, PtzVelocity(tilt = PTZ_SPEED), ptz, colors)
+        Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+            HoldButton(Icons.Default.KeyboardArrowLeft, Res.string.ptz_pan_left, PtzVelocity(pan = -PTZ_SPEED), ptz, colors)
+            HoldButton(Icons.Default.KeyboardArrowRight, Res.string.ptz_pan_right, PtzVelocity(pan = PTZ_SPEED), ptz, colors)
+        }
+        HoldButton(Icons.Default.KeyboardArrowDown, Res.string.ptz_tilt_down, PtzVelocity(tilt = -PTZ_SPEED), ptz, colors)
+    }
+}
+
+/** Turning the camera, for assistive technology. */
+@Composable
+private fun Modifier.turnActions(ptz: ViewerPtz): Modifier {
     val scope = rememberCoroutineScope()
     val actions = listOf(
         stringResource(Res.string.ptz_pan_left) to PtzVelocity(pan = -PTZ_SPEED),
@@ -98,51 +155,32 @@ internal fun PtzControls(ptz: ViewerPtz, pad: Boolean, modifier: Modifier = Modi
         stringResource(Res.string.ptz_tilt_down) to PtzVelocity(tilt = -PTZ_SPEED),
     ).map { (label, velocity) -> CustomAccessibilityAction(label) { scope.nudge(velocity, ptz::move, ptz::stopMoving) } }
     val label = stringResource(Res.string.ptz_stick)
-    Box(modifier) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.semantics {
-                contentDescription = label
-                customActions = actions
-            },
-        ) {
-            if (pad) {
-                HoldButton(Icons.Default.KeyboardArrowUp, Res.string.ptz_tilt_up, PtzVelocity(tilt = PTZ_SPEED), ptz::move, ptz::stopMoving)
-                Spacer(Modifier.size(8.dp))
-                Row {
-                    HoldButton(Icons.Default.KeyboardArrowLeft, Res.string.ptz_pan_left, PtzVelocity(pan = -PTZ_SPEED), ptz::move, ptz::stopMoving)
-                    // Keeps the cross a cross, with nothing in the middle to press.
-                    Spacer(Modifier.size(8.dp))
-                    HoldButton(Icons.Default.KeyboardArrowRight, Res.string.ptz_pan_right, PtzVelocity(pan = PTZ_SPEED), ptz::move, ptz::stopMoving)
-                }
-                Spacer(Modifier.size(8.dp))
-                HoldButton(Icons.Default.KeyboardArrowDown, Res.string.ptz_tilt_down, PtzVelocity(tilt = -PTZ_SPEED), ptz::move, ptz::stopMoving)
-                Spacer(Modifier.size(16.dp))
-            }
-            if (canZoom) {
-                HoldButton(Icons.Default.Add, Res.string.ptz_zoom_in, PtzVelocity(zoom = PTZ_SPEED), ptz::move, ptz::stopMoving)
-                Spacer(Modifier.size(8.dp))
-                HoldButton(VigilIcons.Remove, Res.string.ptz_zoom_out, PtzVelocity(zoom = -PTZ_SPEED), ptz::move, ptz::stopMoving)
-            } else if (!pad) {
-                // Nothing to see, but assistive technology still needs something to find its actions on.
-                Spacer(Modifier.size(48.dp))
-            }
-        }
-        if (failed) {
-            Text(
-                stringResource(Res.string.ptz_failed),
-                color = Color.White,
-                style = MaterialTheme.typography.labelMedium,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .above()
-                    .background(VigilColors.Record, CircleShape)
-                    .padding(horizontal = 12.dp, vertical = 4.dp)
-                    .semantics { liveRegion = LiveRegionMode.Polite },
-            )
-        }
+    return semantics {
+        contentDescription = label
+        customActions = actions
     }
 }
+
+/** Says the camera didn't take the last move. */
+@Composable
+internal fun MoveFailure(ptz: ViewerPtz, modifier: Modifier) {
+    val failed by ptz.ptzFailed.collectAsStateWithLifecycle()
+    if (!failed) return
+    Text(
+        stringResource(Res.string.ptz_failed),
+        color = Color.White,
+        style = MaterialTheme.typography.labelMedium,
+        modifier = modifier
+            .background(VigilColors.Record, CircleShape)
+            .padding(horizontal = 12.dp, vertical = 4.dp)
+            .semantics { liveRegion = LiveRegionMode.Polite },
+    )
+}
+
+@Immutable
+private data class HoldColors(val container: Color, val content: Color)
+
+private val OverPicture = HoldColors(VigilColors.Control, Color.White)
 
 /** Sits just above the top end of its parent and takes up no room, so a finger's target stays put. */
 private fun Modifier.above() = layout { measurable, _ ->
@@ -174,11 +212,11 @@ private fun HoldButton(
     icon: ImageVector,
     label: StringResource,
     velocity: PtzVelocity,
-    onMove: (PtzVelocity) -> Unit,
-    onStop: () -> Unit,
+    ptz: ViewerPtz,
+    colors: HoldColors,
 ) {
-    val move by rememberUpdatedState(onMove)
-    val stop by rememberUpdatedState(onStop)
+    val move by rememberUpdatedState(ptz::move)
+    val stop by rememberUpdatedState(ptz::stopMoving)
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     var pressed by remember { mutableStateOf(false) }
@@ -192,7 +230,7 @@ private fun HoldButton(
             .size(48.dp)
             .scale(scale)
             .clip(CircleShape)
-            .background(VigilColors.Scrim)
+            .background(colors.container)
             .semantics {
                 role = Role.Button
                 contentDescription = description
@@ -222,21 +260,24 @@ private fun HoldButton(
             .focusHighlight(CircleShape)
             .focusable()
             .pointerInput(velocity) {
-                detectTapGestures(
-                    onPress = {
-                        pressed = true
-                        haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                        move(velocity)
-                        try {
-                            tryAwaitRelease()
-                        } finally {
-                            pressed = false
-                            stop()
-                        }
-                    },
-                )
+                awaitEachGesture {
+                    awaitFirstDown().consume()
+                    pressed = true
+                    haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                    move(velocity)
+                    try {
+                        // A finger drifts while it holds: that's neither letting go nor scrolling the page.
+                        do {
+                            val event = awaitPointerEvent()
+                            event.changes.forEach { it.consume() }
+                        } while (event.changes.any { it.pressed })
+                    } finally {
+                        pressed = false
+                        stop()
+                    }
+                }
             },
     ) {
-        Icon(icon, contentDescription = null, tint = Color.White)
+        Icon(icon, contentDescription = null, tint = colors.content)
     }
 }

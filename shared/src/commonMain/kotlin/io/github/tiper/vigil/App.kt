@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.NavEntryDecorator
 import androidx.navigation3.runtime.entryProvider
@@ -55,10 +56,10 @@ import kotlinx.coroutines.flow.emptyFlow
  * camera further down goes too: viewers are keyed by camera, and two entries with one key would
  * be one screen in two places.
  */
-internal fun MutableList<Route>.openCamera(cameraId: CameraId, touring: Boolean = false) {
+internal fun MutableList<Route>.openCamera(cameraId: CameraId, touring: Boolean = false, pictureAlone: Boolean = false) {
     if (lastOrNull() is Route.CameraViewer) removeAt(lastIndex)
     removeAll { it is Route.CameraViewer && it.cameraId == cameraId }
-    add(Route.CameraViewer(cameraId, touring))
+    add(Route.CameraViewer(cameraId, touring, pictureAlone))
 }
 
 /** The live picture of [cameraId] from an event at [from]: the viewer it opened from, where that's the one underneath. */
@@ -103,14 +104,18 @@ fun App(graph: AppGraph, cameraRequests: Flow<String> = emptyFlow()) {
                 AppLockHost {
                     CrashReportQuestion()
                     var saying by remember { mutableStateOf(false) }
+                    var viewerHasRoom by remember { mutableStateOf(false) }
+                    val small by graph.smallPicture.camera.collectAsStateWithLifecycle()
                     MotionAlertHost(
                         watching = setOfNotNull((backStack.lastOrNull() as? Route.CameraViewer)?.cameraId),
                         low = when (backStack.lastOrNull()) {
-                            // These have their controls along the bottom.
-                            is Route.CameraViewer, is Route.Recordings, Route.CameraWall -> false
+                            // These have their controls along the bottom, the viewer only over a picture that fills the screen.
+                            is Route.CameraViewer -> viewerHasRoom
+                            is Route.Recordings, Route.CameraWall -> false
                             else -> true
                         },
                         above = 0.dp,
+                        small = small != null,
                         // Somebody filling in a form is busy with it, and the banner would take the place of what comes next.
                         hold = saying || backStack.lastOrNull() is Route.CameraEditor,
                         inTheLog = backStack.lastOrNull() is Route.MotionEvents,
@@ -171,10 +176,15 @@ fun App(graph: AppGraph, cameraRequests: Flow<String> = emptyFlow()) {
                                         CameraViewerScreen(
                                             cameraId = route.cameraId,
                                             touring = route.touring,
+                                            pictureAlone = route.pictureAlone,
+                                            onRoomBelow = { viewerHasRoom = it },
+                                            onSmall = { graph.smallPicture.report(route.cameraId, it) },
                                             onBack = { backStack.removeLastOrNull() },
                                             onEditCamera = { backStack.open(route, Route.CameraEditor(it)) },
+                                            onSetUpAlerts = { backStack.open(route, Route.CameraEditor(it, at = EditorFold.Alerts)) },
                                             onOpenRecordings = { backStack.open(route, Route.Recordings(it)) },
-                                            onSwitchCamera = { id, touring -> backStack.openCamera(id, touring) },
+                                            onOpenEvents = { event -> backStack.open(route, Route.MotionEvents(route.cameraId, event?.id)) },
+                                            onSwitchCamera = { id, touring, alone -> backStack.openCamera(id, touring, alone) },
                                         )
                                     }
                                     entry<Route.Recordings> { route ->

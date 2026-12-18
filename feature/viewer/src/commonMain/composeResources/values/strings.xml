@@ -3,13 +3,13 @@
     <string name="ptz_zoom_in">Zoom in</string>
     <string name="ptz_zoom_out">Zoom out</string>
     <string name="ptz_failed">The camera didn't take that move</string>
-    <string name="take_snapshot">Take snapshot</string>
+    <string name="take_snapshot">Take photo</string>
     <string name="start_recording">Start recording</string>
     <string name="stop_recording">Stop recording</string>
     <string name="recording_indicator">REC %1$s</string>
     <string name="picture_in_picture">Picture-in-picture</string>
     <string name="picture_in_picture_exit">Back to full size</string>
-    <string name="snapshot_saved">Snapshot saved to %1$s</string>
+    <string name="snapshot_saved">Photo saved to %1$s</string>
     <string name="recording_saved">Recording saved to %1$s</string>
     <string name="recording_stopped_full">Storage is almost full. Recording stopped and saved to %1$s</string>
     <string name="save_failed">Couldn't save the file</string>
@@ -49,7 +49,7 @@
     <string name="camera_info_address">Address</string>
     <string name="camera_info_clock">Clock</string>
     <string name="camera_info_failed">Couldn't reach the camera.</string>
-    <string name="clock_right">Right</string>
+    <string name="clock_right">Correct</string>
     <string name="clock_ahead">%1$s fast</string>
     <string name="clock_behind">%1$s slow</string>
     <string name="clock_unknown">The camera doesn't say</string>
@@ -59,8 +59,8 @@
     <string name="duration_minutes">%1$d min</string>
     <string name="duration_hours">%1$d h</string>
     <string name="duration_days">%1$d d</string>
-    <string name="ptz_home">Home position</string>
-    <string name="ptz_set_home">Make this home</string>
+    <string name="ptz_home">Go to home position</string>
+    <string name="ptz_set_home">Set as home position</string>
     <string name="stop_tour">Stop the tour</string>
     <string name="touring">Touring cameras</string>
     <string name="ptz_presets">Saved positions</string>
@@ -73,7 +73,7 @@
     <string name="ptz_pan_right">Turn right</string>
     <string name="ptz_tilt_up">Tilt up</string>
     <string name="ptz_tilt_down">Tilt down</string>
-    <string name="ptz_aim_tip">Tip: press and hold the picture to centre that point, or hold and drag to move the camera</string>
+    <string name="ptz_aim_tip">Tip: press and hold the picture to center that point, or hold and drag to move the camera</string>
     <string name="ptz_preset_save">Save this position</string>
     <string name="ptz_preset_name">Name</string>
     <string name="ptz_preset_delete">Delete %1$s</string>
@@ -82,6 +82,22 @@
     <string name="ptz_preset_delete_confirm">Delete</string>
     <string name="ptz_preset_save_confirm">Save</string>
     <string name="recordings">Recordings</string>
+    <string name="control_photo">Photo</string>
+    <string name="control_record">Record</string>
+    <string name="control_stop">Stop</string>
+    <string name="control_sound">Sound</string>
+    <string name="control_talk">Talk</string>
+    <string name="control_lens">Lens</string>
+    <string name="control_light">Light</string>
+    <string name="rotate">Rotate picture</string>
+    <string name="move_camera">Move camera</string>
+    <string name="move_camera_hint">Or hold the picture and drag it</string>
+    <string name="today">Today</string>
+    <string name="today_nothing">Nothing seen yet</string>
+    <string name="today_alerts_off">Alerts are off for this camera, so nothing is noted here.</string>
+    <string name="set_up_alerts">Set up alerts</string>
+    <string name="all_events">All events</string>
     <string name="watch_saved">Watch</string>
     <string name="video_gone">That video is no longer available</string>
+    <string name="microphone_refused">Vigil isn't allowed to use the microphone, so it can't send what you say.</string>
 </resources>

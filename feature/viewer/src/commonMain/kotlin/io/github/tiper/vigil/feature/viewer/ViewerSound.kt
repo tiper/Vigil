@@ -8,19 +8,23 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -30,27 +34,31 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.tiper.vigil.feature.viewer.resources.Res
+import io.github.tiper.vigil.feature.viewer.resources.control_sound
+import io.github.tiper.vigil.feature.viewer.resources.control_talk
 import io.github.tiper.vigil.feature.viewer.resources.hold_to_talk
 import io.github.tiper.vigil.feature.viewer.resources.sound_off
 import io.github.tiper.vigil.feature.viewer.resources.sound_on
 import io.github.tiper.vigil.feature.viewer.resources.stop_talking
 import io.github.tiper.vigil.ui.chrome.ChromeState
-import io.github.tiper.vigil.ui.chrome.HoldWhile
 import io.github.tiper.vigil.ui.feed.AudioPlayer
+import io.github.tiper.vigil.ui.feed.Microphone
 import io.github.tiper.vigil.ui.feed.rememberMicrophone
 import io.github.tiper.vigil.ui.focus.focusHighlight
 import io.github.tiper.vigil.ui.icons.VigilIcons
 import io.github.tiper.vigil.ui.theme.VigilColors
 import io.github.tiper.vigil.ui.window.LocalPictureInPicture
 import io.github.tiper.vigil.ui.window.seen
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 
 /** Turns the camera's sound on and off; shown once the camera sends some. */
@@ -64,6 +72,22 @@ internal fun SoundButton(viewModel: CameraViewerViewModel) {
     } else {
         ChromeButton(VigilIcons.VolumeOff, stringResource(Res.string.sound_on), onClick = viewModel::toggleSound)
     }
+}
+
+/** [SoundButton] with its name, there from the start: whether a camera sends sound takes a moment to find out. */
+@Composable
+internal fun NamedSound(viewModel: CameraViewerViewModel) {
+    val hasAudio by viewModel.hasAudio.collectAsStateWithLifecycle()
+    val soundOn by viewModel.soundOn.collectAsStateWithLifecycle()
+    val heard = hasAudio && soundOn
+    NamedControl(
+        if (heard) VigilIcons.VolumeUp else VigilIcons.VolumeOff,
+        stringResource(Res.string.control_sound),
+        stringResource(if (heard) Res.string.sound_off else Res.string.sound_on),
+        onClick = viewModel::toggleSound,
+        on = heard,
+        enabled = hasAudio,
+    )
 }
 
 /** Plays the camera's sound while it's on: apart from [SoundButton], so it outlasts the controls fading. */
@@ -80,25 +104,34 @@ internal fun CameraSound(viewModel: CameraViewerViewModel) {
 }
 
 /**
- * Records while held, and plays that on the camera's speaker when let go; shown for cameras with
- * one. Screen readers and keyboards start and stop it with two presses instead.
+ * Talking to the camera, whichever button it's done with: turning the phone takes away the one under
+ * the finger and brings another, and what was said mustn't go with it.
  */
-@Composable
-internal fun TalkButton(talk: ViewerTalk, chrome: ChromeState) {
-    val microphone = rememberMicrophone() ?: return
-    val speaker by talk.speaker.collectAsStateWithLifecycle()
-    val sending by talk.sending.collectAsStateWithLifecycle()
-    val haptics = LocalHapticFeedback.current
-    var recording by remember { mutableStateOf(false) }
-    if (speaker == null) return
-    chrome.HoldWhile(recording)
+@Stable
+internal class Talking(
+    private val talk: ViewerTalk,
+    val microphone: Microphone,
+    private val chrome: ChromeState,
+    private val haptics: HapticFeedback,
+    private val scope: CoroutineScope,
+) {
+    var recording by mutableStateOf(false)
+        private set
 
-    fun start() {
-        if (recording || sending) return
+    /** By a finger, whose lifting ends it, rather than started with a press and ended with another. */
+    private var held = false
+
+    /** The picture is down to the small window, which has no Talk button and nothing said goes out from. */
+    var small = false
+
+    fun start(held: Boolean = false) {
+        if (recording || talk.sending.value) return
         when {
-            !microphone.isAllowed -> microphone.request()
+            !microphone.isAllowed -> microphone.request { talk.microphoneRefused() }
             microphone.start() -> {
+                this.held = held
                 recording = true
+                chrome.hold()
                 talk.setSpeaking(true)
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
             }
@@ -109,10 +142,12 @@ internal fun TalkButton(talk: ViewerTalk, chrome: ChromeState) {
     fun stop(send: Boolean) {
         if (!recording) return
         recording = false
+        chrome.release()
         talk.setSpeaking(false)
         val clip = microphone.stop()
         when {
-            !send -> Unit
+            // However it ends: a finger can still lift off the panel fading out behind the small window.
+            !send || small -> Unit
             clip == null -> talk.microphoneFailed()
             else -> talk.send(clip)
         }
@@ -122,44 +157,80 @@ internal fun TalkButton(talk: ViewerTalk, chrome: ChromeState) {
         if (recording) stop(send = true) else start()
     }
 
+    /** How many Talk buttons are on screen: turning the phone brings one before the last goes. */
+    private var buttons = 0
+
+    fun buttonShown() {
+        buttons++
+    }
+
+    /**
+     * A Talk button has gone. From under the finger, whose lifting nobody will see now, what was said so
+     * far is sent, unless the picture went [small]. Started with a key or a screen reader, it stops with
+     * the last button, as there's nothing left to stop it with. Decided once the change is done, so which
+     * button went first doesn't matter, and not at all when it's the screen that goes, which takes this
+     * [scope] with it first.
+     */
+    fun buttonGone() {
+        buttons--
+        scope.launch {
+            when {
+                held -> stop(send = true)
+                buttons == 0 -> stop(send = false)
+            }
+        }
+    }
+}
+
+/** `null` where there's no microphone to talk into. */
+@Composable
+internal fun rememberTalking(talk: ViewerTalk, chrome: ChromeState): Talking? {
+    val microphone = rememberMicrophone() ?: return null
+    val haptics = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val talking = remember(talk, microphone, chrome) { Talking(talk, microphone, chrome, haptics, scope) }
     // Leaving the screen with it held isn't sending what was said so far.
-    DisposableEffect(microphone) { onDispose { stop(send = false) } }
+    DisposableEffect(talking) { onDispose { talking.stop(send = false) } }
+    return talking
+}
+
+/**
+ * Records while held, and plays that on the camera's speaker when let go; shown for cameras with
+ * one. Screen readers and keyboards start and stop it with two presses instead.
+ */
+@Composable
+internal fun TalkButton(talk: ViewerTalk, talking: Talking?, named: Boolean) {
+    if (talking == null) return
+    val speaker by talk.speaker.collectAsStateWithLifecycle()
+    val sending by talk.sending.collectAsStateWithLifecycle()
+    val recording = talking.recording
+    if (speaker == null) return
+
+    DisposableEffect(talking) {
+        talking.buttonShown()
+        onDispose { talking.buttonGone() }
+    }
 
     val description = stringResource(if (recording) Res.string.stop_talking else Res.string.hold_to_talk)
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
-            .size(56.dp)
-            .focusHighlight(CircleShape)
-            .background(if (sending) VigilColors.ControlFaint else VigilColors.Scrim, CircleShape)
-            .then(if (recording) Modifier.border(3.dp, Color.White, CircleShape) else Modifier)
-            .onKeyEvent { event ->
-                val press = event.type == KeyEventType.KeyUp && (event.isOk || event.key == Key.Spacebar)
-                if (press) toggle()
-                press
-            }
-            .focusable()
-            .pointerInput(microphone) {
-                awaitEachGesture {
-                    awaitFirstDown().consume()
-                    start()
-                    // A finger drifts while talking, so only lifting it ends this.
-                    do {
-                        val event = awaitPointerEvent()
-                        event.changes.forEach { it.consume() }
-                    } while (event.changes.any { it.pressed })
-                    stop(send = true)
-                }
-            }
-            .semantics {
-                contentDescription = description
-                role = Role.Button
-                onClick {
-                    toggle()
-                    true
-                }
-            },
+            .then(if (named) Modifier else Modifier.size(56.dp))
+            .focusHighlight(if (named) RoundedCornerShape(16.dp) else CircleShape)
+            .then(
+                when {
+                    named -> Modifier
+                    sending -> Modifier.background(VigilColors.ControlFaint, CircleShape)
+                    else -> Modifier.background(VigilColors.Control, CircleShape)
+                },
+            )
+            .then(if (recording && !named) Modifier.border(3.dp, Color.White, CircleShape) else Modifier)
+            .holdToTalk(talking, description),
     ) {
+        if (named) {
+            NamedFace(VigilIcons.Mic, stringResource(Res.string.control_talk), on = recording, enabled = !sending)
+            return@Box
+        }
         Icon(
             VigilIcons.Mic,
             contentDescription = null,
@@ -172,3 +243,32 @@ internal fun TalkButton(talk: ViewerTalk, chrome: ChromeState) {
         )
     }
 }
+
+/** Talks for as long as a finger is down. A key, or a screen reader's press, starts and the next one stops. */
+private fun Modifier.holdToTalk(talking: Talking, description: String): Modifier = this
+    .onKeyEvent { event ->
+        val press = event.type == KeyEventType.KeyUp && (event.isOk || event.key == Key.Spacebar)
+        if (press) talking.toggle()
+        press
+    }
+    .focusable()
+    .pointerInput(talking) {
+        awaitEachGesture {
+            awaitFirstDown().consume()
+            talking.start(held = true)
+            // A finger drifts while talking, so only lifting it ends this.
+            do {
+                val event = awaitPointerEvent()
+                event.changes.forEach { it.consume() }
+            } while (event.changes.any { it.pressed })
+            talking.stop(send = true)
+        }
+    }
+    .clearAndSetSemantics {
+        contentDescription = description
+        role = Role.Button
+        onClick {
+            talking.toggle()
+            true
+        }
+    }

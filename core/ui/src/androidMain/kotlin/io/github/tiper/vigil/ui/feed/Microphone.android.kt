@@ -10,11 +10,14 @@ import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.net.Uri
 import android.provider.Settings
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.activity.compose.LocalActivity
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import io.github.tiper.vigil.domain.model.MAX_SPEAKER_CLIP_BYTES
 import io.github.tiper.vigil.domain.model.SPEAKER_CLIP
@@ -25,16 +28,20 @@ import kotlin.concurrent.thread
 actual fun rememberMicrophone(): Microphone? {
     val context = LocalContext.current
     val activity = LocalActivity.current
+    var refused by remember { mutableStateOf({}) }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
         // Refused for good, the system answers without asking: only its settings can undo that.
-        if (!allowed && activity?.shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO) == false) {
-            context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
+        if (!allowed && activity?.shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO) == false) refused()
+    }
+    return remember {
+        AndroidMicrophone(context) { onRefused ->
+            refused = onRefused
+            launcher.launch(Manifest.permission.RECORD_AUDIO)
         }
     }
-    return remember { AndroidMicrophone(context) { launcher.launch(Manifest.permission.RECORD_AUDIO) } }
 }
 
-private class AndroidMicrophone(private val context: Context, private val ask: () -> Unit) : Microphone {
+private class AndroidMicrophone(private val context: Context, private val ask: (onRefused: () -> Unit) -> Unit) : Microphone {
     private var record: AudioRecord? = null
     private var reading: Thread? = null
     private var clip = ByteArrayOutputStream()
@@ -45,7 +52,10 @@ private class AndroidMicrophone(private val context: Context, private val ask: (
     override val isAllowed: Boolean
         get() = context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
-    override fun request() = ask()
+    override fun request(onRefused: () -> Unit) = ask(onRefused)
+
+    override fun openSettings() =
+        context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
 
     @SuppressLint("MissingPermission") // Callers check isAllowed.
     override fun start(): Boolean {

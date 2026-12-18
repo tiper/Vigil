@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -16,7 +17,8 @@ import io.github.tiper.vigil.ui.feed.JpegImage
 /** The picture of [event], which the log only [load]s when asked: there can be hundreds. */
 @Composable
 fun eventPicture(event: MotionEvent, load: suspend (MotionEvent) -> ByteArray?): State<ByteArray?> =
-    produceState(event.jpeg, event.id) { if (value == null) value = load(event) }
+    // Afresh for another event, as when a happening's latest moves on: the last one's picture isn't this one's.
+    key(event.id) { produceState(event.jpeg) { if (value == null) value = load(event) } }
 
 /** The same, small, beside the words that say what it is. */
 @Composable

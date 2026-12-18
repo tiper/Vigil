@@ -18,6 +18,8 @@ class RouteSaverTest {
             Route.CameraEditor(null, DiscoveredDevice("http://192.0.2.5/onvif/device_service", name = null, hardware = "C200")),
             Route.CameraViewer(CameraId("door")),
             Route.CameraViewer(CameraId("door"), touring = true),
+            Route.CameraViewer(CameraId("door"), pictureAlone = true),
+            Route.CameraViewer(CameraId("door"), touring = true, pictureAlone = true),
             Route.Recordings(CameraId("door")),
             Route.CameraEditor(CameraId("door"), at = EditorFold.Recording),
             Route.Recordings(CameraId("door"), at = 1_800_000_000_000),

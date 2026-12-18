@@ -59,7 +59,7 @@
     <string name="duration_minutes">%1$d min</string>
     <string name="duration_hours">%1$d h</string>
     <string name="duration_days">%1$d d</string>
-    <string name="ptz_home">Posição inicial</string>
+    <string name="ptz_home">Ir para a posição inicial</string>
     <string name="ptz_set_home">Definir como posição inicial</string>
     <string name="stop_tour">Parar o percurso</string>
     <string name="touring">A percorrer câmaras</string>
@@ -73,7 +73,7 @@
     <string name="ptz_pan_right">Virar à direita</string>
     <string name="ptz_tilt_up">Inclinar para cima</string>
     <string name="ptz_tilt_down">Inclinar para baixo</string>
-    <string name="ptz_aim_tip">Dica: mantém premida a imagem para centrar esse ponto, ou mantém e arrasta para mover a câmara</string>
+    <string name="ptz_aim_tip">Dica: mantenha premida a imagem para centrar esse ponto, ou mantenha e arraste para mover a câmara</string>
     <string name="ptz_preset_save">Guardar esta posição</string>
     <string name="ptz_preset_name">Nome</string>
     <string name="ptz_preset_delete">Eliminar %1$s</string>
@@ -82,6 +82,22 @@
     <string name="ptz_preset_delete_confirm">Eliminar</string>
     <string name="ptz_preset_save_confirm">Guardar</string>
     <string name="recordings">Gravações</string>
+    <string name="control_photo">Foto</string>
+    <string name="control_record">Gravar</string>
+    <string name="control_stop">Parar</string>
+    <string name="control_sound">Som</string>
+    <string name="control_talk">Falar</string>
+    <string name="control_lens">Lente</string>
+    <string name="control_light">Luz</string>
+    <string name="rotate">Rodar imagem</string>
+    <string name="move_camera">Mover câmara</string>
+    <string name="move_camera_hint">Ou mantenha premida a imagem e arraste</string>
+    <string name="today">Hoje</string>
+    <string name="today_nothing">Ainda não viu nada</string>
+    <string name="today_alerts_off">Os alertas desta câmara estão desligados, por isso nada fica registado aqui.</string>
+    <string name="set_up_alerts">Configurar alertas</string>
+    <string name="all_events">Todos os eventos</string>
     <string name="watch_saved">Ver</string>
     <string name="video_gone">Esse vídeo já não está disponível</string>
+    <string name="microphone_refused">O Vigil não tem autorização para usar o microfone, por isso não pode enviar o que diz.</string>
 </resources>

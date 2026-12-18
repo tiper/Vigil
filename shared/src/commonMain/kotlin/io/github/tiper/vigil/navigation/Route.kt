@@ -13,8 +13,8 @@ internal sealed interface Route {
     /** [cameraId] is `null` when adding a new camera; [found], one the scan found, to start from; [at], the part to open. */
     data class CameraEditor(val cameraId: CameraId?, val found: DiscoveredDevice? = null, val at: EditorFold? = null) : Route
 
-    /** [touring]: moving on to the next camera every little while. */
-    data class CameraViewer(val cameraId: CameraId, val touring: Boolean = false) : Route
+    /** [touring]: moving on to the next camera every little while. [pictureAlone]: opens with the controls away. */
+    data class CameraViewer(val cameraId: CameraId, val touring: Boolean = false, val pictureAlone: Boolean = false) : Route
 
     /** What [cameraId] was recorded doing, on a timeline, from the moment [at], in milliseconds since 1970, or the latest. */
     data class Recordings(val cameraId: CameraId, val at: Long? = null) : Route

@@ -14,6 +14,7 @@ import io.github.tiper.vigil.domain.model.AudioChunk
 import io.github.tiper.vigil.domain.model.Camera
 import io.github.tiper.vigil.domain.model.CameraFeed
 import io.github.tiper.vigil.domain.model.CameraId
+import io.github.tiper.vigil.domain.model.MotionEvent
 import io.github.tiper.vigil.domain.model.SavedMedia
 import io.github.tiper.vigil.domain.model.StreamSource
 import io.github.tiper.vigil.domain.model.StreamStats
@@ -23,12 +24,15 @@ import io.github.tiper.vigil.domain.service.LumaDecoder
 import io.github.tiper.vigil.domain.usecase.CameraControlsUseCase
 import io.github.tiper.vigil.domain.usecase.CameraInfoUseCase
 import io.github.tiper.vigil.domain.usecase.CameraSpeakerUseCase
+import io.github.tiper.vigil.domain.usecase.GetMotionEventPictureUseCase
 import io.github.tiper.vigil.domain.usecase.HearsSoundUseCase
 import io.github.tiper.vigil.domain.usecase.MarkAimTipSeenUseCase
 import io.github.tiper.vigil.domain.usecase.ObserveCameraAudioUseCase
 import io.github.tiper.vigil.domain.usecase.ObserveCameraFeedUseCase
 import io.github.tiper.vigil.domain.usecase.ObserveCameraUseCase
 import io.github.tiper.vigil.domain.usecase.ObserveCameraWallUseCase
+import io.github.tiper.vigil.domain.usecase.ObserveFootageUseCase
+import io.github.tiper.vigil.domain.usecase.ObserveMotionEventsUseCase
 import io.github.tiper.vigil.domain.usecase.ObserveStreamStatsUseCase
 import io.github.tiper.vigil.domain.usecase.ObserveViewSettingsUseCase
 import io.github.tiper.vigil.domain.usecase.PtzUseCase
@@ -43,12 +47,17 @@ import io.github.tiper.vigil.domain.usecase.TakeSnapshotUseCase
 import io.github.tiper.vigil.domain.usecase.TrustCameraCertificateUseCase
 import io.github.tiper.vigil.ui.feed.PictureGrabber
 import io.github.tiper.vigil.ui.launchCatching
+import io.github.tiper.vigil.ui.time.currentTimeZone
+import kotlin.time.Clock
+import kotlin.time.ExperimentalTime
+import kotlin.time.Instant
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -60,6 +69,7 @@ import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
@@ -95,6 +105,9 @@ class CameraViewerViewModel(
     private val rotateCamera: RotateCameraUseCase,
     hearsSound: HearsSoundUseCase,
     private val setSoundAlerts: SetSoundAlertsUseCase,
+    observeEvents: ObserveMotionEventsUseCase,
+    private val getEventPicture: GetMotionEventPictureUseCase,
+    observeFootage: ObserveFootageUseCase,
     private val lumaDecoder: LumaDecoder,
 ) : ViewModel() {
 
@@ -199,6 +212,39 @@ class CameraViewerViewModel(
     fun setSoundAlerts(on: Boolean) {
         val camera = shown ?: return
         launchCatching { setSoundAlerts.invoke(camera, on) }
+    }
+
+    fun notificationsOff() {
+        _messages.trySend(ViewerMessage.NotificationsOff)
+    }
+
+    /** Whether this device watches or listens for anything on this camera, without which its day stays empty. */
+    val alertsOn: StateFlow<Boolean?> = combine(camera, observeViewSettings()) { camera, settings ->
+        settings.alerting(camera).motion.alerts
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** What the camera saw today; `null` while loading. */
+    @OptIn(ExperimentalTime::class)
+    val day: StateFlow<CameraDay?> = combine(observeEvents(), days()) { events, now -> cameraDay(cameraId, events, now, currentTimeZone()) }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** How much of today was recorded, as fractions of the day; `null` while loading. Apart from [day], since a recording grows all the time. */
+    @OptIn(ExperimentalTime::class)
+    val recordedToday: StateFlow<List<ClosedRange<Float>>?> = combine(observeFootage(cameraId), days()) { footage, now -> recordedOn(footage, now, currentTimeZone()) }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    suspend fun eventPicture(event: MotionEvent): ByteArray? = getEventPicture(event)
+
+    /** Now, and again as each day starts. */
+    @OptIn(ExperimentalTime::class)
+    private fun days(): Flow<Instant> = flow {
+        while (true) {
+            val now = Clock.System.now()
+            emit(now)
+            delay(dayOf(now, currentTimeZone()).second - now)
+        }
     }
 
     /** Pressing and holding the picture shows nothing until it's done, so it's told once. */
@@ -314,6 +360,12 @@ sealed interface ViewerMessage {
     /** A press too short to be someone talking. */
     data object HoldToTalk : ViewerMessage
     data object MicrophoneFailed : ViewerMessage
+
+    /** Vigil may not use it, until the user says otherwise in the system's settings. */
+    data object MicrophoneRefused : ViewerMessage
+
+    /** Sound alerts were turned on, but the system won't show them. */
+    data object NotificationsOff : ViewerMessage
     data object SpeakerFailed : ViewerMessage
     data object ControlFailed : ViewerMessage
     data object AimTip : ViewerMessage
