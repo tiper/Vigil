@@ -238,9 +238,8 @@ fun CameraViewerScreen(
     val surround = animateColorAsState(if (framed) MaterialTheme.colorScheme.background else Color.Black)
     val notifications = rememberNotificationAccess()
     val talking = rememberTalking(viewModel.talk, chrome)
-    // The small window has no Talk button to stop what a key or a screen reader started, so nothing goes out.
+    // Nothing said goes out from the small window, which has no Talk button.
     SideEffect { talking?.small = inPictureInPicture }
-    LaunchedEffect(inPictureInPicture) { if (inPictureInPicture) talking?.stop(send = false) }
     val snackbarHostState = rememberViewerMessages(viewModel, talking?.microphone, notifications)
     val presetQuestions = remember { PresetQuestions() }
     if (!inPictureInPicture) PresetDialogs(viewModel.ptz, presetQuestions, chrome)

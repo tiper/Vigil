@@ -156,13 +156,28 @@ internal class Talking(
         if (recording) stop(send = true) else start()
     }
 
+    /** How many Talk buttons are on screen: turning the phone brings one before the last goes. */
+    private var buttons = 0
+
+    fun buttonShown() {
+        buttons++
+    }
+
     /**
-     * The button has gone from under the finger, whose lifting nobody will see now: what was said so
-     * far is sent. Not when it's the screen that goes, which takes this [scope] with it first, nor when the
-     * picture went [small]: read once the change is done, so which stop runs first doesn't matter.
+     * A Talk button has gone. From under the finger, whose lifting nobody will see now, what was said so
+     * far is sent, unless the picture went [small]. Started with a key or a screen reader, it stops with
+     * the last button, as there's nothing left to stop it with. Decided once the change is done, so which
+     * button went first doesn't matter, and not at all when it's the screen that goes, which takes this
+     * [scope] with it first.
      */
     fun buttonGone() {
-        if (held) scope.launch { stop(send = !small) }
+        buttons--
+        scope.launch {
+            when {
+                held -> stop(send = !small)
+                buttons == 0 -> stop(send = false)
+            }
+        }
     }
 }
 
@@ -190,7 +205,10 @@ internal fun TalkButton(talk: ViewerTalk, talking: Talking?, named: Boolean) {
     val recording = talking.recording
     if (speaker == null) return
 
-    DisposableEffect(talking) { onDispose { talking.buttonGone() } }
+    DisposableEffect(talking) {
+        talking.buttonShown()
+        onDispose { talking.buttonGone() }
+    }
 
     val description = stringResource(if (recording) Res.string.stop_talking else Res.string.hold_to_talk)
     Box(

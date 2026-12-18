@@ -322,7 +322,9 @@ class CameraViewerViewModelTest {
     @Test
     fun aHeldTalkButtonThatGoesSendsWhatWasSaid() = runTest {
         val talking = talking(viewer())
+        talking.buttonShown()
         talking.start(held = true)
+        talking.buttonShown()
         talking.buttonGone()
         runCurrent()
         assertEquals(1, speaker.played.size)
@@ -332,12 +334,37 @@ class CameraViewerViewModelTest {
     @Test
     fun goingSmallAsTalkIsHeldSendsNothing() = runTest {
         val talking = talking(viewer())
+        talking.buttonShown()
         talking.start(held = true)
         talking.small = true
         talking.buttonGone()
         runCurrent()
         talking.stop(send = false)
         assertEquals(emptyList(), speaker.played)
+    }
+
+    /** Started with a key, then the picture tapped to have the screen to itself: no button is left to stop it with. */
+    @Test
+    fun theLastTalkButtonGoingStopsWhatAKeyStarted() = runTest {
+        val talking = talking(viewer())
+        talking.buttonShown()
+        talking.start()
+        talking.buttonGone()
+        runCurrent()
+        assertFalse(talking.recording)
+        assertEquals(emptyList(), speaker.played)
+    }
+
+    /** Turning the phone brings another button before the last one goes, and that one can stop it. */
+    @Test
+    fun aKeyStartedTalkGoesOnWithAnotherButton() = runTest {
+        val talking = talking(viewer())
+        talking.buttonShown()
+        talking.start()
+        talking.buttonShown()
+        talking.buttonGone()
+        runCurrent()
+        assertTrue(talking.recording)
     }
 
     @Test
