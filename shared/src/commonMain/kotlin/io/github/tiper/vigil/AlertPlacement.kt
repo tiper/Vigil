@@ -31,10 +31,12 @@ internal fun alertPlacement(top: Route?, tab: HomeTab, onTheWall: Set<CameraId>,
         Route.CameraWall -> onTheWall
         else -> emptySet()
     },
-    low = when (top) {
-        is Route.CameraViewer -> viewerHasRoom
+    low = when {
+        // An open event has its play and Watch live buttons along the bottom.
+        eventOpen -> false
+        top is Route.CameraViewer -> viewerHasRoom
         // These have their controls along the bottom.
-        is Route.Recordings, Route.CameraWall -> false
+        top is Route.Recordings || top == Route.CameraWall -> false
         else -> true
     },
     overTabs = top == Route.CameraList && !eventOpen,

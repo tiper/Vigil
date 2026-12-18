@@ -44,6 +44,9 @@ class AlertPlacementTest {
         assertFalse(over(Route.MotionEvents(), eventOpen = true).inTheLog)
         assertFalse(over(Route.CameraList, HomeTab.Events, eventOpen = true).overTabs)
         assertTrue(over(Route.CameraList, HomeTab.Events).overTabs)
+        assertFalse(over(Route.CameraList, HomeTab.Events, eventOpen = true).low)
+        assertFalse(over(Route.MotionEvents(), eventOpen = true).low)
+        assertTrue(over(Route.MotionEvents()).low)
     }
 
     @Test

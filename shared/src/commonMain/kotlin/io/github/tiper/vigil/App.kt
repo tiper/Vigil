@@ -112,7 +112,12 @@ fun App(graph: AppGraph, cameraRequests: Flow<String> = emptyFlow()) {
                     var eventOpenOnTop by remember { mutableStateOf(false) }
                     val small by graph.smallPicture.camera.collectAsStateWithLifecycle()
                     val top = backStack.lastOrNull()
-                    val eventOpen = if (top is Route.MotionEvents) eventOpenOnTop else eventOpenInTab
+                    // The log's screen stays open under a camera opened from it, with its event still open.
+                    val eventOpen = when (top) {
+                        is Route.MotionEvents -> eventOpenOnTop
+                        Route.CameraList -> eventOpenInTab
+                        else -> false
+                    }
                     val placement = alertPlacement(top, tab, onTheWall, viewerHasRoom, eventOpen)
                     MotionAlertHost(
                         watching = placement.watching,
