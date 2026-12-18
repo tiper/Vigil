@@ -1,7 +1,6 @@
 package io.github.tiper.vigil.ui.feed
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import io.github.tiper.vigil.domain.model.MAX_SPEAKER_CLIP_BYTES
 import io.github.tiper.vigil.domain.model.SPEAKER_CLIP
 import kotlinx.cinterop.ExperimentalForeignApi
@@ -28,26 +27,23 @@ import platform.Foundation.NSURL
 import platform.Foundation.dataWithContentsOfFile
 import platform.UIKit.UIApplication
 import platform.UIKit.UIApplicationOpenSettingsURLString
-import platform.darwin.DISPATCH_QUEUE_PRIORITY_HIGH
-import platform.darwin.DISPATCH_TIME_NOW
 import platform.darwin.dispatch_async
-import platform.darwin.dispatch_get_global_queue
 import platform.darwin.dispatch_get_main_queue
-import platform.darwin.dispatch_semaphore_create
-import platform.darwin.dispatch_semaphore_signal
-import platform.darwin.dispatch_semaphore_t
-import platform.darwin.dispatch_semaphore_wait
-import platform.darwin.dispatch_time
 import platform.posix.memcpy
 
 @Composable
-actual fun rememberMicrophone(): Microphone? = remember { IosMicrophone() }
+actual fun rememberMicrophone(): Microphone? = IosMicrophone
 
+/** One for the app, as the audio session and the clip's file are: a start stuck in a viewer that's gone holds them too. */
 @OptIn(ExperimentalForeignApi::class)
-private class IosMicrophone : Microphone {
+private object IosMicrophone : Microphone {
     private val path = NSTemporaryDirectory() + "vigil-clip.wav"
-    private var recorder: AVAudioRecorder? = null
-    private var starting: dispatch_semaphore_t = null
+
+    /** One given up on is stopped once it starts, and its file deleted, before the next records to it. */
+    private val starting = SlowStart<AVAudioRecorder>(START_TIMEOUT_NS, undo = { recorder ->
+        recorder.finish()
+        deleteClip()
+    })
 
     override val isAllowed: Boolean
         get() = AVAudioSession.sharedInstance().recordPermission == AVAudioSessionRecordPermissionGranted
@@ -61,19 +57,9 @@ private class IosMicrophone : Microphone {
         UIApplication.sharedApplication.openURL(NSURL(string = UIApplicationOpenSettingsURLString), emptyMap<Any?, Any>(), null)
     }
 
-    /** Audio hardware can take a while to answer, or never does, which mustn't stop the app. */
-    override fun start(): Boolean {
-        if (starting != null) return false
-        val started = dispatch_semaphore_create(0)
-        starting = started
-        dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_HIGH.toLong(), 0u)) {
-            record()
-            dispatch_semaphore_signal(started)
-        }
-        return true
-    }
+    override fun start(): Boolean = starting.start(::record)
 
-    private fun record() {
+    private fun record(): AVAudioRecorder? {
         val session = AVAudioSession.sharedInstance()
         session.setCategory(AVAudioSessionCategoryPlayAndRecord, AVAudioSessionCategoryOptionDefaultToSpeaker, null)
         session.setActive(true, null)
@@ -87,26 +73,27 @@ private class IosMicrophone : Microphone {
         )
         val recorder = AVAudioRecorder(NSURL.fileURLWithPath(path), settings, null)
         val seconds = MAX_SPEAKER_CLIP_BYTES.toDouble() / (SPEAKER_CLIP.sampleRate * 2)
-        if (recorder.recordForDuration(seconds)) {
-            this.recorder = recorder
-        } else {
-            session.setCategory(AVAudioSessionCategoryPlayback, null)
-        }
+        if (recorder.recordForDuration(seconds)) return recorder
+        session.setCategory(AVAudioSessionCategoryPlayback, null)
+        return null
     }
 
     override fun stop(): ByteArray? {
-        val started = starting ?: return ByteArray(0)
-        val answered = dispatch_semaphore_wait(started, dispatch_time(DISPATCH_TIME_NOW, START_TIMEOUT_NS)) == 0L
-        // Left set if it's still stuck, as another recording would only join it.
-        if (!answered) return null
-        starting = null
-        val recorder = recorder ?: return null
-        recorder.stop()
-        this.recorder = null
-        AVAudioSession.sharedInstance().setCategory(AVAudioSessionCategoryPlayback, null)
+        if (!starting.isPending) return ByteArray(0)
+        val recorder = starting.stop() ?: return null
+        recorder.finish()
         val file = NSData.dataWithContentsOfFile(path) ?: return null
-        NSFileManager.defaultManager.removeItemAtPath(path, null)
+        deleteClip()
         return wavSamples(file.toByteArray())
+    }
+
+    private fun deleteClip() {
+        NSFileManager.defaultManager.removeItemAtPath(path, null)
+    }
+
+    private fun AVAudioRecorder.finish() {
+        stop()
+        AVAudioSession.sharedInstance().setCategory(AVAudioSessionCategoryPlayback, null)
     }
 
     private fun NSData.toByteArray(): ByteArray = ByteArray(length.toInt()).also { bytes ->
