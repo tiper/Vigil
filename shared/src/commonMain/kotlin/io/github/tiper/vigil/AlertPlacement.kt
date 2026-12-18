@@ -49,15 +49,16 @@ internal fun alertPlacement(top: Route?, tab: HomeTab, onTheWall: Set<CameraId>,
 )
 
 /**
- * Which log has an event open, once [log] says whether it has: a log on its way out says so after
- * the next one has opened its own, so it only clears what it set. By instance, since two logs can be
- * equal.
+ * The logs with an event open, once [log] says whether it has. Each log is kept on its own, so one on
+ * its way out, or one opened over it, can't change what another said. By instance, since two logs can
+ * be equal.
  */
-internal fun Route?.withEventOpen(log: Route, open: Boolean): Route? = when {
-    open -> log
-    this === log -> null
-    else -> this
+internal fun List<Route>.withEventOpen(log: Route, open: Boolean): List<Route> {
+    val others = filter { it !== log }
+    return if (open) others + log else others
 }
 
+internal fun List<Route>.hasEventOpen(log: Route?): Boolean = any { it === log }
+
 /** Holds [withEventOpen]'s answer, telling equal logs apart as it does. */
-internal fun logWithEventOpenState(): MutableState<Route?> = mutableStateOf(null, referentialEqualityPolicy())
+internal fun logsWithEventOpenState(): MutableState<List<Route>> = mutableStateOf(emptyList(), referentialEqualityPolicy())

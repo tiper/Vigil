@@ -55,20 +55,30 @@ class AlertPlacementTest {
     fun aLogLeavingDoesNotCloseTheEventOfTheOneAfterIt() {
         val leaving = Route.MotionEvents()
         val coming = Route.MotionEvents()
-        val open = null.withEventOpen(coming, true).withEventOpen(leaving, false)
-        assertTrue(open === coming)
-        assertEquals(null, open.withEventOpen(coming, false))
+        val open = emptyList<Route>().withEventOpen(coming, true).withEventOpen(leaving, false)
+        assertTrue(open.hasEventOpen(coming))
+        assertFalse(open.withEventOpen(coming, false).hasEventOpen(coming))
+    }
+
+    @Test
+    fun closingOneLogsEventLeavesTheOneUnderIt() {
+        val under = Route.MotionEvents()
+        val over = Route.MotionEvents()
+        val open = emptyList<Route>().withEventOpen(under, true).withEventOpen(over, true).withEventOpen(over, false)
+        assertTrue(open.hasEventOpen(under))
+        assertFalse(open.hasEventOpen(over))
     }
 
     @Test
     fun equalLogsAreToldApartOnScreen() {
         val first = Route.MotionEvents()
         val second = Route.MotionEvents()
-        var open by logWithEventOpenState()
+        var open by logsWithEventOpenState()
         open = open.withEventOpen(first, true)
         open = open.withEventOpen(second, true)
         open = open.withEventOpen(first, false)
-        assertTrue(open === second)
+        assertTrue(open.hasEventOpen(second))
+        assertFalse(open.hasEventOpen(first))
     }
 
     @Test
