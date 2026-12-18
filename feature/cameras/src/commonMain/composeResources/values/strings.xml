@@ -157,12 +157,12 @@
     <string name="scanning">Looking for cameras on this network…</string>
     <string name="no_devices_title">No cameras found</string>
     <string name="already_added">Already added</string>
-    <string name="no_devices_found">Check that the camera is on and on this Wi-Fi. If it is, turn on ONVIF in the camera's own app, or enter its address.</string>
+    <string name="no_devices_found">Check that the camera is on and on the same network as this device. If it is, turn on ONVIF in the camera's own app, or enter its address.</string>
     <string name="discovery_unsupported_title">Enter the address</string>
     <string name="discovery_unsupported">Browsers can't search the network. Enter the camera's address instead.</string>
     <string name="enter_address">Enter address</string>
     <string name="error_discovery">Couldn't search the network</string>
-    <string name="error_discovery_body">Check that this device is on the Wi-Fi, or enter the camera's address.</string>
+    <string name="error_discovery_body">Check that this device is on a network, or enter the camera's address.</string>
     <string name="cameras">Cameras</string>
     <string name="last_seen">%1$s, %2$s</string>
     <string name="sound_alerts_turn_on">Turn on sound alerts</string>

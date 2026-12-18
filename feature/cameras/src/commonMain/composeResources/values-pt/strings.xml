@@ -157,12 +157,12 @@
     <string name="scanning">A procurar câmaras nesta rede…</string>
     <string name="no_devices_title">Nenhuma câmara encontrada</string>
     <string name="already_added">Já adicionada</string>
-    <string name="no_devices_found">Confirme que a câmara está ligada e nesta rede Wi-Fi. Se estiver, ative o ONVIF na app da câmara ou introduza o endereço.</string>
+    <string name="no_devices_found">Confirme que a câmara está ligada e na mesma rede que este dispositivo. Se estiver, ative o ONVIF na app da câmara ou introduza o endereço.</string>
     <string name="discovery_unsupported_title">Introduza o endereço</string>
     <string name="discovery_unsupported">Os browsers não conseguem procurar na rede. Introduza o endereço da câmara.</string>
     <string name="enter_address">Introduzir endereço</string>
     <string name="error_discovery">Não foi possível procurar na rede</string>
-    <string name="error_discovery_body">Confirme que este dispositivo está ligado ao Wi-Fi ou introduza o endereço da câmara.</string>
+    <string name="error_discovery_body">Confirme que este dispositivo está ligado a uma rede ou introduza o endereço da câmara.</string>
     <string name="cameras">Câmaras</string>
     <string name="last_seen">%1$s, %2$s</string>
     <string name="sound_alerts_turn_on">Ligar alertas de som</string>

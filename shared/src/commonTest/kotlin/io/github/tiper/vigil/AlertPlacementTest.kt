@@ -11,7 +11,8 @@ class AlertPlacementTest {
     private val door = CameraId("door")
     private val garden = CameraId("garden")
 
-    private fun over(top: Route?, tab: HomeTab = HomeTab.Cameras, viewerHasRoom: Boolean = false) = alertPlacement(top, tab, onTheWall = setOf(garden), viewerHasRoom)
+    private fun over(top: Route?, tab: HomeTab = HomeTab.Cameras, viewerHasRoom: Boolean = false, eventOpen: Boolean = false) =
+        alertPlacement(top, tab, onTheWall = setOf(garden), viewerHasRoom, eventOpen)
 
     @Test
     fun saysNothingOfCamerasOnScreen() {
@@ -35,6 +36,14 @@ class AlertPlacementTest {
         assertTrue(over(Route.MotionEvents()).inTheLog)
         assertFalse(over(Route.CameraList).inTheLog)
         assertFalse(over(Route.CameraViewer(door), HomeTab.Events).inTheLog)
+    }
+
+    @Test
+    fun anOpenEventHidesTheLogAndTheTabs() {
+        assertFalse(over(Route.CameraList, HomeTab.Events, eventOpen = true).inTheLog)
+        assertFalse(over(Route.MotionEvents(), eventOpen = true).inTheLog)
+        assertFalse(over(Route.CameraList, HomeTab.Events, eventOpen = true).overTabs)
+        assertTrue(over(Route.CameraList, HomeTab.Events).overTabs)
     }
 
     @Test

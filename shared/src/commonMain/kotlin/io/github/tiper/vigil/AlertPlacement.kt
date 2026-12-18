@@ -23,8 +23,9 @@ internal data class AlertPlacement(
 /**
  * @param onTheWall the cameras on the wall's page, which outlines the one an alert is about.
  * @param viewerHasRoom whether the viewer has its controls below the picture, rather than along the bottom of it.
+ * @param eventOpen whether an event has the screen to itself, in place of the log and the tabs.
  */
-internal fun alertPlacement(top: Route?, tab: HomeTab, onTheWall: Set<CameraId>, viewerHasRoom: Boolean) = AlertPlacement(
+internal fun alertPlacement(top: Route?, tab: HomeTab, onTheWall: Set<CameraId>, viewerHasRoom: Boolean, eventOpen: Boolean = false) = AlertPlacement(
     watching = when (top) {
         is Route.CameraViewer -> setOf(top.cameraId)
         Route.CameraWall -> onTheWall
@@ -36,8 +37,8 @@ internal fun alertPlacement(top: Route?, tab: HomeTab, onTheWall: Set<CameraId>,
         is Route.Recordings, Route.CameraWall -> false
         else -> true
     },
-    overTabs = top == Route.CameraList,
+    overTabs = top == Route.CameraList && !eventOpen,
     // Somebody filling in a form is busy with it, and the banner would take the place of what comes next.
     busy = top is Route.CameraEditor,
-    inTheLog = top is Route.MotionEvents || (top == Route.CameraList && tab == HomeTab.Events),
+    inTheLog = !eventOpen && (top is Route.MotionEvents || (top == Route.CameraList && tab == HomeTab.Events)),
 )

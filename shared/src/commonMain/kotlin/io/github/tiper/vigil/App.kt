@@ -107,8 +107,13 @@ fun App(graph: AppGraph, cameraRequests: Flow<String> = emptyFlow()) {
                     var onTheWall by remember { mutableStateOf(emptySet<CameraId>()) }
                     var saying by remember { mutableStateOf(false) }
                     var viewerHasRoom by remember { mutableStateOf(false) }
+                    // Kept apart, since the log can be both a tab and a screen of its own over it.
+                    var eventOpenInTab by remember { mutableStateOf(false) }
+                    var eventOpenOnTop by remember { mutableStateOf(false) }
                     val small by graph.smallPicture.camera.collectAsStateWithLifecycle()
-                    val placement = alertPlacement(backStack.lastOrNull(), tab, onTheWall, viewerHasRoom)
+                    val top = backStack.lastOrNull()
+                    val eventOpen = if (top is Route.MotionEvents) eventOpenOnTop else eventOpenInTab
+                    val placement = alertPlacement(top, tab, onTheWall, viewerHasRoom, eventOpen)
                     MotionAlertHost(
                         watching = placement.watching,
                         inTheLog = placement.inTheLog,
@@ -152,7 +157,10 @@ fun App(graph: AppGraph, cameraRequests: Flow<String> = emptyFlow()) {
                                                     onOpenCamera = { open(Route.CameraViewer(it)) },
                                                     onOpenRecording = { open(Route.Recordings(it.cameraId, it.at.toEpochMilliseconds())) },
                                                     onBack = null,
-                                                    onEventOpen = onWholeScreen,
+                                                    onEventOpen = {
+                                                        onWholeScreen(it)
+                                                        eventOpenInTab = it
+                                                    },
                                                 )
                                                 HomeTab.Settings -> SettingsScreen(
                                                     onOpenSync = { open(Route.Sync) },
@@ -224,6 +232,7 @@ fun App(graph: AppGraph, cameraRequests: Flow<String> = emptyFlow()) {
                                             onOpenCamera = { backStack.watchLive(route, it) },
                                             onOpenRecording = { backStack.open(route, Route.Recordings(it.cameraId, it.at.toEpochMilliseconds())) },
                                             onBack = { backStack.removeLastOrNull() },
+                                            onEventOpen = { eventOpenOnTop = it },
                                         )
                                     }
                                     entry<Route.AppLock> {
