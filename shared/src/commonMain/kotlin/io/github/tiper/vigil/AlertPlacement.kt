@@ -1,5 +1,8 @@
 package io.github.tiper.vigil
 
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.referentialEqualityPolicy
 import io.github.tiper.vigil.domain.model.CameraId
 import io.github.tiper.vigil.navigation.Route
 
@@ -55,3 +58,6 @@ internal fun Route?.withEventOpen(log: Route, open: Boolean): Route? = when {
     this === log -> null
     else -> this
 }
+
+/** Holds [withEventOpen]'s answer, telling equal logs apart as it does. */
+internal fun logWithEventOpenState(): MutableState<Route?> = mutableStateOf(null, referentialEqualityPolicy())

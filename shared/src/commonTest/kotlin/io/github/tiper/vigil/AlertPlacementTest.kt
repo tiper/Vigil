@@ -2,6 +2,8 @@ package io.github.tiper.vigil
 
 import io.github.tiper.vigil.domain.model.CameraId
 import io.github.tiper.vigil.navigation.Route
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -56,6 +58,17 @@ class AlertPlacementTest {
         val open = null.withEventOpen(coming, true).withEventOpen(leaving, false)
         assertTrue(open === coming)
         assertEquals(null, open.withEventOpen(coming, false))
+    }
+
+    @Test
+    fun equalLogsAreToldApartOnScreen() {
+        val first = Route.MotionEvents()
+        val second = Route.MotionEvents()
+        var open by logWithEventOpenState()
+        open = open.withEventOpen(first, true)
+        open = open.withEventOpen(second, true)
+        open = open.withEventOpen(first, false)
+        assertTrue(open === second)
     }
 
     @Test

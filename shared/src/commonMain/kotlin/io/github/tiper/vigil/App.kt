@@ -109,7 +109,7 @@ fun App(graph: AppGraph, cameraRequests: Flow<String> = emptyFlow()) {
                     var viewerHasRoom by remember { mutableStateOf(false) }
                     // Kept apart, since the log can be both a tab and a screen of its own over it.
                     var eventOpenInTab by remember { mutableStateOf(false) }
-                    var logWithEventOpen by remember { mutableStateOf<Route?>(null) }
+                    var logWithEventOpen by remember { logWithEventOpenState() }
                     val small by graph.smallPicture.camera.collectAsStateWithLifecycle()
                     val top = backStack.lastOrNull()
                     // The log's screen stays open under a camera opened from it, with its event still open.
