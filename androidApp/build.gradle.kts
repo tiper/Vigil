@@ -78,6 +78,14 @@ android {
             signingConfig = signingConfigs.getByName("debug")
             matchingFallbacks += "release"
         }
+        // The release build as :e2e drives it: an app of its own that starts with no cameras, so a
+        // Vigil with real ones on the same device isn't touched.
+        create("e2e") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".e2e"
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += "release"
+        }
     }
 }
 
