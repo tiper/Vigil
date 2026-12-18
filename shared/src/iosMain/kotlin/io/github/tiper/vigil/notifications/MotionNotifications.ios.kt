@@ -31,7 +31,9 @@ fun AppGraph.startMotionNotifications() {
         val active = withContext(Dispatchers.Main) {
             UIApplication.sharedApplication.applicationState == UIApplicationState.UIApplicationStateActive
         }
-        if (!smallPicture.worthNotifying(event, inFront = active)) return@forEachMotionEvent
+        // In the background a small window may be hidden by a locked screen, which tells Vigil nothing: one alert
+        // too many beats a missed one.
+        if (!smallPicture.worthNotifying(event, inFront = active, onScreen = active)) return@forEachMotionEvent
         val content = UNMutableNotificationContent().apply {
             setTitle(event.title())
             setSound(UNNotificationSound.defaultSound)

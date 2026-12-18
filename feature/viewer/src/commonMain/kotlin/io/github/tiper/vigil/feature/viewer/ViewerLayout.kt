@@ -13,6 +13,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.util.lerp
+import io.github.tiper.vigil.domain.model.PictureOrientation
 import kotlin.math.ceil
 
 /**
@@ -64,3 +65,7 @@ private const val SETTLE_MILLIS = 250
 
 /** Lines much longer than this are hard to follow, on a tablet. */
 private val PANEL_WIDTH = 632.dp
+
+/** How wide a picture [aspect] wide is once turned by [orientation]: a quarter turn swaps its sides. */
+internal fun shownAspect(aspect: Float, orientation: PictureOrientation?): Float =
+    if (orientation?.isSideways == true) 1f / aspect else aspect

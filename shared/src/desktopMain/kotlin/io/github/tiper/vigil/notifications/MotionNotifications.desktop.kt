@@ -3,10 +3,12 @@ package io.github.tiper.vigil.notifications
 import io.github.tiper.vigil.di.AppGraph
 import io.github.tiper.vigil.feature.motion.title
 import java.awt.Color
+import java.awt.Frame
 import java.awt.KeyboardFocusManager
 import java.awt.RenderingHints
 import java.awt.SystemTray
 import java.awt.TrayIcon
+import java.awt.Window
 import java.awt.image.BufferedImage
 import javax.swing.SwingUtilities
 
@@ -24,7 +26,8 @@ fun AppGraph.startMotionNotifications(onOpenCamera: (cameraId: String) -> Unit) 
     forEachMotionEvent { event ->
         val title = event.title()
         SwingUtilities.invokeLater {
-            if (!smallPicture.worthNotifying(event, inFront = KeyboardFocusManager.getCurrentKeyboardFocusManager().activeWindow != null)) return@invokeLater
+            val inFront = KeyboardFocusManager.getCurrentKeyboardFocusManager().activeWindow != null
+            if (!smallPicture.worthNotifying(event, inFront, onScreen = anyWindowInSight())) return@invokeLater
             val icon = tray ?: TrayIcon(trayImage(), "Vigil").also { created ->
                 created.isImageAutoSize = true
                 created.addActionListener { lastCamera?.let(onOpenCamera) }
@@ -36,6 +39,10 @@ fun AppGraph.startMotionNotifications(onOpenCamera: (cameraId: String) -> Unit) 
         }
     }
 }
+
+/** Whether any of Vigil's windows can be seen: a small window minimized to the dock or the taskbar shows nobody anything. */
+private fun anyWindowInSight(): Boolean =
+    Window.getWindows().any { it.isShowing && (((it as? Frame)?.extendedState ?: 0) and Frame.ICONIFIED) == 0 }
 
 /** A plain red dot: the tray only exists to carry notifications. */
 private fun trayImage(): BufferedImage = BufferedImage(32, 32, BufferedImage.TYPE_INT_ARGB).apply {
