@@ -44,3 +44,14 @@ internal fun alertPlacement(top: Route?, tab: HomeTab, onTheWall: Set<CameraId>,
     busy = top is Route.CameraEditor,
     inTheLog = !eventOpen && (top is Route.MotionEvents || (top == Route.CameraList && tab == HomeTab.Events)),
 )
+
+/**
+ * Which log has an event open, once [log] says whether it has: a log on its way out says so after
+ * the next one has opened its own, so it only clears what it set. By instance, since two logs can be
+ * equal.
+ */
+internal fun Route?.withEventOpen(log: Route, open: Boolean): Route? = when {
+    open -> log
+    this === log -> null
+    else -> this
+}

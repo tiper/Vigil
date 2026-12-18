@@ -50,6 +50,15 @@ class AlertPlacementTest {
     }
 
     @Test
+    fun aLogLeavingDoesNotCloseTheEventOfTheOneAfterIt() {
+        val leaving = Route.MotionEvents()
+        val coming = Route.MotionEvents()
+        val open = null.withEventOpen(coming, true).withEventOpen(leaving, false)
+        assertTrue(open === coming)
+        assertEquals(null, open.withEventOpen(coming, false))
+    }
+
+    @Test
     fun waitsForAFormBeingFilledIn() {
         assertTrue(over(Route.CameraEditor(door)).busy)
         assertFalse(over(Route.CameraList).busy)
