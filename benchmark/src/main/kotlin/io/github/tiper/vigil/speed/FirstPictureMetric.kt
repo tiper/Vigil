@@ -11,7 +11,8 @@ import androidx.benchmark.traceprocessor.TraceProcessor
  * before it, read from what Android itself traces.
  *
  * Android counts the pictures waiting in each video's SurfaceTexture: one arriving from the decoder
- * takes the count to 1, and drawing it takes it back to 0.
+ * takes the count up, and drawing it takes it down. The first drop after the video's first picture
+ * arrives is that picture drawn, even if a second one is already waiting.
  */
 @OptIn(ExperimentalMetricApi::class)
 class FirstPictureMetric : TraceMetric() {
@@ -26,7 +27,9 @@ class FirstPictureMetric : TraceMetric() {
                 WHERE process.name = '$app' AND slice.name = 'activityNewIntent'
             ),
             waiting AS (
-                SELECT counter.ts, counter.value, track.name AS video FROM counter
+                SELECT counter.ts, counter.value, track.name AS video,
+                    lag(counter.value) OVER (PARTITION BY counter.track_id ORDER BY counter.ts) AS before
+                FROM counter
                 JOIN process_counter_track AS track ON counter.track_id = track.id JOIN process USING (upid)
                 WHERE process.name = '$app' AND track.name GLOB 'SurfaceTexture-*'
             ),
@@ -37,7 +40,7 @@ class FirstPictureMetric : TraceMetric() {
             )
             SELECT (min(waiting.ts) - opened.ts) / 1e6 AS ms
             FROM opened, arrived JOIN waiting USING (video)
-            WHERE waiting.ts > arrived.ts AND waiting.value = 0
+            WHERE waiting.ts > arrived.ts AND waiting.value < waiting.before
             """.trimIndent(),
         ).firstOrNull()?.get("ms") as? Double
         return listOf(Measurement("firstPictureMs", checkNotNull(drawn) { "No new video was drawn: is the fake camera running?" }))

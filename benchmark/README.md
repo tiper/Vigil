@@ -34,7 +34,7 @@ Vigil as of f5d33a22, on an Android 15 emulator (4 cores, 2 GB) on an Apple sili
 | 3 | 214 (208-221) | 226 (194-233) |
 | With 40 ms added to the start and 100 ms to the camera's answer | 252 (246-260) | 334 (319-344) |
 
-Three runs earlier that day gave 191 to 218 ms for `coldStart` and 215 to 230 ms for `openCamera`. So here, take a difference under about 35 ms as nothing.
+Three runs earlier that day gave 191 to 218 ms for `coldStart` and 215 to 230 ms for `openCamera`. So here a difference under about 35 ms can be noise, though the 40 ms added on purpose showed as 28 to 38 ms: before trusting or dismissing one that size, run both versions again.
 
 ## What an emulator can't tell
 
