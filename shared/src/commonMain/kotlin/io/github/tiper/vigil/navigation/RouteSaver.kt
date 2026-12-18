@@ -29,7 +29,6 @@ internal fun encodeRoute(route: Route): List<String?> = when (route) {
     is Route.Recordings -> listOf("Recordings", route.cameraId.value, route.at?.toString())
     Route.OnvifSetup -> listOf("OnvifSetup")
     is Route.MotionEvents -> listOf("MotionEvents", route.camera?.value, route.event)
-    Route.Settings -> listOf("Settings")
     Route.Sync -> listOf("Sync")
     Route.AppLock -> listOf("AppLock")
     Route.DeviceCamera -> listOf("DeviceCamera")
@@ -46,7 +45,6 @@ internal fun decodeRoute(saved: List<String?>): Route? {
         "Recordings" -> Route.Recordings(CameraId(at(1) ?: return null), at(2)?.toLongOrNull())
         "OnvifSetup" -> Route.OnvifSetup
         "MotionEvents" -> Route.MotionEvents(at(1)?.let(::CameraId), at(2))
-        "Settings" -> Route.Settings
         "Sync" -> Route.Sync
         "AppLock" -> Route.AppLock
         "DeviceCamera" -> Route.DeviceCamera

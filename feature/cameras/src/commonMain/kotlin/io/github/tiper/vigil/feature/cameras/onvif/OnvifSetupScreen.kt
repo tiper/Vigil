@@ -1,6 +1,7 @@
 package io.github.tiper.vigil.feature.cameras.onvif
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -35,12 +36,20 @@ import io.github.tiper.vigil.domain.model.DiscoveredDevice
 import io.github.tiper.vigil.feature.cameras.resources.Res
 import io.github.tiper.vigil.feature.cameras.resources.already_added
 import io.github.tiper.vigil.feature.cameras.resources.discovery_unsupported
+import io.github.tiper.vigil.feature.cameras.resources.discovery_unsupported_title
 import io.github.tiper.vigil.feature.cameras.resources.enter_address
 import io.github.tiper.vigil.feature.cameras.resources.error_discovery
+import io.github.tiper.vigil.feature.cameras.resources.error_discovery_body
 import io.github.tiper.vigil.feature.cameras.resources.no_devices_found
+import io.github.tiper.vigil.feature.cameras.resources.no_devices_title
 import io.github.tiper.vigil.feature.cameras.resources.onvif_title
 import io.github.tiper.vigil.feature.cameras.resources.scan_again
 import io.github.tiper.vigil.feature.cameras.resources.scanning
+import io.github.tiper.vigil.ui.components.EmptyState
+import io.github.tiper.vigil.ui.components.MainButton
+import io.github.tiper.vigil.ui.components.ProblemText
+import io.github.tiper.vigil.ui.components.SCREEN_MARGIN
+import io.github.tiper.vigil.ui.icons.VigilIcons
 import org.jetbrains.compose.resources.stringResource
 
 /** Adding a camera: what the scan found, which the camera editor sets up through [onAddCamera] (`null` for typing an address). */
@@ -70,17 +79,16 @@ fun OnvifSetupScreen(onBack: () -> Unit, onAddCamera: (DiscoveredDevice?) -> Uni
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
             if (state.isBusy) LinearProgressIndicator(Modifier.fillMaxWidth()) else Spacer(Modifier.size(4.dp))
+            if (state.devices.isEmpty() && !state.isBusy) {
+                NothingFound(state, onScanAgain = viewModel::scan, onEnterAddress = { onAddCamera(null) })
+                return@Column
+            }
             LazyColumn(Modifier.fillMaxSize()) {
-                item {
-                    val message = when {
-                        !state.discoverySupported -> Res.string.discovery_unsupported
-                        state.failed -> Res.string.error_discovery
-                        state.isBusy -> Res.string.scanning
-                        state.devices.isEmpty() -> Res.string.no_devices_found
-                        else -> null
-                    }
-                    if (message != null) {
-                        Text(stringResource(message), modifier = Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium)
+                // The ones from before stay, and may be out of date.
+                if (state.failed) item { Box(Modifier.padding(SCREEN_MARGIN)) { ProblemText(stringResource(Res.string.error_discovery)) } }
+                if (state.devices.isEmpty()) {
+                    item {
+                        Text(stringResource(Res.string.scanning), modifier = Modifier.padding(SCREEN_MARGIN), style = MaterialTheme.typography.bodyMedium)
                     }
                 }
                 items(state.devices, key = { it.url }) { device ->
@@ -95,11 +103,29 @@ fun OnvifSetupScreen(onBack: () -> Unit, onAddCamera: (DiscoveredDevice?) -> Uni
                     HorizontalDivider()
                 }
                 item {
-                    OutlinedButton(onClick = { onAddCamera(null) }, modifier = Modifier.padding(16.dp)) {
+                    OutlinedButton(onClick = { onAddCamera(null) }, modifier = Modifier.padding(SCREEN_MARGIN)) {
                         Text(stringResource(Res.string.enter_address))
                     }
                 }
             }
+        }
+    }
+}
+
+/** Says what to check first, which is rarely the protocol. */
+@Composable
+private fun NothingFound(state: OnvifSetupUiState, onScanAgain: () -> Unit, onEnterAddress: () -> Unit) {
+    val (title, body) = when {
+        !state.discoverySupported -> Res.string.discovery_unsupported_title to Res.string.discovery_unsupported
+        state.failed -> Res.string.error_discovery to Res.string.error_discovery_body
+        else -> Res.string.no_devices_title to Res.string.no_devices_found
+    }
+    EmptyState(icon = VigilIcons.Videocam, title = stringResource(title), body = stringResource(body)) {
+        if (state.discoverySupported) {
+            MainButton(onClick = onScanAgain) { Text(stringResource(Res.string.scan_again)) }
+            OutlinedButton(onClick = onEnterAddress) { Text(stringResource(Res.string.enter_address)) }
+        } else {
+            MainButton(onClick = onEnterAddress) { Text(stringResource(Res.string.enter_address)) }
         }
     }
 }

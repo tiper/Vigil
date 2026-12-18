@@ -27,7 +27,6 @@ class RouteSaverTest {
             Route.MotionEvents(),
             Route.MotionEvents(CameraId("door")),
             Route.MotionEvents(CameraId("door"), event = "42"),
-            Route.Settings,
             Route.Sync,
             Route.AppLock,
             Route.DeviceCamera,

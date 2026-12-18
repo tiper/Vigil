@@ -24,8 +24,6 @@ internal sealed interface Route {
     /** The log, starting with one [camera]'s events, and with one [event] open. */
     data class MotionEvents(val camera: CameraId? = null, val event: String? = null) : Route
 
-    data object Settings : Route
-
     /** Pairing with other devices to share cameras. */
     data object Sync : Route
 

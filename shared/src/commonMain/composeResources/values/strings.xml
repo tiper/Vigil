@@ -1,4 +1,11 @@
 <resources>
     <string name="notification_channel">Motion alerts</string>
     <string name="notification_channel_description">When a camera with motion detection on sees something move.</string>
+    <string name="tab_cameras">Cameras</string>
+    <string name="tab_events">Events</string>
+    <string name="tab_settings">Settings</string>
+    <plurals name="events_new">
+        <item quantity="one">%1$d new</item>
+        <item quantity="other">%1$d new</item>
+    </plurals>
 </resources>

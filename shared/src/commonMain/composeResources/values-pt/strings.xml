@@ -1,4 +1,11 @@
 <resources>
     <string name="notification_channel">Alertas de movimento</string>
     <string name="notification_channel_description">Quando uma câmara com deteção de movimento ativa vê algo a mexer.</string>
+    <string name="tab_cameras">Câmaras</string>
+    <string name="tab_events">Eventos</string>
+    <string name="tab_settings">Definições</string>
+    <plurals name="events_new">
+        <item quantity="one">%1$d novo</item>
+        <item quantity="other">%1$d novos</item>
+    </plurals>
 </resources>

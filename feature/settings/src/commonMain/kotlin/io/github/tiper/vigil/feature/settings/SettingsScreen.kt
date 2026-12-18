@@ -88,7 +88,8 @@ fun SettingsScreen(
     onOpenSync: () -> Unit,
     onOpenAppLock: () -> Unit,
     onOpenDeviceCamera: () -> Unit,
-    onBack: () -> Unit,
+    /** `null` where Settings is one of the tabs. */
+    onBack: (() -> Unit)?,
     viewModel: SettingsViewModel = metroViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
