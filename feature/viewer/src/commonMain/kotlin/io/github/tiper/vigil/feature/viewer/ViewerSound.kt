@@ -121,6 +121,9 @@ internal class Talking(
     /** By a finger, whose lifting ends it, rather than started with a press and ended with another. */
     private var held = false
 
+    /** The picture is down to the small window, which has no Talk button and nothing said goes out from. */
+    var small = false
+
     fun start(held: Boolean = false) {
         if (recording || talk.sending.value) return
         when {
@@ -155,10 +158,11 @@ internal class Talking(
 
     /**
      * The button has gone from under the finger, whose lifting nobody will see now: what was said so
-     * far is sent. Not when it's the screen that goes, which takes this [scope] with it first.
+     * far is sent. Not when it's the screen that goes, which takes this [scope] with it first, nor when the
+     * picture went [small]: read once the change is done, so which stop runs first doesn't matter.
      */
     fun buttonGone() {
-        if (held) scope.launch { stop(send = true) }
+        if (held) scope.launch { stop(send = !small) }
     }
 }
 

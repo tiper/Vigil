@@ -1,5 +1,7 @@
 package io.github.tiper.vigil.feature.viewer
 
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import io.github.tiper.vigil.domain.model.BackgroundRecording
 import io.github.tiper.vigil.domain.model.CameraFeed
 import io.github.tiper.vigil.domain.model.CameraId
@@ -48,6 +50,8 @@ import io.github.tiper.vigil.testing.FakeSound
 import io.github.tiper.vigil.testing.FakeSpeaker
 import io.github.tiper.vigil.testing.FakeWebPtz
 import io.github.tiper.vigil.testing.camera
+import io.github.tiper.vigil.ui.chrome.ChromeState
+import io.github.tiper.vigil.ui.feed.Microphone
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -172,6 +176,22 @@ class CameraViewerViewModelTest {
         assertTrue(viewer.ptz.canZoom.value)
     }
 
+    private fun TestScope.talking(viewer: CameraViewerViewModel) = Talking(
+        talk = viewer.talk,
+        microphone = object : Microphone {
+            override val isAllowed = true
+            override fun request(onRefused: () -> Unit) = Unit
+            override fun openSettings() = Unit
+            override fun start() = true
+            override fun stop() = ByteArray(8_000)
+        },
+        chrome = ChromeState(),
+        haptics = object : HapticFeedback {
+            override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) = Unit
+        },
+        scope = this,
+    )
+
     private fun TestScope.messagesOf(viewer: CameraViewerViewModel) =
         mutableListOf<ViewerMessage>().also {
             backgroundScope.launch { viewer.messages.toList(it) }
@@ -295,6 +315,28 @@ class CameraViewerViewModelTest {
         viewer.talk.send(ByteArray(100))
         runCurrent()
         assertEquals(listOf<ViewerMessage>(ViewerMessage.HoldToTalk), messages)
+        assertEquals(emptyList(), speaker.played)
+    }
+
+    /** The phone turning as Talk is held: its button goes, another comes, and what was said goes out. */
+    @Test
+    fun aHeldTalkButtonThatGoesSendsWhatWasSaid() = runTest {
+        val talking = talking(viewer())
+        talking.start(held = true)
+        talking.buttonGone()
+        runCurrent()
+        assertEquals(1, speaker.played.size)
+    }
+
+    /** The picture going small as Talk is held: the button goes with nothing to send to, whichever stop comes first. */
+    @Test
+    fun goingSmallAsTalkIsHeldSendsNothing() = runTest {
+        val talking = talking(viewer())
+        talking.start(held = true)
+        talking.small = true
+        talking.buttonGone()
+        runCurrent()
+        talking.stop(send = false)
         assertEquals(emptyList(), speaker.played)
     }
 
