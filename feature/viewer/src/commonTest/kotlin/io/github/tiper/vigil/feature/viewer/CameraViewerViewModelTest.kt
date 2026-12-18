@@ -339,7 +339,7 @@ class CameraViewerViewModelTest {
         talking.small = true
         talking.buttonGone()
         runCurrent()
-        talking.stop(send = false)
+        assertFalse(talking.recording)
         assertEquals(emptyList(), speaker.played)
     }
 

@@ -220,7 +220,7 @@ class CameraViewerViewModel(
 
     /** Whether this device watches or listens for anything on this camera, without which its day stays empty. */
     val alertsOn: StateFlow<Boolean?> = combine(camera, observeViewSettings()) { camera, settings ->
-        settings.alerting(camera).motion.run { enabled || sound != null }
+        settings.alerting(camera).motion.alerts
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /** What the camera saw today; `null` while loading. */

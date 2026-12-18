@@ -40,7 +40,8 @@ const val EXTRA_CAMERA_ID = "io.github.tiper.vigil.CAMERA_ID"
 private const val CHANNEL_ID = "motion"
 
 /**
- * Starts motion detection, notifying while no Vigil screen is visible. Tapping a notification
+ * Starts motion detection, notifying while no Vigil screen is visible, or of other cameras than the one in
+ * a small window. Tapping a notification
  * opens [activity] with [EXTRA_CAMERA_ID]; [icon] marks them in the status bar. Call once, from
  * `Application.onCreate`, so that no screen opens unseen.
  *

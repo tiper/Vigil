@@ -114,7 +114,7 @@ internal fun ViewerTopBar(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.semantics { heading() },
                 )
-                status?.let { StatusLine(it) }
+                status?.let { StatusLine(it, overPicture) }
             }
             actions()
         }
@@ -122,7 +122,7 @@ internal fun ViewerTopBar(
 }
 
 @Composable
-private fun StatusLine(status: FeedStatus) {
+private fun StatusLine(status: FeedStatus, overPicture: Boolean) {
     val (color, words) = when (status) {
         FeedStatus.Connecting -> VigilColors.Waiting to Res.string.status_connecting
         FeedStatus.Live -> VigilColors.Live to Res.string.status_live
@@ -136,7 +136,7 @@ private fun StatusLine(status: FeedStatus) {
         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
     ) {
         Box(Modifier.size(8.dp).background(color, CircleShape))
-        Text(stringResource(words), color = LocalChromeColor.current.copy(alpha = 0.85f), style = MaterialTheme.typography.labelMedium)
+        Text(stringResource(words), color = LocalChromeColor.current.copy(alpha = 0.85f), style = MaterialTheme.typography.labelMedium.copy(shadow = PICTURE_SHADOW.takeIf { overPicture }))
     }
 }
 
