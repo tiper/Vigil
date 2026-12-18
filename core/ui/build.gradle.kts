@@ -41,6 +41,7 @@ kotlin {
         desktopTest.dependencies {
             implementation(compose.desktop.currentOs)
             implementation(projects.core.rtsp)
+            implementation(libs.compose.ui.test)
         }
     }
 }
