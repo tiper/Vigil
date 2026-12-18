@@ -326,7 +326,9 @@ def certificate_context() -> ssl.SSLContext:
 
 
 class RtspServer:
-    def __init__(self, port: int, backchannel: bool = False, speaker_log: list | None = None, tls_port: int = 0, crying: bool = False, only_paths: list[str] | None = None):
+    def __init__(self, port: int, backchannel: bool = False, speaker_log: list | None = None, tls_port: int = 0, crying: bool = False, only_paths: list[str] | None = None,
+                 host: str = "0.0.0.0"):
+        self.host = host
         self.port = port
         self.only_paths = only_paths
         self.tls_port = tls_port
@@ -362,7 +364,7 @@ class RtspServer:
     def _listen(self, port: int, tls: ssl.SSLContext | None = None):
         listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        listener.bind(("0.0.0.0", port))
+        listener.bind((self.host, port))
         listener.listen()
         while True:
             client, address = listener.accept()

@@ -235,6 +235,7 @@ python3 tools/fake-camera/fake_camera.py
 # --people and --vehicles say it saw a person or a vehicle, turn about with plain motion
 # --crying makes the sound quiet for seven seconds in ten, then loud, to set off sound alerts
 # --reference-parameters tells event subscriptions apart as Axis cameras do
+# --bind 127.0.0.1 keeps it on this computer, without WS-Discovery; --port 0 or --rtsp-port 0 turns HTTP or RTSP off
 ```
 
 The ONVIF profiles' stream URIs point at its RTSP server.
