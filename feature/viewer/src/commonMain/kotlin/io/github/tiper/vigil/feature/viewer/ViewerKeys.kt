@@ -6,6 +6,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -94,6 +95,8 @@ internal fun Modifier.ptzKeys(zooms: Boolean, onMove: (PtzVelocity) -> Unit, onS
     val move by rememberUpdatedState(onMove)
     val stop by rememberUpdatedState(onStop)
     val held = remember { HeldMove({ move(it) }, { stop() }) }
+    // The viewer can close, or a tour move on, while a key is down.
+    DisposableEffect(held) { onDispose(held::release) }
     return onKeyEvent { event ->
         val velocity = when {
             event.key == Key.DirectionUp -> PtzVelocity(tilt = PTZ_SPEED)
@@ -120,8 +123,7 @@ internal class HeldMove(private val onMove: (PtzVelocity) -> Unit, private val o
     fun onKey(key: Key, type: KeyEventType, velocity: PtzVelocity?): Boolean {
         // First, whatever the key does by now: the camera is still moving.
         if (type == KeyEventType.KeyUp && key == held) {
-            held = null
-            onStop()
+            release()
             return true
         }
         if (velocity == null) return false
@@ -130,6 +132,13 @@ internal class HeldMove(private val onMove: (PtzVelocity) -> Unit, private val o
             onMove(velocity)
         }
         return true
+    }
+
+    /** Stops what a key still held began: for when the keys go, and that key's release with them. */
+    fun release() {
+        if (held == null) return
+        held = null
+        onStop()
     }
 }
 

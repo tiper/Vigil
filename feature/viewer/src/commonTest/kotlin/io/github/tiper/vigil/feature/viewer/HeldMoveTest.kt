@@ -35,4 +35,20 @@ class HeldMoveTest {
         assertFalse(held.onKey(Key.Plus, KeyEventType.KeyUp, velocity = null))
         assertEquals(emptyList(), sent)
     }
+
+    @Test
+    fun aKeyStillHeldWhenTheKeysGoStopsTheCamera() {
+        held.onKey(Key.DirectionLeft, KeyEventType.KeyDown, left)
+        held.release()
+        assertEquals(listOf(left, null), sent)
+        // Letting go afterwards stops nothing more.
+        held.onKey(Key.DirectionLeft, KeyEventType.KeyUp, left)
+        assertEquals(listOf(left, null), sent)
+    }
+
+    @Test
+    fun keysGoingWithNothingHeldSendNothing() {
+        held.release()
+        assertEquals(emptyList(), sent)
+    }
 }
