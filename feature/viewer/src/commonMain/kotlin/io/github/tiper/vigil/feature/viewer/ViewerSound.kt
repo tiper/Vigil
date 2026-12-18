@@ -146,7 +146,8 @@ internal class Talking(
         talk.setSpeaking(false)
         val clip = microphone.stop()
         when {
-            !send -> Unit
+            // However it ends: a finger can still lift off the panel fading out behind the small window.
+            !send || small -> Unit
             clip == null -> talk.microphoneFailed()
             else -> talk.send(clip)
         }
@@ -174,7 +175,7 @@ internal class Talking(
         buttons--
         scope.launch {
             when {
-                held -> stop(send = !small)
+                held -> stop(send = true)
                 buttons == 0 -> stop(send = false)
             }
         }

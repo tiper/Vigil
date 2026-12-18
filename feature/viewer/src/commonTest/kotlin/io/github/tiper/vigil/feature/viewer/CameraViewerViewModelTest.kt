@@ -343,6 +343,19 @@ class CameraViewerViewModelTest {
         assertEquals(emptyList(), speaker.played)
     }
 
+    /** The finger lifting as the panel fades out, after the picture went small: the release comes first. */
+    @Test
+    fun lettingGoOfTalkAfterGoingSmallSendsNothing() = runTest {
+        val talking = talking(viewer())
+        talking.buttonShown()
+        talking.start(held = true)
+        talking.small = true
+        talking.stop(send = true)
+        talking.buttonGone()
+        runCurrent()
+        assertEquals(emptyList(), speaker.played)
+    }
+
     /** Started with a key, then the picture tapped to have the screen to itself: no button is left to stop it with. */
     @Test
     fun theLastTalkButtonGoingStopsWhatAKeyStarted() = runTest {
