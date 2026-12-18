@@ -4,7 +4,7 @@
 
 Frames come from ffmpeg's test pattern, so ffmpeg must be on PATH.
 
-    python3 tools/fake-camera/fake_camera.py [--port 8081] [--no-onvif] [--channels 4]
+    python3 tools/fake-camera/fake_camera.py [--port 8081] [--no-onvif] [--channels 4] [--bind 127.0.0.1]
 
     MJPEG:    http://localhost:8081/video.mjpg
     Snapshot: http://localhost:8081/snapshot.jpg
@@ -14,7 +14,9 @@ Frames come from ffmpeg's test pattern, so ffmpeg must be on PATH.
 
 PTZ commands are printed and listed at http://localhost:8081/ptz-log. Event subscribers see
 motion every 20 seconds, and with --people and --vehicles a person and a vehicle turn about with it. --clock-offset puts the ONVIF clock out until it's set. A SystemReboot drops the RTSP streams and refuses them for 15 seconds.
-CORS is open so the web build can use it too.
+CORS is open so the web build can use it too. It listens on every network interface unless --bind
+names one address, which also turns WS-Discovery off, as that listens everywhere. --port 0 leaves
+out HTTP and all it serves: MJPEG, snapshots, ONVIF with WS-Discovery, the logs and --web-ptz.
 """
 import argparse
 import base64
@@ -406,6 +408,9 @@ def onvif_response(path: str, request: str, host: str) -> tuple[int, bytes]:
     return 400, fault(f"Unsupported action {action}")
 
 
+EVERY_INTERFACE = "0.0.0.0"
+
+
 def local_ip() -> str:
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
         try:
@@ -603,7 +608,9 @@ class Handler(BaseHTTPRequestHandler):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--port", type=int, default=8081)
+    parser.add_argument("--port", type=int, default=8081, help="HTTP: MJPEG, snapshots, ONVIF and the logs; 0 turns it off, and WS-Discovery with it")
+    parser.add_argument("--bind", default=EVERY_INTERFACE, metavar="ADDRESS", help="listen on this IPv4 address only, such as 127.0.0.1; "
+                        f"WS-Discovery answers only with {EVERY_INTERFACE}, as it listens on every interface")
     parser.add_argument("--no-onvif", action="store_true", help="don't answer WS-Discovery probes")
     parser.add_argument("--pan", action="store_true", help="show a scene that pan and tilt really move across (MJPEG, with --web-ptz)")
     parser.add_argument("--degrees", action="store_true", help="give and take the position in degrees, as yi-hack does")
@@ -642,18 +649,25 @@ def main():
     REFERENCE_PARAMETERS = args.reference_parameters
     RTSP_PORT = args.rtsp_port
     Handler.yi_hack = args.yi_hack
+    if not args.port and not args.rtsp_port:
+        parser.error("--port 0 and --rtsp-port 0 leave nothing to serve")
+    host = "localhost" if args.bind == EVERY_INTERFACE else args.bind
     if args.rtsp_port:
         rtsp_server = RtspServer(args.rtsp_port, backchannel=args.backchannel, speaker_log=speaker_log, tls_port=args.rtsps_port, crying=args.crying,
-                                  only_paths=args.only_paths.split(",") if args.only_paths else None)
+                                  only_paths=args.only_paths.split(",") if args.only_paths else None, host=args.bind)
+        print(f"RTSP (H.264) on rtsp://{host}:{args.rtsp_port}/main", flush=True)
+        if not args.port:
+            # In the foreground, so that a busy --rtsp-port ends the script rather than leaving it idle.
+            return rtsp_server.serve_forever()
         threading.Thread(target=rtsp_server.serve_forever, daemon=True).start()
-        print(f"RTSP (H.264) on rtsp://localhost:{args.rtsp_port}/main", flush=True)
     Handler.frames = render_frames()
     Handler.web_ptz_brand = args.web_ptz
-    print(f"Fake camera on http://localhost:{args.port}/video.mjpg and /snapshot.jpg", flush=True)
+    print(f"Fake camera on http://{host}:{args.port}/video.mjpg and /snapshot.jpg", flush=True)
     if not args.no_onvif:
-        threading.Thread(target=ws_discovery, args=(args.port,), daemon=True).start()
-        print(f"ONVIF device on http://localhost:{args.port}/onvif/device_service ({ONVIF_USER}/{ONVIF_PASSWORD})", flush=True)
-    ThreadingHTTPServer(("0.0.0.0", args.port), Handler).serve_forever()
+        if args.bind == EVERY_INTERFACE:
+            threading.Thread(target=ws_discovery, args=(args.port,), daemon=True).start()
+        print(f"ONVIF device on http://{host}:{args.port}/onvif/device_service ({ONVIF_USER}/{ONVIF_PASSWORD})", flush=True)
+    ThreadingHTTPServer((args.bind, args.port), Handler).serve_forever()
 
 
 if __name__ == "__main__":
