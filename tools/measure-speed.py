@@ -36,23 +36,42 @@ def wait_for(port: int, camera: subprocess.Popen) -> None:
     sys.exit("The fake camera didn't start")
 
 
+def device() -> str:
+    """The one device to measure on, so that adb and Gradle both use it."""
+    if os.environ.get("ANDROID_SERIAL"):
+        return os.environ["ANDROID_SERIAL"]
+    found = subprocess.run(["adb", "get-serialno"], capture_output=True, text=True)
+    if found.returncode != 0:
+        sys.exit("Connect one device, or name it in ANDROID_SERIAL")
+    return found.stdout.strip()
+
+
 def main() -> None:
+    serial = device()
+    adb = ["adb", "-s", serial]
+    rule = f"tcp:{DEVICE_PORT}"
+    listed = subprocess.run([*adb, "reverse", "--list"], capture_output=True, text=True, check=True).stdout.split()
+    if rule in listed:
+        sys.exit(f"Something else already uses {rule} on the device: see adb reverse --list")
     rtsp = free_port()
     camera = subprocess.Popen(
         [sys.executable, os.path.join(ROOT, "tools/fake-camera/fake_camera.py"), "--no-onvif", "--port", str(free_port()), "--rtsp-port", str(rtsp)],
         stdout=subprocess.DEVNULL,
     )
+    reversed_port = False
     try:
         wait_for(rtsp, camera)
         # Over adb, so that Wi-Fi isn't measured too.
-        subprocess.run(["adb", "reverse", f"tcp:{DEVICE_PORT}", f"tcp:{rtsp}"], check=True, stdout=subprocess.DEVNULL)
+        subprocess.run([*adb, "reverse", "--no-rebind", rule, f"tcp:{rtsp}"], check=True, stdout=subprocess.DEVNULL)
+        reversed_port = True
         started = time.time()
-        if subprocess.run(["./gradlew", ":benchmark:connectedBenchmarkAndroidTest"], cwd=ROOT).returncode != 0:
+        if subprocess.run(["./gradlew", ":benchmark:connectedBenchmarkAndroidTest"], cwd=ROOT, env={**os.environ, "ANDROID_SERIAL": serial}).returncode != 0:
             sys.exit("Nothing measured: Gradle says why above")
     finally:
         camera.terminate()
         # Unchecked: it fails when the device is gone, which mustn't hide why.
-        subprocess.run(["adb", "reverse", "--remove", f"tcp:{DEVICE_PORT}"], stderr=subprocess.DEVNULL)
+        if reversed_port and subprocess.run([*adb, "reverse", "--remove", rule], stderr=subprocess.DEVNULL).returncode != 0:
+            print(f"Couldn't remove adb reverse {rule} from {serial}", file=sys.stderr)
 
     fresh = [path for path in glob.glob(f"{RESULTS}/**/*-benchmarkData.json", recursive=True) if os.path.getmtime(path) >= started]
     if not fresh:
