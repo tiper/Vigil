@@ -50,22 +50,15 @@ import kotlinx.coroutines.withTimeoutOrNull
  * @param isLocal whether an address of this device is on the local network, as the RTSP server
  * asks it: a recorder that reached the phone over mobile data is turned away the same way.
  * @param stillSignIn who may fetch a still: the camera's own user name and password, as for the stream.
+ * @param server where to listen; closed when the service stops.
  */
 internal suspend fun serveOnvif(
     responder: OnvifResponder,
     isLocal: (InetAddress) -> Boolean,
     stillSignIn: HttpDigest,
     still: suspend () -> ByteArray? = { null },
+    server: ServerSocket = listenForViewers(DEVICE_CAMERA_ONVIF_PORT),
 ) = coroutineScope {
-    val server = ServerSocket().apply {
-        reuseAddress = true
-        try {
-            bind(InetSocketAddress(DEVICE_CAMERA_ONVIF_PORT))
-        } catch (e: IOException) {
-            close()
-            throw e
-        }
-    }
     try {
         while (true) {
             val socket = closingOnCancel(server::close) { server.accept() }

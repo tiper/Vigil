@@ -16,7 +16,8 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 
 /**
- * Starts listening for viewers on every network the device is on; [accept] then says which it takes.
+ * Starts listening on [port] on every network the device is on, for the stream or the ONVIF service;
+ * whoever accepts then says which connections it takes ([accept], for the stream).
  *
  * @throws IOException if something else on the device has the port.
  */

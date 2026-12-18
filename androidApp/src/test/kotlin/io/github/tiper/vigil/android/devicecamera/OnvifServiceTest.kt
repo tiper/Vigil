@@ -6,6 +6,7 @@ import io.github.tiper.vigil.rtsp.server.HttpDigest
 import io.github.tiper.vigil.rtsp.server.OnvifResponder
 import io.github.tiper.vigil.rtsp.server.OnvifTime
 import java.net.InetAddress
+import java.net.ServerSocket
 import java.net.Socket
 import java.security.MessageDigest
 import kotlin.io.encoding.Base64
@@ -13,10 +14,8 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -62,22 +61,38 @@ class OnvifServiceTest {
         assertTrue("rtsp://127.0.0.1:8554/camera" in answer, answer)
     }
 
-    /** Runs the service for the length of one test, on the loopback address only. */
-    private fun served(test: (reply: (String) -> String) -> Unit) {
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        val signIn = HttpDigest("viewer", "secret")
-        scope.launch {
-            serveOnvif(responder, isLocal = { it.isLoopbackAddress }, stillSignIn = signIn) {
-                stillsTaken++
-                check(!failing) { "The camera broke" }
-                still
-            }
+    /** Where the service of the test that's running listens. */
+    private var port = 0
+
+    /**
+     * Runs the service for the length of one test, on the loopback address only, and on a port the
+     * system picks: the camera's own may still be held by the last test's service, or by these
+     * tests in another build.
+     */
+    private fun served(test: (reply: (String) -> String) -> Unit): Unit = runBlocking {
+        val server = ServerSocket(0, 0, InetAddress.getLoopbackAddress())
+        port = server.localPort
+        val serving = launch(Dispatchers.IO) {
+            serveOnvif(
+                responder,
+                isLocal = { it.isLoopbackAddress },
+                stillSignIn = HttpDigest("viewer", "secret"),
+                still = {
+                    stillsTaken++
+                    check(!failing) { "The camera broke" }
+                    still
+                },
+                server = server,
+            )
         }
         try {
-            awaitPort()
-            runBlocking { withTimeout(TIMEOUT) { test(::ask) } }
+            // A listening socket queues connections until they're accepted, so there's nothing to wait for.
+            withTimeout(TIMEOUT) { test(::ask) }
         } finally {
-            scope.cancel()
+            // Gone before the next test starts, rather than still answering.
+            serving.cancelAndJoin()
+            // Should the test fail before the service starts, nothing else closes it.
+            server.close()
         }
     }
 
@@ -182,7 +197,9 @@ class OnvifServiceTest {
 
     /** Sends one request to the service and reads the whole answer back. */
     private fun send(head: String, body: ByteArray = ByteArray(0)): String =
-        Socket("127.0.0.1", DEVICE_CAMERA_ONVIF_PORT).use { socket ->
+        Socket("127.0.0.1", port).use { socket ->
+            // A service that never answers fails the test rather than hanging it.
+            socket.soTimeout = TIMEOUT.toInt()
             socket.getOutputStream().apply {
                 write(head.encodeToByteArray())
                 if (body.isNotEmpty()) write(body)
@@ -234,18 +251,6 @@ class OnvifServiceTest {
             "<Password>$digest</Password><Nonce>${nonce ?: Base64.encode(bytes)}</Nonce><Created>$created</Created>" +
             "</UsernameToken></Security></s:Header>" +
             """<s:Body><$action xmlns="http://www.onvif.org/ver10/media/wsdl"/></s:Body></s:Envelope>"""
-    }
-
-    /** The server starts on another thread; give it a moment to take the port. */
-    private fun awaitPort() {
-        repeat(100) {
-            try {
-                Socket("127.0.0.1", DEVICE_CAMERA_ONVIF_PORT).close()
-                return
-            } catch (_: Exception) {
-                Thread.sleep(20)
-            }
-        }
     }
 
     private companion object {
