@@ -13,22 +13,28 @@ import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.engine.mock.respondError
 import io.ktor.client.request.HttpRequestData
+import io.github.tiper.vigil.domain.usecase.FindWebPtzUseCase
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.headersOf
 import io.ktor.http.content.TextContent
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 
 class WebPtzTest {
     private val requests = mutableListOf<String>()
+    private val urls = mutableListOf<String>()
 
     /** A camera answering [routes] by method and path (with query); 404 for anything else. */
     private fun client(routes: Map<String, String>): WebPtzClient {
         val engine = MockEngine { request ->
             val line = "${request.method.value} ${request.url.encodedPathAndQuery}${request.text()?.let { " $it" }.orEmpty()}"
             requests += line
+            urls += request.url.toString()
             routes.entries.firstOrNull { (route, _) -> line.startsWith(route) }?.let { respond(it.value) } ?: respondError(HttpStatusCode.NotFound)
         }
         return WebPtzClient(CameraHttpDataSource(AuthenticatedHttpClients(HttpClient(engine))))
@@ -97,10 +103,77 @@ class WebPtzTest {
         val client = client(mapOf("GET /axis-cgi/com/ptz.cgi?camera=1&query=position" to "pan=10\ntilt=0\n"))
 
         // On the real clock: the test's would run out the probes' timeout at once.
-        val found = withContext(Dispatchers.Default) { DefaultWebPtzRepository(client).find("10.0.0.5", port = null, credentials = null) }
+        val found = withContext(Dispatchers.Default) { DefaultWebPtzRepository(client).find("10.0.0.5", port = null, secure = false, credentials = null) }
 
         assertEquals(WebPtz(WebPtzBrand.Axis, "http://10.0.0.5"), found)
     }
+
+    @Test
+    fun noBrandGetsThePasswordInItsAddressUntilItAnswersAsItself() = runTest {
+        val client = client(mapOf("GET /ISAPI/PTZCtrl/channels/1/capabilities" to "<PTZChanelCap/>"))
+
+        assertEquals(WebPtz(WebPtzBrand.Hikvision, "http://192.0.2.5"), find(client, "192.0.2.5"))
+        assertTrue(requests.none { "s3cr3t" in it }, requests.joinToString("\n"))
+    }
+
+    @Test
+    fun reolinkSaysWhoItIsBeforeItGetsThePassword() = runTest {
+        val client = client(
+            linkedMapOf(
+                "POST /api.cgi?cmd=GetPtzPreset&user=" to """[{"cmd":"GetPtzPreset","code":0,"value":{"PtzPreset":[]}}]""",
+                "POST /api.cgi?cmd=GetPtzPreset" to """[{"cmd":"GetPtzPreset","code":1,"error":{"detail":"please login first","rspCode":-6}}]""",
+            ),
+        )
+
+        assertEquals(WebPtz(WebPtzBrand.Reolink, "http://192.0.2.5"), find(client, "192.0.2.5"))
+        assertTrue("s3cr3t" !in requests.first { "api.cgi" in it }, requests.joinToString("\n"))
+        assertTrue(requests.filter { "s3cr3t" in it }.all { it.startsWith("POST /api.cgi") }, requests.joinToString("\n"))
+    }
+
+    @Test
+    fun foscamSaysWhoItIsBeforeItGetsThePassword() = runTest {
+        val client = client(
+            linkedMapOf(
+                "GET /cgi-bin/CGIProxy.fcgi?cmd=getPTZSpeed&usr=" to "<CGI_Result><result>0</result><speed>2</speed></CGI_Result>",
+                "GET /cgi-bin/CGIProxy.fcgi?cmd=getPTZSpeed" to "<CGI_Result><result>-2</result></CGI_Result>",
+            ),
+        )
+
+        assertEquals(WebPtz(WebPtzBrand.Foscam, "http://192.0.2.5:88"), find(client, "192.0.2.5"))
+        assertTrue("s3cr3t" !in requests.first { "CGIProxy" in it }, requests.joinToString("\n"))
+        assertTrue(requests.filter { "s3cr3t" in it }.all { it.startsWith("GET /cgi-bin/CGIProxy.fcgi") }, requests.joinToString("\n"))
+    }
+
+    @Test
+    fun anOlderFoscamIsFoundThroughItsChallengeNotItsAddress() = runTest {
+        val engine = MockEngine { request ->
+            requests += request.url.encodedPathAndQuery
+            when {
+                request.url.encodedPath != "/get_status.cgi" -> respondError(HttpStatusCode.NotFound)
+                request.headers[HttpHeaders.Authorization] == null ->
+                    respond("", HttpStatusCode.Unauthorized, headersOf(HttpHeaders.WWWAuthenticate, "Basic realm=\"ipcam\""))
+                else -> respond("var id='000000000000';\nvar sys_ver='11.37.2.65';")
+            }
+        }
+        val client = WebPtzClient(CameraHttpDataSource(AuthenticatedHttpClients(HttpClient(engine))))
+
+        assertEquals(WebPtz(WebPtzBrand.FoscamLegacy, "http://192.0.2.5"), find(client, "192.0.2.5"))
+        assertTrue(requests.none { "s3cr3t" in it }, requests.joinToString("\n"))
+    }
+
+    @Test
+    fun anHttpsAddressIsAskedOverHttpsOnly() = runTest {
+        val client = client(mapOf("GET /ISAPI/PTZCtrl/channels/1/capabilities" to "<PTZChanelCap/>"))
+
+        assertEquals(WebPtz(WebPtzBrand.Hikvision, "https://192.0.2.5"), find(client, "https://192.0.2.5/"))
+        assertEquals(WebPtz(WebPtzBrand.Hikvision, "https://192.0.2.5:8443"), find(client, "https://192.0.2.5:8443/doc/page/login.asp"))
+        assertTrue(urls.all { it.startsWith("https://") }, urls.joinToString("\n"))
+    }
+
+    /** What adding a camera at [address] finds, signed in with made-up credentials. */
+    private suspend fun find(client: WebPtzClient, address: String): WebPtz? =
+        // On the real clock: the test's would run out the probes' timeout at once.
+        withContext(Dispatchers.Default) { FindWebPtzUseCase(DefaultWebPtzRepository(client))(address, Credentials("admin", "s3cr3t")) }
 
     @Test
     fun readsDirections() {

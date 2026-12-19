@@ -110,7 +110,7 @@ internal class WebPtzClient(private val http: CameraHttpDataSource) {
                 }
             }
             WebPtzBrand.Reolink -> {
-                val value = reolink(base, credentials, "GetPtzPreset", """{"channel":0}""")
+                val value = reolink(base, credentials, "GetPtzPreset", REOLINK_PRESETS)
                 value?.get("PtzPreset")?.jsonArray.orEmpty().mapNotNull { element ->
                     val preset = element.jsonObject
                     if (preset["enable"]?.jsonPrimitive?.intOrNull == 0) return@mapNotNull null
@@ -148,36 +148,50 @@ internal class WebPtzClient(private val http: CameraHttpDataSource) {
         }
     }
 
-    /** Whether [brand]'s web API answers at [base], with these credentials. */
+    /**
+     * Whether [brand]'s web API answers at [base], with these credentials. Those that take the
+     * password in the address are asked without it first, and get it only once they've answered as
+     * themselves: every brand is tried on the camera at once, mostly over plain HTTP, and an
+     * address is sent as it is. The rest sign in only when the camera asks, with Digest if it can.
+     */
     suspend fun answers(brand: WebPtzBrand, base: String, credentials: Credentials?): Boolean = when (brand) {
         WebPtzBrand.Hikvision -> http.get("$base/ISAPI/PTZCtrl/channels/1/capabilities", credentials).let { it.isSuccess && "PTZ" in it.body }
         WebPtzBrand.Dahua -> http.get("$base/cgi-bin/ptz.cgi?action=getCurrentProtocolCaps&channel=0", credentials).let {
             it.isSuccess && "caps." in it.body
         }
-        WebPtzBrand.Reolink -> catching { reolink(base, credentials, "GetPtzPreset", """{"channel":0}""") }.isSuccess
+        WebPtzBrand.Reolink -> reolinkReply(base, null, "GetPtzPreset", REOLINK_PRESETS).reolinkAnswer() != null &&
+            catching { reolink(base, credentials, "GetPtzPreset", REOLINK_PRESETS) }.isSuccess
         WebPtzBrand.Axis -> http.get("$base/axis-cgi/com/ptz.cgi?camera=1&query=position", credentials).let { it.isSuccess && "pan=" in it.body }
-        WebPtzBrand.Foscam -> catching { foscam(base, credentials, "cmd=getPTZSpeed") }.isSuccess
-        WebPtzBrand.FoscamLegacy -> http.get("$base/get_status.cgi${legacyLogin(credentials, first = true)}", credentials).let {
-            it.isSuccess && "var " in it.body
-        }
+        // Refused without the password, it still answers in its own format.
+        WebPtzBrand.Foscam -> "<CGI_Result>" in http.get("$base/cgi-bin/CGIProxy.fcgi?cmd=getPTZSpeed", credentials = null).body &&
+            catching { foscam(base, credentials, "cmd=getPTZSpeed") }.isSuccess
+        // Signed in only through its challenge here; its commands also take the sign-in in the address.
+        WebPtzBrand.FoscamLegacy -> http.get("$base/get_status.cgi", credentials).let { it.isSuccess && "var " in it.body }
     }
 
     private suspend fun CameraHttpDataSource.get(url: String, credentials: Credentials?) = request(HttpMethod.Get, url, credentials)
 
     /** Reolink's API: one command, logging in with every call; returns the command's value. */
     private suspend fun reolink(base: String, credentials: Credentials?, command: String, param: String): JsonObject? {
+        val answer = reolinkReply(base, credentials, command, param).check().reolinkAnswer() ?: throw WebPtzException("Not a Reolink answer")
+        if (answer["code"]?.jsonPrimitive?.int != 0) throw WebPtzException(answer["error"]?.toString() ?: "Reolink refused $command")
+        return answer["value"] as? JsonObject
+    }
+
+    /** One command to Reolink's API, logged in with [credentials] when there are any. */
+    private suspend fun reolinkReply(base: String, credentials: Credentials?, command: String, param: String): HttpReply {
         val login = credentials?.let { "&user=${it.username.encodeURLParameter()}&password=${it.password.encodeURLParameter()}" }.orEmpty()
-        val reply = http.request(
+        return http.request(
             HttpMethod.Post,
             "$base/api.cgi?cmd=$command$login",
             credentials = null,
             body = TextContent("""[{"cmd":"$command","action":${if (command.startsWith("Get")) 1 else 0},"param":$param}]""", ContentType.Application.Json),
-        ).check()
-        val answer = (Json.parseToJsonElement(reply.body) as? JsonArray)?.firstOrNull()?.jsonObject
-            ?: throw WebPtzException("Not a Reolink answer")
-        if (answer["code"]?.jsonPrimitive?.int != 0) throw WebPtzException(answer["error"]?.toString() ?: "Reolink refused $command")
-        return answer["value"] as? JsonObject
+        )
     }
+
+    /** The answer to the command, refused or not; `null` for one that isn't Reolink's. */
+    private fun HttpReply.reolinkAnswer(): JsonObject? =
+        catching { (Json.parseToJsonElement(body) as? JsonArray)?.firstOrNull()?.jsonObject }.getOrNull()?.takeIf { "cmd" in it }
 
     /** Foscam HD's API, which takes the sign-in in the URL. */
     private suspend fun foscam(base: String, credentials: Credentials?, command: String): HttpReply {
@@ -257,6 +271,8 @@ internal class WebPtzClient(private val http: CameraHttpDataSource) {
     }
 
     companion object {
+        private const val REOLINK_PRESETS = """{"channel":0}"""
+
         internal fun hikvisionMove(pan: Int, tilt: Int, zoom: Int) =
             "<?xml version=\"1.0\" encoding=\"UTF-8\"?><PTZData><pan>$pan</pan><tilt>$tilt</tilt><zoom>$zoom</zoom></PTZData>"
 

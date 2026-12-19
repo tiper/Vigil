@@ -18,7 +18,8 @@ interface WebPtzRepository {
 
     /**
      * The web interface that answers on [host], trying each brand on its usual port and on [port],
-     * where the camera's web pages may already be; `null` if none does.
+     * where the camera's web pages may already be; `null` if none does. When [secure], only over
+     * HTTPS, on [port] or HTTPS's own: the brands' usual ports are plain HTTP.
      */
-    suspend fun find(host: String, port: Int?, credentials: Credentials?): WebPtz?
+    suspend fun find(host: String, port: Int?, secure: Boolean, credentials: Credentials?): WebPtz?
 }

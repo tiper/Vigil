@@ -14,9 +14,11 @@ import io.github.tiper.vigil.domain.model.PtzPreset
 import io.github.tiper.vigil.domain.model.PtzVelocity
 import io.github.tiper.vigil.domain.model.Rotation
 import io.github.tiper.vigil.domain.model.WebPtz
+import io.github.tiper.vigil.domain.model.WebPtzBrand
 import io.github.tiper.vigil.domain.model.byChannel
 import io.github.tiper.vigil.domain.model.hostAndPort
 import io.github.tiper.vigil.domain.model.streams
+import io.github.tiper.vigil.domain.model.webUrl
 import io.github.tiper.vigil.domain.repository.OnvifRepository
 import io.github.tiper.vigil.domain.repository.RtspProbeRepository
 import io.github.tiper.vigil.domain.repository.WebPtzRepository
@@ -174,11 +176,32 @@ class CameraInfoUseCase(private val onvif: OnvifRepository) {
 class FindWebPtzUseCase(private val repository: WebPtzRepository) {
     /** @param address the camera's address, or any of its URLs. */
     suspend operator fun invoke(address: String, credentials: Credentials?): WebPtz? {
+        val web = web(address) ?: return null
+        return repository.find(web.host, web.port, web.secure, credentials?.takeIf { it.username.isNotEmpty() })
+    }
+
+    /** [brand]'s web interface at the camera's [address], where it usually is; `null` without an address. */
+    fun usual(brand: WebPtzBrand, address: String): WebPtz? {
+        val web = web(address) ?: return null
+        return WebPtz(brand, if (web.secure) webUrl(web.host, web.port ?: HTTPS_PORT, secure = true) else webUrl(web.host, brand.port))
+    }
+
+    /**
+     * Where a camera's web pages are: [port] only if the address named them, and [secure] when
+     * they're on HTTPS, which the password then never leaves.
+     */
+    private data class WebPages(val host: String, val port: Int?, val secure: Boolean)
+
+    private fun web(address: String): WebPages? {
         val (host, port) = hostAndPort(address)
         if (host.isBlank()) return null
+        val scheme = address.trim().substringBefore("://", "").lowercase()
         // An RTSP port is no use for the web pages.
-        val webPort = port?.takeIf { address.trim().startsWith("http", ignoreCase = true) }
-        return repository.find(host, webPort, credentials?.takeIf { it.username.isNotEmpty() })
+        return WebPages(host, port.takeIf { scheme == "http" || scheme == "https" }, scheme == "https")
+    }
+
+    private companion object {
+        const val HTTPS_PORT = 443
     }
 }
 

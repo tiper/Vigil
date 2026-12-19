@@ -37,6 +37,9 @@ class AddressTest {
         assertEquals("http://192.168.1.20", webUrl("192.168.1.20", 80))
         assertEquals("http://192.168.1.20:8080", webUrl("192.168.1.20", 8080))
         assertEquals("http://[fe80::1]:88", webUrl("fe80::1", 88))
+        assertEquals("https://192.0.2.5", webUrl("192.0.2.5", 443, secure = true))
+        assertEquals("https://192.0.2.5:8443", webUrl("192.0.2.5", 8443, secure = true))
+        assertEquals("https://192.0.2.5:80", webUrl("192.0.2.5", 80, secure = true))
     }
 
     @Test

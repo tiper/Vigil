@@ -884,5 +884,13 @@ class CameraEditorViewModelTest {
         assertEquals(WebPtz(WebPtzBrand.Hikvision, webAt(WebPtzBrand.Hikvision.port)), editor.state.value.form.webPtz)
     }
 
+    @Test
+    fun aBrandsWebControlsStayOnHttpsWhenTheAddressIsOnIt() = runTest {
+        val editor = editor()
+        editor.updateForm { it.copy(address = "https://192.168.1.20") }
+        editor.chooseWebPtz(WebPtzBrand.Foscam)
+        assertEquals(WebPtz(WebPtzBrand.Foscam, "https://192.168.1.20"), editor.state.value.form.webPtz)
+    }
+
     private fun webAt(port: Int) = if (port == 80) "http://192.168.1.20" else "http://192.168.1.20:$port"
 }
