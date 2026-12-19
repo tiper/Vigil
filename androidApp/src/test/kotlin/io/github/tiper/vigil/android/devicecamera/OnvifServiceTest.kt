@@ -70,7 +70,8 @@ class OnvifServiceTest {
      * tests in another build.
      */
     private fun served(test: (reply: (String) -> String) -> Unit): Unit = runBlocking {
-        val server = ServerSocket(0, 0, InetAddress.getLoopbackAddress())
+        // Where the requests go. A JVM that prefers IPv6 would give ::1 for the loopback address.
+        val server = ServerSocket(0, 0, InetAddress.getByName("127.0.0.1"))
         port = server.localPort
         val serving = launch(Dispatchers.IO) {
             serveOnvif(
