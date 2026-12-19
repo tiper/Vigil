@@ -36,6 +36,7 @@ include(
     ":shared",
     ":androidApp",
     ":benchmark",
+    ":e2e",
     ":desktopApp",
     ":webApp",
     ":webApp:webos-service",

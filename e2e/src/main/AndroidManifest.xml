@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Lets the test start the app it drives. -->
+    <queries>
+        <package android:name="io.github.tiper.vigil.e2e" />
+    </queries>
+</manifest>
