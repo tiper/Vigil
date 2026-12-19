@@ -146,7 +146,7 @@ const val COPIED_LOG_LIMIT = 60_000
 
 /**
  * What Settings > Copy log copies: the version, the [feeds] journal, then the [notes], each line
- * [withoutSignIns], as the log is pasted into public issues. When it's too long for an issue, the
+ * [withoutSignIns] once more, whoever wrote it, as the log is pasted into public issues. When it's too long for an issue, the
  * part with more lines left loses its oldest, until it fits.
  */
 fun copiedLog(

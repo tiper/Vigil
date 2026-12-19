@@ -9,7 +9,8 @@ class Redactor(names: Collection<String> = emptyList()) {
     private val names = names.filter { it.length >= MIN_NAME }.distinct().sortedByDescending { it.length }
 
     operator fun invoke(text: String): String {
-        var clean = URL.replace(text) { "${it.groupValues[1]}://<address>" }
+        // Addresses first: a sign-in hidden inside one would end it early.
+        var clean = withoutSignIns(URL.replace(text) { "${it.groupValues[1]}://<address>" })
         clean = EMAIL.replace(clean, "<email>")
         clean = MAC.replace(clean, "<mac>")
         clean = IPV4.replace(clean, "<address>")
@@ -35,21 +36,38 @@ class Redactor(names: Collection<String> = emptyList()) {
 }
 
 /**
- * [text] with every user name and password taken out of the addresses in it, and the addresses
- * themselves kept: the part before the host, and fields as `?user=…&pwd=…` or `/user=…_password=…`
- * that some cameras take in the path or query, as [StreamPaths][io.github.tiper.vigil.domain.model.StreamPaths] fills them in.
+ * [text] with every user name and password taken out of the addresses in it, and the rest of them
+ * kept: the part before the host, and fields as `?user=…&pwd=…` or `/user=…_password=…` that some
+ * cameras take in the path or query, as [StreamPaths][io.github.tiper.vigil.domain.model.StreamPaths] fills them in.
  */
 fun withoutSignIns(text: String): String =
-    SIGN_IN_FIELD.replace(USER_INFO.replace(text, "//")) { "${it.groupValues[1]}=<hidden>" }
-
-/** The names of the fields that carry a sign-in, where a camera takes it in its address. */
-internal const val SIGN_IN_FIELDS = "user|usr|username|login|account|pass|password|passwd|pwd|psw|token|auth|key"
-
-/** Up to the last `@` before the path, so a password with an `@` in it goes whole. */
-private val USER_INFO = Regex("""//[^/\s]*@""")
+    hidePathFields(QUERY_SIGN_IN.replace(USER_INFO.replace(text, "//")) { "${it.groupValues[1]}=<hidden>" })
 
 /**
- * A field's value runs to the end of the path segment or query field, or to the next `_name=`,
- * so a password with an underscore in it goes whole.
+ * Anywhere but a query, as in a path, a field runs to the end of its segment or to the next
+ * `_name=`, so a password with an underscore in it goes whole. That end is found here rather than
+ * by a lookahead at each character, which goes as deep in Kotlin/Native's regex engine as the
+ * value is long and crashes it on a long one.
  */
-private val SIGN_IN_FIELD = Regex("""(?<![A-Za-z0-9])($SIGN_IN_FIELDS)=(?:(?!_[A-Za-z][A-Za-z0-9]*=)[^/?&;#\s"'<>])+""", RegexOption.IGNORE_CASE)
+private fun hidePathFields(text: String): String = PATH_SIGN_IN.replace(text) { field ->
+    val value = field.groupValues[2]
+    val next = NEXT_FIELD.find(value)?.range?.first ?: value.length
+    // An empty one, as `user=_password=…`, has nothing to hide.
+    "${field.groupValues[1]}=" + (if (next > 0) "<hidden>" else "") + hidePathFields(value.substring(next))
+}
+
+/** The names of the fields that carry a sign-in, where a camera takes it in its address. */
+internal const val SIGN_IN_FIELDS = "user|usr|username|login|loginuse|loginpas|account|pass|password|passwd|pwd|psw|token|auth|key"
+
+/**
+ * Up to the last `@` before a `/`, so a password with an `@` in it goes whole. A query with an `@`
+ * and no path before it loses the host as well, which is the safer way to be wrong.
+ */
+private val USER_INFO = Regex("""//[^/\s]*@""")
+
+/** A query's field runs to the next one, `/` and `?` included. */
+private val QUERY_SIGN_IN = Regex("""(?<=[?&;])($SIGN_IN_FIELDS)=[^&;#\s"'<>\[\]]+""", RegexOption.IGNORE_CASE)
+
+private val PATH_SIGN_IN = Regex("""(?<![A-Za-z0-9])($SIGN_IN_FIELDS)=([^/?&;#\s"'<>\[\]]+)""", RegexOption.IGNORE_CASE)
+
+private val NEXT_FIELD = Regex("_[A-Za-z][A-Za-z0-9]*=")

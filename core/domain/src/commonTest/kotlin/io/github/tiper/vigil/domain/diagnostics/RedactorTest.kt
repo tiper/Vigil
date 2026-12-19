@@ -39,6 +39,11 @@ class RedactorTest {
     }
 
     @Test
+    fun signInFieldsOutsideAnAddressGoToo() {
+        assertEquals("Refused /user=<hidden>_password=<hidden>_channel=1", redact("Refused /user=admin_password=s3cr3t_channel=1"))
+    }
+
+    @Test
     fun signInsInAPathOrQueryGoButTheAddressStays() {
         assertEquals(
             "-> DESCRIBE rtsp://192.0.2.5:554/user=<hidden>_password=<hidden>_channel=1_stream=0.sdp",
@@ -48,6 +53,24 @@ class RedactorTest {
             "<- 200 OK, Content-Base: rtsp://192.0.2.5/live?Usr=<hidden>&PWD=<hidden>&ch=1/",
             withoutSignIns("<- 200 OK, Content-Base: rtsp://192.0.2.5/live?Usr=admin&PWD=s3cr3t&ch=1/"),
         )
+    }
+
+    @Test
+    fun cheapCamerasSignInsGo() {
+        assertEquals(
+            "Timeout [url=http://192.0.2.5/videostream.cgi?loginuse=<hidden>&loginpas=<hidden>]",
+            withoutSignIns("Timeout [url=http://192.0.2.5/videostream.cgi?loginuse=admin&loginpas=s3cr3t]"),
+        )
+    }
+
+    @Test
+    fun aQueryValueRunsToTheNextField() {
+        assertEquals("rtsp://192.0.2.5/live?pwd=<hidden>&ch=1", withoutSignIns("rtsp://192.0.2.5/live?pwd=ab/c?d_e=f&ch=1"))
+    }
+
+    @Test
+    fun aLongValueGoesWithoutOverflowing() {
+        assertEquals("token=<hidden>", withoutSignIns("token=" + "ab_".repeat(20_000)))
     }
 
     @Test

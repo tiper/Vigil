@@ -95,7 +95,7 @@ data class StreamPaths(val main: String, val sub: String? = null, val port: Int?
 
         private fun placeholder(field: String) = if (field.lowercase() in USER_FIELDS) USER else PASSWORD
 
-        private val USER_FIELDS = setOf("user", "usr", "username", "login", "account")
+        private val USER_FIELDS = setOf("user", "usr", "username", "login", "loginuse", "account")
 
         /** `?user=admin&pwd=…` and the like. */
         private val QUERY_FIELD = Regex("(?<=[?&;])($SIGN_IN_FIELDS)=[^&;#]*", RegexOption.IGNORE_CASE)
