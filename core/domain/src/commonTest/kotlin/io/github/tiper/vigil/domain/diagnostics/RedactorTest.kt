@@ -109,4 +109,26 @@ class RedactorTest {
             withoutSignIns("rtsp://192.0.2.5/user=admin_password=pa_x=secret_y=more"),
         )
     }
+
+    @Test
+    fun manyFieldsGoWithoutOverflowing() {
+        val fields = 200_000
+        assertEquals(
+            "rtsp://192.0.2.5/" + "user=<hidden>_".repeat(fields - 1) + "user=<hidden>",
+            withoutSignIns("rtsp://192.0.2.5/" + "user=a_".repeat(fields)),
+        )
+    }
+
+    @Test
+    fun anAmpersandInAPathPasswordGoesWithIt() {
+        assertEquals(
+            "rtsp://192.0.2.5/user=<hidden>_password=<hidden>_channel=1?ch=1&pwd=<hidden>&res=1",
+            withoutSignIns("rtsp://192.0.2.5/user=admin_password=pa&tailsecret_channel=1?ch=1&pwd=x&res=1"),
+        )
+    }
+
+    @Test
+    fun anAddressAlreadyPartlyHiddenGoesWhole() {
+        assertEquals("Failed rtsp://<address> then", redact("Failed rtsp://192.0.2.5/<hidden>/live?id=garage then"))
+    }
 }

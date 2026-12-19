@@ -12,32 +12,36 @@ object RtspLog {
     /** Says [message], with each of [secrets] hidden: put in a path as they are, they can hold any character. */
     internal fun log(vararg secrets: String?, message: () -> String) {
         val sink = sink ?: return
-        var line = message().replace(USER_INFO, "//")
-        // Longest first, so a password that holds the user name goes whole.
-        for (secret in secrets.filterNotNull().flatMap(::spellings).distinct().sortedByDescending { it.length }) {
-            line = if (secret.length >= MIN_SECRET) {
-                line.replace(secret, "<hidden>")
+        // Percent escapes in one case, so each secret needs only one encoded spelling.
+        var line = upperEscapes(message())
+        // Longest first, so a password that holds the user name goes whole. Before the user name and
+        // password before a host, so a secret that looks like one, as `a//b@c`, still matches.
+        val spellings = secrets.filterNotNull().filter { it.isNotEmpty() }
+            .flatMap { secret -> listOf(upperEscapes(secret), encoded(secret)).map { it to (secret.length >= MIN_SECRET) } }
+            .distinct().sortedByDescending { it.first.length }
+        for ((spelling, anywhere) in spellings) {
+            line = if (anywhere) {
+                line.replace(spelling, "<hidden>")
             } else {
-                Regex("(?<==)${Regex.escape(secret)}(?=[_&;/?#\\s]|$)").replace(line) { "<hidden>" }
+                Regex("(?<==)${Regex.escape(spelling)}(?=[_&;/?#\\s]|$)").replace(line) { "<hidden>" }
             }
         }
-        sink(line)
+        sink(line.replace(USER_INFO, "//"))
     }
 
-    /** [secret] as it is, and percent-encoded in upper and lower case, as an address can hold it. */
-    private fun spellings(secret: String): List<String> {
-        if (secret.isEmpty()) return emptyList()
-        val encoded = secret.encodeToByteArray().joinToString("") { byte ->
-            val c = byte.toInt().toChar()
-            if (byte >= 0 && (c.isLetterOrDigit() || c in "-._~")) "$c" else "%" + (byte.toInt() and 0xFF).toString(16).uppercase().padStart(2, '0')
-        }
-        return listOf(secret, encoded, ENCODED_BYTE.replace(encoded) { it.value.lowercase() })
+    /** [text] with its percent escapes in upper case, the line and each secret alike. */
+    private fun upperEscapes(text: String) = ENCODED_BYTE.replace(text) { it.value.uppercase() }
+
+    /** [secret] percent-encoded, as an address can hold it. */
+    private fun encoded(secret: String): String = secret.encodeToByteArray().joinToString("") { byte ->
+        val c = byte.toInt().toChar()
+        if (byte >= 0 && (c.isLetterOrDigit() || c in "-._~")) "$c" else "%" + (byte.toInt() and 0xFF).toString(16).uppercase().padStart(2, '0')
     }
 
-    /** Shorter ones are likely parts of the message itself, so they go only as a whole field's value. */
+    /** Shorter ones, however they're spelled, are likely parts of the message itself, so they go only as a whole field's value. */
     private const val MIN_SECRET = 3
 
-    private val ENCODED_BYTE = Regex("%[0-9A-F]{2}")
+    private val ENCODED_BYTE = Regex("%[0-9A-Fa-f]{2}")
 
     /**
      * Up to the last `@` before a `/`, so a password with an `@` in it goes whole. The same as

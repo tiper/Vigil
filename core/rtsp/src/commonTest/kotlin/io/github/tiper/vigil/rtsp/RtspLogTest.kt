@@ -26,6 +26,26 @@ class RtspLogTest {
     }
 
     @Test
+    fun aPasswordThatLooksLikeASignInBeforeAHostGoesWhole() {
+        assertEquals(
+            "-> DESCRIBE rtsp://192.0.2.5/live/<hidden>",
+            logged("admin", "long//part@tail", message = "-> DESCRIBE rtsp://192.0.2.5/live/long//part@tail"),
+        )
+    }
+
+    @Test
+    fun aShortPasswordPercentEncodedGoesOnlyFromItsField() {
+        assertEquals("?pwd=<hidden>&route=a%2Fb", logged("ad", "/", message = "?pwd=%2F&route=a%2Fb"))
+    }
+
+    @Test
+    fun percentEncodingInMixedCaseGoesToo() {
+        assertEquals("-> DESCRIBE rtsp://192.0.2.5/live?pwd=<hidden>", logged("admin", "a/b?c", message = "-> DESCRIBE rtsp://192.0.2.5/live?pwd=a%2Fb%3fc"))
+        // And one that holds what looks like an escape, as it is.
+        assertEquals("-> DESCRIBE rtsp://192.0.2.5/live/<hidden>", logged("admin", "a%2fb", message = "-> DESCRIBE rtsp://192.0.2.5/live/a%2fb"))
+    }
+
+    @Test
     fun aPercentEncodedPasswordGoesToo() {
         assertEquals(
             "-> DESCRIBE rtsp://192.0.2.5/live?pwd=<hidden>&b=<hidden>&c=<hidden>",

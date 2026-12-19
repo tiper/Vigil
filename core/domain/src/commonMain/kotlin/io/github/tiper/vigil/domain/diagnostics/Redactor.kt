@@ -10,7 +10,9 @@ class Redactor(names: Collection<String> = emptyList()) {
 
     operator fun invoke(text: String): String {
         // Sign-ins first, as one can hold what ends an address, with a mark an address runs through.
-        var clean = URL.replace(withoutSignIns(text, MARK)) { "${it.groupValues[1]}://<address>" }.replace(MARK, HIDDEN)
+        // What's hidden already gets the mark too, so the address it's in still goes whole.
+        var clean = URL.replace(withoutSignIns(text.replace(HIDDEN, MARK), MARK)) { "${it.groupValues[1]}://<address>" }
+            .replace(MARK, HIDDEN)
         clean = EMAIL.replace(clean, "<email>")
         clean = MAC.replace(clean, "<mac>")
         clean = IPV4.replace(clean, "<address>")
@@ -51,17 +53,39 @@ internal fun withoutSignIns(text: String, mark: String): String =
 internal const val HIDDEN = "<hidden>"
 
 /**
- * Anywhere but a query, as in a path, a field runs to the end of its segment or to the next field
- * that can follow a sign-in, so a password with `_` or `_x=` in it goes whole. That end is found
- * here rather than by a lookahead at each character, which goes as deep in Kotlin/Native's regex
- * engine as the value is long and crashes it on a long one.
+ * Anywhere but a query, as in a path, a field runs to the end of its segment, `&` included, or to
+ * the next field that can follow a sign-in, so a password with `_`, `&` or `_x=` in it goes whole.
+ * One that follows `?`, `&` or `;` is a query's and ends at `&` too. This goes once through
+ * [text], so any number of fields takes time in step with its length: a regex lookahead at each
+ * character goes as deep in Kotlin/Native's engine as the value is long and crashes it.
  */
-private fun hidePathFields(text: String, mark: String): String = PATH_SIGN_IN.replace(text) { field ->
-    val value = field.groupValues[2]
-    val next = NEXT_FIELD.find(value)?.range?.first ?: value.length
-    // An empty one, as `user=_password=…`, has nothing to hide.
-    "${field.groupValues[1]}=" + (if (next > 0) mark else "") + hidePathFields(value.substring(next), mark)
+private fun hidePathFields(text: String, mark: String): String {
+    val out = StringBuilder(text.length)
+    var pos = 0
+    // Where the segment, the query field and the next field after the last one found start; each
+    // only moves forward, so none is looked for twice.
+    var segmentEnd = -1
+    var queryEnd = -1
+    var nextField = -1
+    while (true) {
+        val name = PATH_SIGN_IN.find(text, pos) ?: break
+        val start = name.range.last + 1
+        if (segmentEnd < start) segmentEnd = text.endOf(start, SEGMENT_ENDS)
+        val inQuery = name.range.first > 0 && text[name.range.first - 1] in "?&;"
+        if (inQuery && queryEnd < start) queryEnd = text.endOf(start, SEGMENT_ENDS + '&')
+        if (nextField < start) nextField = NEXT_FIELD.find(text, start)?.range?.first ?: text.length
+        val end = minOf(if (inQuery) queryEnd else segmentEnd, nextField)
+        out.appendRange(text, pos, start)
+        // An empty one, as `user=_password=…`, has nothing to hide.
+        if (end > start) out.append(mark)
+        pos = end
+    }
+    return out.appendRange(text, pos, text.length).toString()
 }
+
+private fun String.endOf(start: Int, ends: CharArray) = indexOfAny(ends, start).let { if (it < 0) length else it }
+
+private val SEGMENT_ENDS = charArrayOf('/', '?', ';', '#', ' ', '\t', '\n', '\r', '\u000B', '\u000C')
 
 /** The names of the fields that carry a sign-in, where a camera takes it in its address. */
 internal const val SIGN_IN_FIELDS = "user|usr|username|login|loginuse|loginpas|account|pass|password|passwd|pwd|psw|token|auth|key"
@@ -78,7 +102,7 @@ private val USER_INFO = Regex("""//[^/\s]*@""")
  */
 private val QUERY_SIGN_IN = Regex("""(?<=[?&;])($SIGN_IN_FIELDS)=[^&;#\s]+""", RegexOption.IGNORE_CASE)
 
-private val PATH_SIGN_IN = Regex("""(?<![A-Za-z0-9])($SIGN_IN_FIELDS)=([^/?&;#\s]+)""", RegexOption.IGNORE_CASE)
+private val PATH_SIGN_IN = Regex("""(?<![A-Za-z0-9])($SIGN_IN_FIELDS)=""", RegexOption.IGNORE_CASE)
 
 /** The fields that follow a sign-in in a path, as `/user=…_password=…_channel=1_stream=0.sdp`. */
 private val NEXT_FIELD = Regex("_(?:$SIGN_IN_FIELDS|channel|stream)=", RegexOption.IGNORE_CASE)
