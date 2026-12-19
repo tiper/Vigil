@@ -22,6 +22,7 @@ class RtspLogTest {
             logged("ad", "ab", message = "-> DESCRIBE rtsp://192.0.2.5/user=ad_password=ab_channel=1?pwd=ab&ch=ab1"),
         )
         assertEquals("Trying again with ab in mind", logged("ad", "ab", message = "Trying again with ab in mind"))
+        assertEquals("Content-Base: rtsp://192.0.2.5/live?pwd=<hidden> then\tpwd=<hidden>\n", logged("ad", "ab", message = "Content-Base: rtsp://192.0.2.5/live?pwd=ab then\tpwd=ab\n"))
     }
 
     @Test
