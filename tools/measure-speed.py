@@ -52,7 +52,7 @@ def busy(adb: list[str]) -> list[str]:
     found = []
     if os.getloadavg()[0] >= os.cpu_count():
         found.append("this computer")
-    load = subprocess.run([*adb, "shell", "cat /proc/loadavg; nproc"], capture_output=True, text=True, check=True).stdout.split()
+    load = subprocess.run([*adb, "shell", "cat /proc/loadavg && nproc"], capture_output=True, text=True, check=True).stdout.split()
     if float(load[0]) >= int(load[-1]):
         found.append("the device")
     return found
@@ -62,8 +62,8 @@ def settle(adb: list[str]) -> None:
     deadline = time.time() + SETTLE_S
     if found := busy(adb):
         print(f"Waiting up to {SETTLE_S // 60} minutes for {' and '.join(found)} to be less busy", file=sys.stderr)
-    while found and time.time() < deadline:
-        time.sleep(15)
+    while found and (left := deadline - time.time()) > 0:
+        time.sleep(min(15, left))
         found = busy(adb)
     if found:
         print(f"Measuring anyway, though {' and '.join(found)} stayed busy: expect noisy numbers, or none", file=sys.stderr)
@@ -80,6 +80,8 @@ def main() -> None:
     # Built first, so that the build is over before settle() judges how busy this computer is.
     if subprocess.run(["./gradlew", ":androidApp:packageBenchmark", ":benchmark:packageBenchmark"], **gradle).returncode != 0:
         sys.exit("Nothing measured: Gradle says why above")
+    # Before the fake camera starts and the port is taken, so neither is held while it waits.
+    settle(adb)
     rtsp, http = free_port(), free_port()
     camera = subprocess.Popen(
         [sys.executable, os.path.join(ROOT, "tools/fake-camera/fake_camera.py"), "--no-onvif", "--port", str(http), "--rtsp-port", str(rtsp)],
@@ -92,7 +94,6 @@ def main() -> None:
         # Over adb, so that Wi-Fi isn't measured too.
         subprocess.run([*adb, "reverse", "--no-rebind", rule, f"tcp:{rtsp}"], check=True, stdout=subprocess.DEVNULL)
         reversed_port = True
-        settle(adb)
         started = time.time()
         if subprocess.run(["./gradlew", ":benchmark:connectedBenchmarkAndroidTest"], **gradle).returncode != 0:
             sys.exit("Nothing measured: Gradle says why above")
