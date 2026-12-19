@@ -89,7 +89,8 @@ class MainFlowTest {
             // The bars are an eighth of the picture, and its scrolling rainbow alone changes a tenth of it every second.
             val magenta = now.count(::isMagenta)
             val changed = now.indices.count { differ(before[it], now[it]) }
-            if (magenta >= now.size / 100 && changed >= now.size / 100) return
+            // Both samples must show the bars, so the picture arriving over a blank tile isn't taken for motion.
+            if (magenta >= now.size / 100 && before.count(::isMagenta) >= now.size / 100 && changed >= now.size / 100) return
             check(System.currentTimeMillis() < until) {
                 // A screen of one colour means the screenshots themselves are blank, not the picture.
                 "No live picture from the fake camera in $area: ${100 * magenta / now.size}% bars, " +
