@@ -2,6 +2,7 @@
     <string name="add_camera">Adicionar câmara</string>
     <string name="no_cameras_title">As suas câmaras, num só lugar</string>
     <string name="no_cameras_body">O Vigil encontra as câmaras da sua rede e mostra-as em direto, diretamente da câmara. Sem conta nem nuvem.</string>
+    <string name="cameras_out_of_reach">As câmaras em %1$s não estão na rede deste dispositivo. Ligue-se à rede delas ou confirme que tem ligada uma VPN que chegue até elas.</string>
     <string name="edit">Editar</string>
     <string name="delete_camera_title">Eliminar %1$s?</string>
     <string name="editor_title_add">Adicionar câmara</string>

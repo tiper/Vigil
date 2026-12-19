@@ -6,13 +6,19 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyHorizontalGrid
@@ -32,6 +38,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -46,7 +53,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
@@ -65,6 +74,7 @@ import io.github.tiper.vigil.feature.cameras.DeleteCameraDialog
 import io.github.tiper.vigil.feature.cameras.resources.Res
 import io.github.tiper.vigil.feature.cameras.resources.add_camera
 import io.github.tiper.vigil.feature.cameras.resources.cameras
+import io.github.tiper.vigil.feature.cameras.resources.cameras_out_of_reach
 import io.github.tiper.vigil.feature.cameras.resources.copy_from_device
 import io.github.tiper.vigil.feature.cameras.resources.fullscreen
 import io.github.tiper.vigil.feature.cameras.resources.layout
@@ -84,6 +94,7 @@ import io.github.tiper.vigil.ui.icons.VigilIcons
 import io.github.tiper.vigil.ui.notifications.rememberNotificationAccess
 import io.github.tiper.vigil.ui.platform.canSync
 import io.github.tiper.vigil.ui.theme.VigilColors
+import io.github.tiper.vigil.ui.window.aboveBanner
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
@@ -96,6 +107,7 @@ fun CameraListScreen(
     viewModel: CameraListViewModel = metroViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val outOfReach by viewModel.networksOutOfReach.collectAsStateWithLifecycle()
     var pendingDelete by remember { mutableStateOf<Camera?>(null) }
     val loaded = state as? CameraListUiState.Loaded
 
@@ -115,8 +127,10 @@ fun CameraListScreen(
                 }
             }
         },
+        // Over the pictures rather than above them: a camera pushed off the screen no longer counts, and could take the line with it.
+        bottomBar = { if (outOfReach.isNotEmpty()) OutOfReach(outOfReach) },
     ) { padding ->
-        // Pictures run on under the system's bar at the bottom, and scroll clear of it.
+        // Pictures run on under what's at the bottom, and scroll clear of it.
         val direction = LocalLayoutDirection.current
         val bottom = padding.calculateBottomPadding()
         Column(
@@ -155,7 +169,7 @@ fun CameraListScreen(
 private fun CameraGrid(
     state: CameraListUiState.Loaded,
     viewModel: CameraListViewModel,
-    /** How much of the bottom is under the system's bar. */
+    /** How much of the bottom is under something else. */
     covered: Dp,
     onOpenCamera: (CameraId) -> Unit,
     onEditCamera: (CameraId) -> Unit,
@@ -219,6 +233,31 @@ private fun CameraGrid(
 
 private val GRID_PADDING = SCREEN_MARGIN
 private val GRID_GAP = 10.dp
+
+/** Says that the device is away from the cameras' [networks], and what to do about it. */
+@Composable
+internal fun OutOfReach(networks: List<String>) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)),
+    ) {
+        Surface(
+            color = MaterialTheme.colorScheme.secondaryContainer,
+            shape = MaterialTheme.shapes.medium,
+            modifier = Modifier
+                .aboveBanner()
+                .widthIn(max = 600.dp)
+                .padding(horizontal = SCREEN_MARGIN, vertical = 12.dp)
+                .semantics { liveRegion = LiveRegionMode.Polite },
+        ) {
+            Text(
+                stringResource(Res.string.cameras_out_of_reach, networks.joinToString()),
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            )
+        }
+    }
+}
 
 @Composable
 private fun LayoutMenu(current: GridLayout, onLayoutChange: (GridLayout) -> Unit) {

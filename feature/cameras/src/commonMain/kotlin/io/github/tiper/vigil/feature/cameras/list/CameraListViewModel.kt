@@ -62,6 +62,7 @@ class CameraListViewModel(
     private val setSoundAlerts: SetSoundAlertsUseCase,
 ) : ViewModel() {
     private val hears = hearsSound()
+    private val reach = NetworkReach()
 
     private val wall = observeCameraWall().shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), replay = 1)
 
@@ -89,7 +90,10 @@ class CameraListViewModel(
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CameraListUiState.Loading)
 
-    fun feed(camera: Camera): Flow<CameraFeed> = observeCameraFeed(camera.forPreview())
+    /** The networks this device isn't on, whose cameras on screen don't answer, like `192.168.1.x`. */
+    val networksOutOfReach: StateFlow<List<String>> = reach.outOfReach.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun feed(camera: Camera): Flow<CameraFeed> = camera.forPreview().let { reach.watch(it, observeCameraFeed(it)) }
 
     /** [camera]'s stream stats while the setting is on, otherwise `null`. */
     fun stats(camera: Camera): Flow<StreamStats?> = observePreviewStats(camera)
