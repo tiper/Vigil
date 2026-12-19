@@ -52,17 +52,20 @@ def busy(adb: list[str]) -> list[str]:
     found = []
     if os.getloadavg()[0] >= os.cpu_count():
         found.append("this computer")
-    load = subprocess.run([*adb, "shell", "cat /proc/loadavg && nproc"], capture_output=True, text=True, check=True).stdout.split()
+    try:
+        load = subprocess.run([*adb, "shell", "cat /proc/loadavg && nproc"], capture_output=True, text=True, check=True, timeout=60).stdout.split()
+    except subprocess.TimeoutExpired:
+        sys.exit("The device didn't say how busy it is within a minute: is adb still connected?")
     if float(load[0]) >= int(load[-1]):
         found.append("the device")
     return found
 
 
 def settle(adb: list[str]) -> None:
-    deadline = time.time() + SETTLE_S
+    deadline = time.monotonic() + SETTLE_S
     if found := busy(adb):
         print(f"Waiting up to {SETTLE_S // 60} minutes for {' and '.join(found)} to be less busy", file=sys.stderr)
-    while found and (left := deadline - time.time()) > 0:
+    while found and (left := deadline - time.monotonic()) > 0:
         time.sleep(min(15, left))
         found = busy(adb)
     if found:
