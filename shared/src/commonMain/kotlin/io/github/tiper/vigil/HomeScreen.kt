@@ -4,10 +4,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material.icons.Icons
@@ -143,7 +145,11 @@ private fun Bar(current: HomeTab, onTab: (HomeTab) -> Unit, unseenEvents: Int) {
 
 @Composable
 private fun Rail(current: HomeTab, onTab: (HomeTab) -> Unit, unseenEvents: Int) {
-    NavigationRail(containerColor = MaterialTheme.colorScheme.background) {
+    NavigationRail(
+        containerColor = MaterialTheme.colorScheme.background,
+        // Level with the title beside it.
+        header = { Spacer(Modifier.height(4.dp)) },
+    ) {
         HomeTab.entries.forEach { tab ->
             NavigationRailItem(
                 modifier = Modifier.focusHighlight(),
