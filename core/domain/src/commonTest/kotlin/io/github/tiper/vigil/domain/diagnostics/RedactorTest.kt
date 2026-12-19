@@ -37,4 +37,27 @@ class RedactorTest {
         val text = "Up to 3 frames dropped in H.264 at 1.5 Mbit/s, version 2.4.21"
         assertEquals(text, redact(text))
     }
+
+    @Test
+    fun signInsInAPathOrQueryGoButTheAddressStays() {
+        assertEquals(
+            "-> DESCRIBE rtsp://192.0.2.5:554/user=<hidden>_password=<hidden>_channel=1_stream=0.sdp",
+            withoutSignIns("-> DESCRIBE rtsp://192.0.2.5:554/user=admin_password=pa_ss_channel=1_stream=0.sdp"),
+        )
+        assertEquals(
+            "<- 200 OK, Content-Base: rtsp://192.0.2.5/live?Usr=<hidden>&PWD=<hidden>&ch=1/",
+            withoutSignIns("<- 200 OK, Content-Base: rtsp://192.0.2.5/live?Usr=admin&PWD=s3cr3t&ch=1/"),
+        )
+    }
+
+    @Test
+    fun signInsBeforeTheHostGoWhole() {
+        assertEquals("-> OPTIONS rtsp://192.0.2.5/live", withoutSignIns("-> OPTIONS rtsp://admin:p@ss@192.0.2.5/live"))
+    }
+
+    @Test
+    fun theRestOfAnRtspExchangeStays() {
+        val line = "<- 200 OK, Transport: RTP/AVP;unicast;client_port=5000-5001, Session: 1234;timeout=60\n   a=control:trackID=1"
+        assertEquals(line, withoutSignIns(line))
+    }
 }

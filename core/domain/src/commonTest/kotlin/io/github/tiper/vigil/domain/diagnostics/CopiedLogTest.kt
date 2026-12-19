@@ -22,4 +22,14 @@ class CopiedLogTest {
         assertTrue("note 0 " !in log && "feed 0 " !in log, "the oldest of each go")
         assertTrue(log.length > COPIED_LOG_LIMIT - 200, "no more go than needed")
     }
+
+    @Test
+    fun noSignInsInAnyLine() {
+        val log = copiedLog(
+            "1.0",
+            feeds = listOf("10:00:00.000 rtsp://u:feedsecret@192.0.2.5/live"),
+            notes = listOf("10:00:01.000 rtsp: -> DESCRIBE rtsp://192.0.2.5/live?user=admin&password=notesecret"),
+        )
+        assertTrue("feedsecret" !in log && "notesecret" !in log, log)
+    }
 }

@@ -33,3 +33,23 @@ class Redactor(names: Collection<String> = emptyList()) {
         val MAC = Regex("""\b(?:[0-9a-fA-F]{2}[:-]){5}[0-9a-fA-F]{2}\b""")
     }
 }
+
+/**
+ * [text] with every user name and password taken out of the addresses in it, and the addresses
+ * themselves kept: the part before the host, and fields as `?user=…&pwd=…` or `/user=…_password=…`
+ * that some cameras take in the path or query, as [StreamPaths][io.github.tiper.vigil.domain.model.StreamPaths] fills them in.
+ */
+fun withoutSignIns(text: String): String =
+    SIGN_IN_FIELD.replace(USER_INFO.replace(text, "//")) { "${it.groupValues[1]}=<hidden>" }
+
+/** The names of the fields that carry a sign-in, where a camera takes it in its address. */
+internal const val SIGN_IN_FIELDS = "user|usr|username|login|account|pass|password|passwd|pwd|psw|token|auth|key"
+
+/** Up to the last `@` before the path, so a password with an `@` in it goes whole. */
+private val USER_INFO = Regex("""//[^/\s]*@""")
+
+/**
+ * A field's value runs to the end of the path segment or query field, or to the next `_name=`,
+ * so a password with an underscore in it goes whole.
+ */
+private val SIGN_IN_FIELD = Regex("""(?<![A-Za-z0-9])($SIGN_IN_FIELDS)=(?:(?!_[A-Za-z][A-Za-z0-9]*=)[^/?&;#\s"'<>])+""", RegexOption.IGNORE_CASE)

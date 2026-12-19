@@ -1,6 +1,7 @@
 package io.github.tiper.vigil.domain.model
 
 import io.github.tiper.vigil.domain.diagnostics.Redactor
+import io.github.tiper.vigil.domain.diagnostics.SIGN_IN_FIELDS
 
 /** What a camera says it is over ONVIF. */
 data class CameraModel(val manufacturer: String, val model: String?, val firmware: String? = null) {
@@ -96,13 +97,11 @@ data class StreamPaths(val main: String, val sub: String? = null, val port: Int?
 
         private val USER_FIELDS = setOf("user", "usr", "username", "login", "account")
 
-        private const val FIELDS = "user|usr|username|login|account|pass|password|passwd|pwd|psw|token|auth|key"
-
         /** `?user=admin&pwd=…` and the like. */
-        private val QUERY_FIELD = Regex("(?<=[?&;])($FIELDS)=[^&;#]*", RegexOption.IGNORE_CASE)
+        private val QUERY_FIELD = Regex("(?<=[?&;])($SIGN_IN_FIELDS)=[^&;#]*", RegexOption.IGNORE_CASE)
 
         /** `/user=admin_password=…`, as some recorders take it. */
-        private val PATH_FIELD = Regex("(?<=[/_.])($FIELDS)=([^&_/;?]*)", RegexOption.IGNORE_CASE)
+        private val PATH_FIELD = Regex("(?<=[/_.])($SIGN_IN_FIELDS)=([^&_/;?]*)", RegexOption.IGNORE_CASE)
 
         private val SEGMENT = Regex("[^/?&=;_.]+")
 
