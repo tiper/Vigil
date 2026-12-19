@@ -65,12 +65,12 @@ soap() {
 }
 
 # Prints the status on the first line and the body after it: a command substitution runs in a
-# subshell, so a variable set in here would not survive.
+# subshell, so a variable set in here would not survive. The body goes to curl on its standard
+# input: its sign-in, a digest of the password, would be in the process list as an argument.
 call() {
-    body=$(soap "$1" "$2" "${3:-}" "${4:-}")
-    out=$(curl -s -m 10 -w '\n%{http_code}' \
+    out=$(soap "$1" "$2" "${3:-}" "${4:-}" | curl -s -m 10 -w '\n%{http_code}' \
         -H 'Content-Type: application/soap+xml; charset=utf-8' \
-        --data-binary "$body" \
+        --data-binary @- \
         "http://$HOST:$ONVIF_PORT${5:-/onvif/device_service}" 2>/dev/null || true)
     printf '%s\n' "$(printf '%s' "$out" | tail -n 1)"
     printf '%s' "$out" | sed '$d'
