@@ -41,6 +41,15 @@ if [ -n "$USER" ] && [ -z "$PASS" ]; then
     fi
 fi
 
+# The sign-in goes to curl as a config file on its standard input, where a line break would start a
+# directive of its own. No camera's user name or password holds one, so any control character is refused.
+case "$USER$PASS" in
+    *[[:cntrl:]]*)
+        echo "The user name and password can't hold control characters, such as a line break." >&2
+        exit 2
+        ;;
+esac
+
 pass=0
 fail=0
 skip=0
@@ -209,7 +218,8 @@ case "$out" in
     *) no "snapshot.jpg without a sign-in returned $(printf '%s' "$out" | head -n 1)" ;;
 esac
 if [ -n "$USER" ] && [ -n "$PASS" ]; then
-    # The sign-in goes to curl on its standard input, never on its command line.
+    # The sign-in goes to curl on its standard input, never on its command line, quoted for its
+    # config syntax; control characters were refused above.
     quoted=$(printf '%s:%s' "$USER" "$PASS" | sed 's/[\\"]/\\&/g')
     out=$(printf 'user = "%s"\n' "$quoted" | curl -s -K - --digest -o /dev/null -m 20 -w '%{http_code} %{content_type} %{size_download}' "http://$HOST:$ONVIF_PORT/snapshot.jpg" 2>/dev/null || true)
     set -- $out
