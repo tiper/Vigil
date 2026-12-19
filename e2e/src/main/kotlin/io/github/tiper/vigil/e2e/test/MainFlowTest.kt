@@ -83,14 +83,17 @@ class MainFlowTest {
     private fun UiAutomatorTestScope.waitForLivePicture(area: Rect) {
         val until = System.currentTimeMillis() + SLOW
         var before = pixels(area)
+        // Samples in a row that show the bars. The first can be caught while the black cover still
+        // lifts off the picture, brightening it, so motion is measured only from the second on.
+        var showing = 0
         while (true) {
             Thread.sleep(1_000)
             val now = pixels(area)
             // The bars are an eighth of the picture, and its scrolling rainbow alone changes a tenth of it every second.
             val magenta = now.count(::isMagenta)
             val changed = now.indices.count { differ(before[it], now[it]) }
-            // Both samples must show the bars, so the picture arriving over a blank tile isn't taken for motion.
-            if (magenta >= now.size / 100 && before.count(::isMagenta) >= now.size / 100 && changed >= now.size / 100) return
+            showing = if (magenta >= now.size / 100) showing + 1 else 0
+            if (showing >= 3 && changed >= now.size / 100) return
             check(System.currentTimeMillis() < until) {
                 // A screen of one colour means the screenshots themselves are blank, not the picture.
                 "No live picture from the fake camera in $area: ${100 * magenta / now.size}% bars, " +
