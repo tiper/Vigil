@@ -6,6 +6,7 @@ import dev.zacsweers.metro.Inject
 import io.github.tiper.vigil.data.web.WebPtzClient
 import io.github.tiper.vigil.domain.catching
 import io.github.tiper.vigil.domain.model.Credentials
+import io.github.tiper.vigil.domain.model.HTTPS_PORT
 import io.github.tiper.vigil.domain.model.PtzPreset
 import io.github.tiper.vigil.domain.model.PtzVelocity
 import io.github.tiper.vigil.domain.model.WebPtz
@@ -47,6 +48,5 @@ internal class DefaultWebPtzRepository(private val client: WebPtzClient) : WebPt
 
     private companion object {
         val PROBE_TIMEOUT = 5.seconds
-        const val HTTPS_PORT = 443
     }
 }

@@ -401,7 +401,7 @@ class CameraEditorViewModel(
         learnStreamPaths(share.model, share.paths)
     }
 
-    /** Turns the camera through [brand]'s web interface, at its usual address; `null` for none. */
+    /** Turns the camera through [brand]'s web interface, where it usually is for the camera's address; `null` for none. */
     fun chooseWebPtz(brand: WebPtzBrand?) {
         val address = _state.value.form.cameraAddress
         edit {

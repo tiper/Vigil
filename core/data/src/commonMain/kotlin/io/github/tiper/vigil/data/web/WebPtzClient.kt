@@ -152,7 +152,8 @@ internal class WebPtzClient(private val http: CameraHttpDataSource) {
      * Whether [brand]'s web API answers at [base], with these credentials. Those that take the
      * password in the address are asked without it first, and get it only once they've answered as
      * themselves: every brand is tried on the camera at once, mostly over plain HTTP, and an
-     * address is sent as it is. The rest sign in only when the camera asks, with Digest if it can.
+     * address is sent as it is. The rest sign in only when the camera asks, with Basic or Digest,
+     * whichever it asks for first.
      */
     suspend fun answers(brand: WebPtzBrand, base: String, credentials: Credentials?): Boolean = when (brand) {
         WebPtzBrand.Hikvision -> http.get("$base/ISAPI/PTZCtrl/channels/1/capabilities", credentials).let { it.isSuccess && "PTZ" in it.body }
@@ -202,12 +203,9 @@ internal class WebPtzClient(private val http: CameraHttpDataSource) {
     }
 
     private suspend fun foscamLegacy(base: String, credentials: Credentials?, command: String) {
-        http.get("$base/$command${legacyLogin(credentials, first = false)}", credentials).check()
+        val login = credentials?.let { "&user=${it.username.encodeURLParameter()}&pwd=${it.password.encodeURLParameter()}" }.orEmpty()
+        http.get("$base/$command$login", credentials).check()
     }
-
-    private fun legacyLogin(credentials: Credentials?, first: Boolean): String = credentials?.let {
-        "${if (first) "?" else "&"}user=${it.username.encodeURLParameter()}&pwd=${it.password.encodeURLParameter()}"
-    }.orEmpty()
 
     private fun xml(body: String) = TextContent(body, ContentType.Application.Xml)
 

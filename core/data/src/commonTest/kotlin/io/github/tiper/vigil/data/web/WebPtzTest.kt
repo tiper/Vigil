@@ -162,6 +162,24 @@ class WebPtzTest {
     }
 
     @Test
+    fun aPageThatOnlyLooksLikeAnAnswerGetsNoPassword() = runTest {
+        // A web server that answers every address, as a router's or a camera's own pages can.
+        val client = client(mapOf("GET" to "<html>Login</html>", "POST" to "[{}]"))
+
+        assertEquals(null, find(client, "192.0.2.5"))
+        assertTrue(requests.none { "s3cr3t" in it }, requests.joinToString("\n"))
+    }
+
+    @Test
+    fun withoutASignInEachBrandIsStillAsked() = runTest {
+        val client = client(mapOf("GET /cgi-bin/CGIProxy.fcgi?cmd=getPTZSpeed" to "<CGI_Result><result>0</result></CGI_Result>"))
+
+        val found = withContext(Dispatchers.Default) { FindWebPtzUseCase(DefaultWebPtzRepository(client))("192.0.2.5", null) }
+
+        assertEquals(WebPtz(WebPtzBrand.Foscam, "http://192.0.2.5:88"), found)
+    }
+
+    @Test
     fun anHttpsAddressIsAskedOverHttpsOnly() = runTest {
         val client = client(mapOf("GET /ISAPI/PTZCtrl/channels/1/capabilities" to "<PTZChanelCap/>"))
 

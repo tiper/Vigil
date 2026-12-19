@@ -14,6 +14,7 @@ import io.github.tiper.vigil.domain.model.PtzPreset
 import io.github.tiper.vigil.domain.model.PtzVelocity
 import io.github.tiper.vigil.domain.model.Rotation
 import io.github.tiper.vigil.domain.model.WebPtz
+import io.github.tiper.vigil.domain.model.HTTPS_PORT
 import io.github.tiper.vigil.domain.model.WebPtzBrand
 import io.github.tiper.vigil.domain.model.byChannel
 import io.github.tiper.vigil.domain.model.hostAndPort
@@ -180,7 +181,10 @@ class FindWebPtzUseCase(private val repository: WebPtzRepository) {
         return repository.find(web.host, web.port, web.secure, credentials?.takeIf { it.username.isNotEmpty() })
     }
 
-    /** [brand]'s web interface at the camera's [address], where it usually is; `null` without an address. */
+    /**
+     * [brand]'s web interface at the camera's [address]: on the brand's usual port, or on the
+     * address's own over HTTPS when it's on HTTPS. `null` without an address.
+     */
     fun usual(brand: WebPtzBrand, address: String): WebPtz? {
         val web = web(address) ?: return null
         return WebPtz(brand, if (web.secure) webUrl(web.host, web.port ?: HTTPS_PORT, secure = true) else webUrl(web.host, brand.port))
@@ -198,10 +202,6 @@ class FindWebPtzUseCase(private val repository: WebPtzRepository) {
         val scheme = address.trim().substringBefore("://", "").lowercase()
         // An RTSP port is no use for the web pages.
         return WebPages(host, port.takeIf { scheme == "http" || scheme == "https" }, scheme == "https")
-    }
-
-    private companion object {
-        const val HTTPS_PORT = 443
     }
 }
 
