@@ -2,6 +2,7 @@
     <string name="add_camera">Add camera</string>
     <string name="no_cameras_title">Your cameras, in one place</string>
     <string name="no_cameras_body">Vigil finds the cameras on your network and shows them live, straight from the camera. No account, no cloud.</string>
+    <string name="cameras_out_of_reach">The cameras at %1$s aren't on this device's network. Join theirs, or make sure a VPN that reaches them is on.</string>
     <string name="edit">Edit</string>
     <string name="delete_camera_title">Delete %1$s?</string>
     <string name="editor_title_add">Add camera</string>
