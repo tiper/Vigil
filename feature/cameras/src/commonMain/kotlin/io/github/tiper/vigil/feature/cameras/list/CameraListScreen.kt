@@ -94,7 +94,7 @@ import io.github.tiper.vigil.ui.icons.VigilIcons
 import io.github.tiper.vigil.ui.notifications.rememberNotificationAccess
 import io.github.tiper.vigil.ui.platform.canSync
 import io.github.tiper.vigil.ui.theme.VigilColors
-import io.github.tiper.vigil.ui.window.clearOfBanner
+import io.github.tiper.vigil.ui.window.aboveBanner
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
@@ -236,7 +236,7 @@ private val GRID_GAP = 10.dp
 
 /** Says that the device is away from the cameras' [networks], and what to do about it. */
 @Composable
-private fun OutOfReach(networks: List<String>) {
+internal fun OutOfReach(networks: List<String>) {
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)),
@@ -245,7 +245,7 @@ private fun OutOfReach(networks: List<String>) {
             color = MaterialTheme.colorScheme.secondaryContainer,
             shape = MaterialTheme.shapes.medium,
             modifier = Modifier
-                .clearOfBanner()
+                .aboveBanner()
                 .widthIn(max = 600.dp)
                 .padding(horizontal = SCREEN_MARGIN, vertical = 12.dp)
                 .semantics { liveRegion = LiveRegionMode.Polite },
