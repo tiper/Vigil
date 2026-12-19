@@ -30,8 +30,10 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.round
 import androidx.compose.ui.unit.toOffset
@@ -55,6 +57,8 @@ internal class GridReorder(
     private val padding: Offset,
     /** How far a finger strays while holding still, in pixels. */
     private val slop: Float,
+    /** Read from right to left, where a row's tiles are measured from its right. */
+    private val rtl: Boolean,
     private val tiles: State<List<String>>,
     private val onPlace: (String, Int) -> Unit,
     private val onLift: () -> Unit,
@@ -88,7 +92,7 @@ internal class GridReorder(
         get() = tile(carried)?.let { (pointer - it.held - it.offset.toOffset()).round() } ?: IntOffset.Zero
 
     fun lift(position: Offset): Boolean {
-        val inside = position - padding
+        val inside = fromStart(position) - padding
         val tile = grid.layoutInfo.visibleItemsInfo.firstOrNull { inside in it.rect && it.key in tiles.value } ?: return false
         carried = tile.key as String
         holding = true
@@ -102,7 +106,7 @@ internal class GridReorder(
     }
 
     fun carry(position: Offset) {
-        val inside = position - padding
+        val inside = fromStart(position) - padding
         // A finger is never quite still.
         if (!moved && (inside - from).getDistance() < slop) return
         moved = true
@@ -169,6 +173,10 @@ internal class GridReorder(
         onSwap()
     }
 
+    /** The finger as the grid measures its tiles: a row from its start, which reading right to left is its right. */
+    private fun fromStart(position: Offset): Offset =
+        if (isRow && rtl) Offset(grid.layoutInfo.viewportSize.width - position.x, position.y) else position
+
     private fun tile(key: String?): LazyGridItemInfo? = grid.layoutInfo.visibleItemsInfo.firstOrNull { it.key == key }
 
     private val isRow: Boolean get() = grid.layoutInfo.orientation == Orientation.Horizontal
@@ -196,10 +204,11 @@ internal fun rememberGridReorder(
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val currentTiles = rememberUpdatedState(tiles)
     val currentPlace by rememberUpdatedState(place)
     val currentOnHeld by rememberUpdatedState(onHeld)
-    val reorder = remember(grid, scope, haptics, density, padding) {
+    val reorder = remember(grid, scope, haptics, density, padding, rtl) {
         GridReorder(
             grid = grid,
             scope = scope,
@@ -207,6 +216,7 @@ internal fun rememberGridReorder(
             fastest = with(density) { 12.dp.toPx() },
             padding = with(density) { Offset(padding.x.toPx(), padding.y.toPx()) },
             slop = with(density) { 12.dp.toPx() },
+            rtl = rtl,
             tiles = currentTiles,
             onPlace = { tile, index -> currentPlace(tile, index) },
             onLift = { haptics.performHapticFeedback(HapticFeedbackType.LongPress) },

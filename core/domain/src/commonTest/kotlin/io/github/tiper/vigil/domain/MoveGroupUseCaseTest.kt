@@ -53,6 +53,13 @@ class MoveGroupUseCaseTest {
     }
 
     @Test
+    fun aGroupWithNoNameIsntOne() = runTest {
+        // As a group typed as "://" is saved, or a backup can hold.
+        have("Attic", "", " ")
+        assertEquals(listOf("Attic"), groups())
+    }
+
+    @Test
     fun aMoveThatLeadsNowhereChangesNothing() = runTest {
         have("Attic", "Garage")
         move("Attic", -1)

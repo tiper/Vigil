@@ -51,8 +51,11 @@ data class Credentials(
     val password: String,
 )
 
-/** The groups these cameras are in: in [order], and after it, by name, the ones it doesn't have. */
+/**
+ * The groups these cameras are in: in [order], and after it, by name, the ones it doesn't have. A
+ * blank one isn't a group: there'd be nothing to read on its tab.
+ */
 fun List<Camera>.groups(order: List<String>): List<String> {
-    val byName = mapNotNull { it.group }.distinct().sortedBy { it.lowercase() }
+    val byName = mapNotNull { it.group?.takeIf(String::isNotBlank) }.distinct().sortedBy { it.lowercase() }
     return order.filter { it in byName } + (byName - order)
 }
