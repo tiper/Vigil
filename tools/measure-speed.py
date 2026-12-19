@@ -53,15 +53,16 @@ def main() -> None:
     listed = subprocess.run([*adb, "reverse", "--list"], capture_output=True, text=True, check=True).stdout.split()
     if rule in listed:
         sys.exit(f"Something else already uses {rule} on the device: see adb reverse --list")
-    rtsp, http = free_port(), free_port()
+    rtsp = free_port()
     camera = subprocess.Popen(
-        [sys.executable, os.path.join(ROOT, "tools/fake-camera/fake_camera.py"), "--no-onvif", "--port", str(http), "--rtsp-port", str(rtsp)],
+        # Only RTSP, and only on this computer: adb reverse is the one way in.
+        [sys.executable, os.path.join(ROOT, "tools/fake-camera/fake_camera.py"), "--bind", "127.0.0.1", "--port", "0", "--rtsp-port", str(rtsp)],
         stdout=subprocess.DEVNULL,
     )
     reversed_port = False
     try:
-        # Its web server opens last, once it has drawn its pictures, so it doesn't still work while Vigil is measured.
-        wait_for(http, camera)
+        # RTSP opens once its streams are drawn, so the camera doesn't still work while Vigil is measured.
+        wait_for(rtsp, camera)
         # Over adb, so that Wi-Fi isn't measured too.
         subprocess.run([*adb, "reverse", "--no-rebind", rule, f"tcp:{rtsp}"], check=True, stdout=subprocess.DEVNULL)
         reversed_port = True
