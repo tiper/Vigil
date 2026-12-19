@@ -42,6 +42,7 @@ import io.github.tiper.vigil.domain.usecase.ObserveCameraUseCase
 import io.github.tiper.vigil.domain.usecase.ObserveCamerasUseCase
 import io.github.tiper.vigil.domain.usecase.ObserveOwnAlertsUseCase
 import io.github.tiper.vigil.domain.usecase.ObserveRecordingModeUseCase
+import io.github.tiper.vigil.domain.usecase.ObserveViewSettingsUseCase
 import io.github.tiper.vigil.domain.usecase.RecordCameraUseCase
 import io.github.tiper.vigil.domain.usecase.RecordingSupportUseCase
 import io.github.tiper.vigil.domain.usecase.SaveCameraUseCase
@@ -57,6 +58,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -91,6 +93,7 @@ class CameraEditorViewModel(
     private val findStreamProblem: FindStreamProblemUseCase,
     private val learnStreamPaths: LearnStreamPathsUseCase,
     observeCameras: ObserveCamerasUseCase,
+    observeViewSettings: ObserveViewSettingsUseCase,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(
@@ -137,12 +140,12 @@ class CameraEditorViewModel(
 
     init {
         viewModelScope.launch {
-            observeCameras().collect { cameras ->
+            combine(observeCameras(), observeViewSettings(), ::Pair).collect { (cameras, settings) ->
                 val others = cameras.filter { it.id != cameraId }
                 edit {
                     it.copy(
                         takenNames = others.mapTo(mutableSetOf()) { camera -> camera.name.trim().lowercase() },
-                        groups = others.groups(),
+                        groups = others.groups(settings.groupOrder),
                     )
                 }
             }

@@ -32,6 +32,7 @@ internal class SettingsLocalDataSource(
                 SettingsEntity(
                     layout = settings.layout.name,
                     group = settings.group,
+                    groupOrder = settings.groupOrder,
                     showStreamStats = settings.showStreamStats,
                     watchInBackground = settings.watchInBackground,
                     quietFrom = settings.quietHours?.start,
@@ -50,6 +51,7 @@ internal class SettingsLocalDataSource(
     private fun SettingsEntity.toDomain() = ViewSettings(
         layout = GridLayout.entries.firstOrNull { it.name == layout } ?: GridLayout.Auto,
         group = group,
+        groupOrder = groupOrder,
         showStreamStats = showStreamStats,
         watchInBackground = watchInBackground,
         quietHours = if (quietFrom != null && quietUntil != null) QuietHours(quietFrom, quietUntil) else null,
@@ -66,6 +68,7 @@ internal class SettingsLocalDataSource(
     private data class SettingsEntity(
         val layout: String,
         val group: String? = null,
+        val groupOrder: List<String> = emptyList(),
         val showStreamStats: Boolean = false,
         val watchInBackground: Boolean = false,
         val quietFrom: Int? = null,

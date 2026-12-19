@@ -33,6 +33,7 @@ import io.github.tiper.vigil.domain.usecase.ObserveCameraUseCase
 import io.github.tiper.vigil.domain.usecase.ObserveCamerasUseCase
 import io.github.tiper.vigil.domain.usecase.ObserveOwnAlertsUseCase
 import io.github.tiper.vigil.domain.usecase.ObserveRecordingModeUseCase
+import io.github.tiper.vigil.domain.usecase.ObserveViewSettingsUseCase
 import io.github.tiper.vigil.domain.usecase.RecordCameraUseCase
 import io.github.tiper.vigil.domain.usecase.RecordingResults
 import io.github.tiper.vigil.domain.usecase.RecordingSupportUseCase
@@ -119,6 +120,7 @@ class CameraEditorViewModelTest {
         findStreamProblem = FindStreamProblemUseCase(feeds),
         learnStreamPaths = LearnStreamPathsUseCase(learned),
         observeCameras = ObserveCamerasUseCase(cameras),
+        observeViewSettings = ObserveViewSettingsUseCase(settings),
     )
 
     /** A camera with a main stream and a smaller one for grids. */
@@ -190,6 +192,14 @@ class CameraEditorViewModelTest {
         val editor = editor(CameraId("2"))
         assertEquals(setOf("garden"), editor.state.value.takenNames)
         assertEquals(listOf("Outside"), editor.state.value.groups)
+    }
+
+    @Test
+    fun suggestsGroupsInTheOrderTheyWerePutIn() = runTest {
+        cameras.save(camera("1").copy(group = "Attic"))
+        cameras.save(camera("2").copy(group = "Garage"))
+        settings.updateViewSettings { it.copy(groupOrder = listOf("Garage", "Attic")) }
+        assertEquals(listOf("Garage", "Attic"), editor().state.value.groups)
     }
 
     @Test

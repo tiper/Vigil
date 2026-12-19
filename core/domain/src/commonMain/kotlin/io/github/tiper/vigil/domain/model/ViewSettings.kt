@@ -5,6 +5,8 @@ data class ViewSettings(
     val layout: GridLayout = GridLayout.Auto,
     /** `null` shows every camera. */
     val group: String? = null,
+    /** The order groups were put in on this device. Until one is moved it's empty, and they go by name. */
+    val groupOrder: List<String> = emptyList(),
     /** Codec, resolution, frame rate and data rate over each camera's picture. */
     val showStreamStats: Boolean = false,
     /** Android: keep watching for motion with Vigil closed, at the cost of a notification and some battery. */

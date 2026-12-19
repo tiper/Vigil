@@ -49,6 +49,7 @@ class DefaultSettingsRepositoryTest {
         val settings = ViewSettings(
             layout = GridLayout.TwoByTwo,
             group = "Outside",
+            groupOrder = listOf("Outside", "Garage"),
             showStreamStats = true,
             watchInBackground = true,
             quietHours = QuietHours(22 * 60, 7 * 60),
