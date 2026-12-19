@@ -58,7 +58,8 @@ class RedactorTest {
     @Test
     fun cheapCamerasSignInsGo() {
         assertEquals(
-            "Timeout [url=http://192.0.2.5/videostream.cgi?loginuse=<hidden>&loginpas=<hidden>]",
+            // A closing bracket goes with the password, since one could end with it.
+            "Timeout [url=http://192.0.2.5/videostream.cgi?loginuse=<hidden>&loginpas=<hidden>",
             withoutSignIns("Timeout [url=http://192.0.2.5/videostream.cgi?loginuse=admin&loginpas=s3cr3t]"),
         )
     }
@@ -82,5 +83,30 @@ class RedactorTest {
     fun theRestOfAnRtspExchangeStays() {
         val line = "<- 200 OK, Transport: RTP/AVP;unicast;client_port=5000-5001, Session: 1234;timeout=60\n   a=control:trackID=1"
         assertEquals(line, withoutSignIns(line))
+    }
+
+    @Test
+    fun aPasswordGoesWholeWhateverPunctuationItHolds() {
+        assertEquals(
+            "http://192.0.2.5/snap?user=<hidden>&pwd=<hidden>&res=1",
+            withoutSignIns("http://192.0.2.5/snap?user=admin&pwd=pa'ss\"<x>[y]&res=1"),
+        )
+        assertEquals(
+            "rtsp://192.0.2.5/user=<hidden>_password=<hidden>_channel=1",
+            withoutSignIns("rtsp://192.0.2.5/user=admin_password=pa'ss\"<x>]_channel=1"),
+        )
+        assertEquals("Failed: http://<address> then", redact("Failed: http://192.0.2.5/snap?user=admin&pwd=pa'ss then"))
+    }
+
+    @Test
+    fun aPathPasswordEndsOnlyAtAFieldItCouldBeFollowedBy() {
+        assertEquals(
+            "rtsp://192.0.2.5/user=<hidden>_password=<hidden>_channel=1_stream=0.sdp",
+            withoutSignIns("rtsp://192.0.2.5/user=admin_password=pa_x=secret_channel=1_stream=0.sdp"),
+        )
+        assertEquals(
+            "rtsp://192.0.2.5/user=<hidden>_password=<hidden>",
+            withoutSignIns("rtsp://192.0.2.5/user=admin_password=pa_x=secret_y=more"),
+        )
     }
 }
