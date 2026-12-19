@@ -1,0 +1,131 @@
+package io.github.tiper.vigil.e2e.test
+
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.Rect
+import android.widget.EditText
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.Direction
+import androidx.test.uiautomator.UiAutomatorTestScope
+import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.UiObject2
+import androidx.test.uiautomator.Until
+import androidx.test.uiautomator.descendants
+import androidx.test.uiautomator.textAsString
+import androidx.test.uiautomator.uiAutomator
+import java.io.File
+import kotlin.math.abs
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TestWatcher
+import org.junit.runner.Description
+
+/**
+ * Adds a camera, watches it and goes back to the grid, in the minified app with nothing on it,
+ * against `tools/fake-camera` on the computer running the emulator.
+ *
+ * It finds things by the English words on screen, so changing those words means changing this.
+ */
+class MainFlowTest {
+    /** What was on screen when it failed, kept with the test's results. */
+    @get:Rule
+    val screenOnFailure = object : TestWatcher() {
+        override fun failed(e: Throwable, description: Description) {
+            val results = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir") ?: return
+            UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).takeScreenshot(File(results, "${description.methodName}.png"))
+        }
+    }
+
+    @Test
+    fun addsACameraAndPlaysIt() = uiAutomator {
+        device.executeShellCommand("pm clear $VIGIL")
+        startApp(VIGIL)
+
+        onElement(SLOW) { textAsString() == "Add camera" }.click()
+        // Adding starts with a search of the network, which can list real cameras, so the test taps
+        // none of them and enters the fake camera's address. The search ending moves the button, so a
+        // tap can miss it once.
+        onElement(SLOW) { textAsString() == "Enter address" }.click()
+        if (onElementOrNull(5_000) { textAsString() == FULL_ADDRESS } == null) onElement { textAsString() == "Enter address" }.click()
+        onElement { textAsString() == FULL_ADDRESS }.click()
+        onElement { textAsString() == "RTSP" }.click()
+        field("Stream URL").text = FAKE_CAMERA
+        field("Name").text = NAME
+        // The button, not the screen's title, which says the same.
+        onElement { isClickable && descendants().any { it.textAsString() == "Add camera" } }.click()
+
+        val tile = tile()
+        waitForLivePicture(tile.visibleBounds)
+
+        tile.click()
+        onElement(SLOW) { textAsString() == "Live" }
+        waitForLivePicture(Rect(0, 0, device.displayWidth, device.displayHeight))
+
+        pressBack()
+        waitForLivePicture(tile().visibleBounds)
+    }
+
+    /** The camera's place in the grid, which also says when it's reconnecting or failed. */
+    private fun UiAutomatorTestScope.tile(): UiObject2 = onElement(SLOW) { contentDescription?.startsWith(NAME) == true }
+
+    /** The text box labelled [label], scrolled to if it's below the screen's edge. */
+    private fun UiAutomatorTestScope.field(label: String): UiObject2 {
+        val field = By.clazz(EditText::class.java).hasDescendant(By.text(label))
+        return device.findObject(field)
+            ?: checkNotNull(onElement { isScrollable }.scrollUntil(Direction.DOWN, Until.findObject(field))) { "No $label field" }
+    }
+
+    /**
+     * Waits until [area] of the screen shows the fake camera's colour bars, which nothing else in
+     * Vigil has, moving: a still that Vigil remembered from before doesn't count.
+     */
+    private fun UiAutomatorTestScope.waitForLivePicture(area: Rect) {
+        val until = System.currentTimeMillis() + SLOW
+        var before = pixels(area)
+        // Samples in a row that show the bars. The first can be caught while the black cover still
+        // lifts off the picture, brightening it, so motion is measured only from the second on.
+        var showing = 0
+        while (true) {
+            Thread.sleep(1_000)
+            val now = pixels(area)
+            // The bars are an eighth of the picture, and its scrolling rainbow alone changes a tenth of it every second.
+            val magenta = now.count(::isMagenta)
+            val changed = now.indices.count { differ(before[it], now[it]) }
+            showing = if (magenta >= now.size / 100) showing + 1 else 0
+            if (showing >= 3 && changed >= now.size / 100) return
+            check(System.currentTimeMillis() < until) {
+                // A screen of one colour means the screenshots themselves are blank, not the picture.
+                "No live picture from the fake camera in $area: ${100 * magenta / now.size}% bars, " +
+                    "${100 * changed / now.size}% changed, ${now.distinct().size} colours"
+            }
+            before = now
+        }
+    }
+
+    private fun UiAutomatorTestScope.pixels(area: Rect): IntArray {
+        val screen = uiAutomation.takeScreenshot()
+        // A screenshot's pixels can't be read where it's kept, on the graphics card.
+        val readable = screen.copy(Bitmap.Config.ARGB_8888, false)
+        screen.recycle()
+        return IntArray(area.width() * area.height()).also {
+            readable.getPixels(it, 0, area.width(), area.left, area.top, area.width(), area.height())
+            readable.recycle()
+        }
+    }
+
+    private fun isMagenta(pixel: Int) = Color.red(pixel) > 180 && Color.green(pixel) < 80 && Color.blue(pixel) > 180
+
+    private fun differ(a: Int, b: Int) =
+        abs(Color.red(a) - Color.red(b)) + abs(Color.green(a) - Color.green(b)) + abs(Color.blue(a) - Color.blue(b)) > 60
+
+    private companion object {
+        const val VIGIL = "io.github.tiper.vigil.e2e"
+        /** The fake camera, at the address the emulator gives the computer it runs on. */
+        const val FAKE_CAMERA = "rtsp://10.0.2.2:8654/main"
+        const val NAME = "Fake camera"
+        const val FULL_ADDRESS = "Enter the full stream address instead"
+        /** Long enough for a slow emulator, with no hardware acceleration, to connect and decode. */
+        const val SLOW = 30_000L
+    }
+}

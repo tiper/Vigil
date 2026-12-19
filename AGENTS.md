@@ -13,6 +13,7 @@ JDK 21 or newer and the Android SDK; Xcode for iOS. Run everything from the repo
 | Test every target | `./gradlew allTests` |
 | Test the Android app's own code | `./gradlew :androidApp:testDebugUnitTest` |
 | Lint Android, the shared modules included | `./gradlew :androidApp:lintDebug` |
+| Add and play a camera in the minified Android app, on an emulator ([e2e](e2e/README.md)) | `./gradlew :e2e:connectedE2eAndroidTest` |
 | Run every check | `./gradlew check` |
 | Android, debug | `./gradlew :androidApp:assembleDebug` |
 | Android, the minified release build, signed with the debug key | `./gradlew :androidApp:assembleRelease -Pvigil.debugSigned` |
@@ -25,7 +26,7 @@ JDK 21 or newer and the Android SDK; Xcode for iOS. Run everything from the repo
 
 Browser tests (`wasmJsBrowserTest`, `jsBrowserTest`) need Chrome and are skipped without it. The first desktop build compiles FFmpeg, and the installers need a JDK with `jpackage`: see the README's Building section.
 
-CI (`.github/workflows/ci.yml`) runs the JVM tests of `core:rtsp`, `core:domain`, `core:data` and `core:ui`, Android lint, and a build of every platform. The minified release build can fail where debug works, so try it when a change touches reflection, serialisation or gestures.
+CI (`.github/workflows/ci.yml`) runs the JVM tests of `core:rtsp`, `core:domain`, `core:data` and `core:ui`, Android lint, and a build of every platform. `.github/workflows/emulator.yml` adds a camera and plays it on an Android emulator. The minified release build can fail where debug works, so try it when a change touches reflection, serialisation or gestures.
 
 `tools/fake-camera/fake_camera.py` is a camera to develop against: MJPEG, snapshots, RTSP and ONVIF. Use it, not a real camera, for anything that ends up in the repository.
 
