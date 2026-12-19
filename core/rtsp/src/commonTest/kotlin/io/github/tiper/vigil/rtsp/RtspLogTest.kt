@@ -1,0 +1,46 @@
+package io.github.tiper.vigil.rtsp
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+class RtspLogTest {
+    private fun logged(vararg secrets: String?, message: String): String {
+        val log = mutableListOf<String>()
+        RtspLog.sink = { log += it }
+        try {
+            RtspLog.log(*secrets) { message }
+        } finally {
+            RtspLog.sink = null
+        }
+        return log.single()
+    }
+
+    @Test
+    fun aShortPasswordGoesFromItsFieldButTheWordsStay() {
+        assertEquals(
+            "-> DESCRIBE rtsp://192.0.2.5/user=<hidden>_password=<hidden>_channel=1?pwd=<hidden>&ch=ab1",
+            logged("ad", "ab", message = "-> DESCRIBE rtsp://192.0.2.5/user=ad_password=ab_channel=1?pwd=ab&ch=ab1"),
+        )
+        assertEquals("Trying again with ab in mind", logged("ad", "ab", message = "Trying again with ab in mind"))
+    }
+
+    @Test
+    fun aPercentEncodedPasswordGoesToo() {
+        assertEquals(
+            "-> DESCRIBE rtsp://192.0.2.5/live?pwd=<hidden>&b=<hidden>&c=<hidden>",
+            logged("admin", "p@ss w*", message = "-> DESCRIBE rtsp://192.0.2.5/live?pwd=p%40ss%20w%2A&b=p%40ss%20w%2a&c=p@ss w*"),
+        )
+    }
+
+    @Test
+    fun aPasswordWithAnAtGoesWhole() {
+        val log = mutableListOf<String>()
+        RtspLog.sink = { log += it }
+        try {
+            RtspLog.log { "-> OPTIONS rtsp://admin:p@ss@192.0.2.5/live" }
+        } finally {
+            RtspLog.sink = null
+        }
+        assertEquals(listOf("-> OPTIONS rtsp://192.0.2.5/live"), log)
+    }
+}

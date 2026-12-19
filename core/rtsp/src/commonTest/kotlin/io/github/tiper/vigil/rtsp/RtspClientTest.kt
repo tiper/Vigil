@@ -22,6 +22,22 @@ import kotlinx.coroutines.test.testTimeSource
 
 class RtspClientTest {
     @Test
+    fun theLogHidesAPasswordInTheAddressWhateverItHoldsAndWhereverItIs() = runTest {
+        val log = mutableListOf<String>()
+        RtspLog.sink = { log += it }
+        try {
+            RtspClient("rtsp://cam.local/live?user=admin&pwd=Gr8&c/m#1", "admin", "Gr8&c/m#1", FakeCamera(password = "Gr8&c/m#1"))
+                .pictures().take(1).toList()
+        } finally {
+            RtspLog.sink = null
+        }
+
+        val text = log.joinToString("\n")
+        assertTrue("-> DESCRIBE rtsp://cam.local/live?user=<hidden>&pwd=<hidden>" in text, text)
+        assertFalse("c/m" in text || "Gr8" in text, text)
+    }
+
+    @Test
     fun theLogSaysWhatHappenedWithoutTheSignIn() = runTest {
         val log = mutableListOf<String>()
         RtspLog.sink = { log += it }

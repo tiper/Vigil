@@ -37,4 +37,76 @@ class RedactorTest {
         val text = "Up to 3 frames dropped in H.264 at 1.5 Mbit/s, version 2.4.21"
         assertEquals(text, redact(text))
     }
+
+    @Test
+    fun signInFieldsOutsideAnAddressGoToo() {
+        assertEquals("Refused /user=<hidden>_password=<hidden>_channel=1", redact("Refused /user=admin_password=s3cr3t_channel=1"))
+    }
+
+    @Test
+    fun signInsInAPathOrQueryGoButTheAddressStays() {
+        assertEquals(
+            "-> DESCRIBE rtsp://192.0.2.5:554/user=<hidden>_password=<hidden>_channel=1_stream=0.sdp",
+            withoutSignIns("-> DESCRIBE rtsp://192.0.2.5:554/user=admin_password=pa_ss_channel=1_stream=0.sdp"),
+        )
+        assertEquals(
+            "<- 200 OK, Content-Base: rtsp://192.0.2.5/live?Usr=<hidden>&PWD=<hidden>&ch=1/",
+            withoutSignIns("<- 200 OK, Content-Base: rtsp://192.0.2.5/live?Usr=admin&PWD=s3cr3t&ch=1/"),
+        )
+    }
+
+    @Test
+    fun cheapCamerasSignInsGo() {
+        assertEquals(
+            // A closing bracket goes with the password, since one could end with it.
+            "Timeout [url=http://192.0.2.5/videostream.cgi?loginuse=<hidden>&loginpas=<hidden>",
+            withoutSignIns("Timeout [url=http://192.0.2.5/videostream.cgi?loginuse=admin&loginpas=s3cr3t]"),
+        )
+    }
+
+    @Test
+    fun aQueryValueRunsToTheNextField() {
+        assertEquals("rtsp://192.0.2.5/live?pwd=<hidden>&ch=1", withoutSignIns("rtsp://192.0.2.5/live?pwd=ab/c?d_e=f&ch=1"))
+    }
+
+    @Test
+    fun aLongValueGoesWithoutOverflowing() {
+        assertEquals("token=<hidden>", withoutSignIns("token=" + "ab_".repeat(20_000)))
+    }
+
+    @Test
+    fun signInsBeforeTheHostGoWhole() {
+        assertEquals("-> OPTIONS rtsp://192.0.2.5/live", withoutSignIns("-> OPTIONS rtsp://admin:p@ss@192.0.2.5/live"))
+    }
+
+    @Test
+    fun theRestOfAnRtspExchangeStays() {
+        val line = "<- 200 OK, Transport: RTP/AVP;unicast;client_port=5000-5001, Session: 1234;timeout=60\n   a=control:trackID=1"
+        assertEquals(line, withoutSignIns(line))
+    }
+
+    @Test
+    fun aPasswordGoesWholeWhateverPunctuationItHolds() {
+        assertEquals(
+            "http://192.0.2.5/snap?user=<hidden>&pwd=<hidden>&res=1",
+            withoutSignIns("http://192.0.2.5/snap?user=admin&pwd=pa'ss\"<x>[y]&res=1"),
+        )
+        assertEquals(
+            "rtsp://192.0.2.5/user=<hidden>_password=<hidden>_channel=1",
+            withoutSignIns("rtsp://192.0.2.5/user=admin_password=pa'ss\"<x>]_channel=1"),
+        )
+        assertEquals("Failed: http://<address> then", redact("Failed: http://192.0.2.5/snap?user=admin&pwd=pa'ss then"))
+    }
+
+    @Test
+    fun aPathPasswordEndsOnlyAtAFieldItCouldBeFollowedBy() {
+        assertEquals(
+            "rtsp://192.0.2.5/user=<hidden>_password=<hidden>_channel=1_stream=0.sdp",
+            withoutSignIns("rtsp://192.0.2.5/user=admin_password=pa_x=secret_channel=1_stream=0.sdp"),
+        )
+        assertEquals(
+            "rtsp://192.0.2.5/user=<hidden>_password=<hidden>",
+            withoutSignIns("rtsp://192.0.2.5/user=admin_password=pa_x=secret_y=more"),
+        )
+    }
 }

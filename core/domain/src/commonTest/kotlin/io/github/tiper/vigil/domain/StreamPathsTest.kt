@@ -37,6 +37,8 @@ class StreamPathsTest {
     fun aSignInInTheAddressBecomesPlaceholders() {
         val query = StreamPaths.of("rtsp://192.0.2.5/videostream.cgi?user=operator&pwd=s3cr3t-pass&ch=1", null, admin)
         assertEquals("/videostream.cgi?user={user}&pwd={password}&ch=1", query?.main)
+        val vstarcam = StreamPaths.of("rtsp://192.0.2.5/live?loginuse=operator&loginpas=s3cr3t-pass", null, admin)
+        assertEquals("/live?loginuse={user}&loginpas={password}", vstarcam?.main)
 
         // Some recorders put it in the path, and passwords have underscores too.
         val path = StreamPaths.of("rtsp://192.0.2.5/user=operator_password=pa_ss_channel=1_stream=0.sdp", null, Credentials("operator", "pa_ss"))
