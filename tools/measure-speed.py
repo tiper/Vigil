@@ -47,15 +47,12 @@ def device() -> str:
     return found.stdout.strip()
 
 
-def busy(adb: list[str]) -> list[str]:
+def busy(adb: list[str], timeout: float = 60) -> list[str]:
     """What has as much work as processors, by its 1-minute load average: a device that busy can miss the benchmark's 4 s for a picture."""
     found = []
     if os.getloadavg()[0] >= os.cpu_count():
         found.append("this computer")
-    try:
-        load = subprocess.run([*adb, "shell", "cat /proc/loadavg && nproc"], capture_output=True, text=True, check=True, timeout=60).stdout.split()
-    except subprocess.TimeoutExpired:
-        sys.exit("The device didn't say how busy it is within a minute: is adb still connected?")
+    load = subprocess.run([*adb, "shell", "cat /proc/loadavg && nproc"], capture_output=True, text=True, check=True, timeout=timeout).stdout.split()
     if float(load[0]) >= int(load[-1]):
         found.append("the device")
     return found
@@ -63,11 +60,16 @@ def busy(adb: list[str]) -> list[str]:
 
 def settle(adb: list[str]) -> None:
     deadline = time.monotonic() + SETTLE_S
-    if found := busy(adb):
-        print(f"Waiting up to {SETTLE_S // 60} minutes for {' and '.join(found)} to be less busy", file=sys.stderr)
-    while found and (left := deadline - time.monotonic()) > 0:
-        time.sleep(min(15, left))
-        found = busy(adb)
+    try:
+        if found := busy(adb):
+            print(f"Waiting up to {SETTLE_S // 60} minutes for {' and '.join(found)} to be less busy", file=sys.stderr)
+        while found and deadline - time.monotonic() > 15:
+            time.sleep(15)
+            found = busy(adb, timeout=min(60, deadline - time.monotonic()))
+    except subprocess.TimeoutExpired as late:
+        # Out of time to wait: found still says what was busy last.
+        if late.timeout == 60:
+            sys.exit("The device didn't say how busy it is within a minute: is adb still connected?")
     if found:
         print(f"Measuring anyway, though {' and '.join(found)} stayed busy: expect noisy numbers, or none", file=sys.stderr)
 
