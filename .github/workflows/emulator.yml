@@ -37,10 +37,13 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: Test
+        # Well inside the job's limit, so a hang still leaves time to upload what it saw.
+        timeout-minutes: 15
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: 35
-          target: aosp_atd
+          # Not an ATD image: those don't draw the screen, so the test sees no picture.
+          target: default
           arch: x86_64
           # The screen the test was written on.
           profile: pixel_6

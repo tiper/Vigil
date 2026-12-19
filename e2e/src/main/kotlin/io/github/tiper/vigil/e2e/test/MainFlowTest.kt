@@ -87,8 +87,14 @@ class MainFlowTest {
             Thread.sleep(1_000)
             val now = pixels(area)
             // The bars are an eighth of the picture, and its scrolling rainbow alone changes a tenth of it every second.
-            if (now.count(::isMagenta) >= now.size / 100 && now.indices.count { differ(before[it], now[it]) } >= now.size / 100) return
-            check(System.currentTimeMillis() < until) { "No live picture from the fake camera in $area" }
+            val magenta = now.count(::isMagenta)
+            val changed = now.indices.count { differ(before[it], now[it]) }
+            if (magenta >= now.size / 100 && changed >= now.size / 100) return
+            check(System.currentTimeMillis() < until) {
+                // A screen of one colour means the screenshots themselves are blank, not the picture.
+                "No live picture from the fake camera in $area: ${100 * magenta / now.size}% bars, " +
+                    "${100 * changed / now.size}% changed, ${now.distinct().size} colours"
+            }
             before = now
         }
     }
