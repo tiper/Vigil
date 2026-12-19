@@ -18,6 +18,7 @@ import time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RESULTS = os.path.join(ROOT, "benchmark/build/outputs/connected_android_test_additional_output")
 DEVICE_PORT = 8654  # where BenchmarkCamera says the camera is
+SETTLE_S = 300  # how long to wait for the computer and the device to calm down
 
 
 def free_port() -> int:
@@ -46,6 +47,33 @@ def device() -> str:
     return found.stdout.strip()
 
 
+def busy(adb: list[str], timeout: float = 60) -> list[str]:
+    """What has as much work as processors, by its 1-minute load average: a device that busy can miss the benchmark's 4 s for a picture."""
+    found = []
+    if os.getloadavg()[0] >= os.cpu_count():
+        found.append("this computer")
+    load = subprocess.run([*adb, "shell", "cat /proc/loadavg && nproc"], capture_output=True, text=True, check=True, timeout=timeout).stdout.split()
+    if float(load[0]) >= int(load[-1]):
+        found.append("the device")
+    return found
+
+
+def settle(adb: list[str]) -> None:
+    deadline = time.monotonic() + SETTLE_S
+    try:
+        if found := busy(adb):
+            print(f"Waiting up to {SETTLE_S // 60} minutes for {' and '.join(found)} to be less busy", file=sys.stderr)
+        while found and deadline - time.monotonic() > 15:
+            time.sleep(15)
+            found = busy(adb, timeout=min(60, deadline - time.monotonic()))
+    except subprocess.TimeoutExpired as late:
+        # Out of time to wait: found still says what was busy last.
+        if late.timeout == 60:
+            sys.exit("The device didn't say how busy it is within a minute: is adb still connected?")
+    if found:
+        print(f"Measuring anyway, though {' and '.join(found)} stayed busy: expect noisy numbers, or none", file=sys.stderr)
+
+
 def main() -> None:
     serial = device()
     adb = ["adb", "-s", serial]
@@ -53,6 +81,12 @@ def main() -> None:
     listed = subprocess.run([*adb, "reverse", "--list"], capture_output=True, text=True, check=True).stdout.split()
     if rule in listed:
         sys.exit(f"Something else already uses {rule} on the device: see adb reverse --list")
+    gradle = {"cwd": ROOT, "env": {**os.environ, "ANDROID_SERIAL": serial}}
+    # Built first, so that the build is over before settle() judges how busy this computer is.
+    if subprocess.run(["./gradlew", ":androidApp:packageBenchmark", ":benchmark:packageBenchmark"], **gradle).returncode != 0:
+        sys.exit("Nothing measured: Gradle says why above")
+    # Before the fake camera starts and the port is taken, so neither is held while it waits.
+    settle(adb)
     rtsp = free_port()
     camera = subprocess.Popen(
         # Only RTSP, and only on this computer: adb reverse is the one way in.
@@ -67,7 +101,7 @@ def main() -> None:
         subprocess.run([*adb, "reverse", "--no-rebind", rule, f"tcp:{rtsp}"], check=True, stdout=subprocess.DEVNULL)
         reversed_port = True
         started = time.time()
-        if subprocess.run(["./gradlew", ":benchmark:connectedBenchmarkAndroidTest"], cwd=ROOT, env={**os.environ, "ANDROID_SERIAL": serial}).returncode != 0:
+        if subprocess.run(["./gradlew", ":benchmark:connectedBenchmarkAndroidTest"], **gradle).returncode != 0:
             sys.exit("Nothing measured: Gradle says why above")
     finally:
         camera.terminate()

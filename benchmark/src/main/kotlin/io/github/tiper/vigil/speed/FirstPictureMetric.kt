@@ -43,6 +43,6 @@ class FirstPictureMetric : TraceMetric() {
             WHERE waiting.ts > arrived.ts AND waiting.value < waiting.before
             """.trimIndent(),
         ).firstOrNull()?.get("ms") as? Double
-        return listOf(Measurement("firstPictureMs", checkNotNull(drawn) { "No new video was drawn: is the fake camera running?" }))
+        return listOf(Measurement("firstPictureMs", checkNotNull(drawn) { "No new video was drawn: is the fake camera running, and were the device and the computer running it not too busy?" }))
     }
 }
