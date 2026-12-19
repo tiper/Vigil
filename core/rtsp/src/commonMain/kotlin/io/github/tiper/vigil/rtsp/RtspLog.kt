@@ -12,36 +12,46 @@ object RtspLog {
     /** Says [message], with each of [secrets] hidden: put in a path as they are, they can hold any character. */
     internal fun log(vararg secrets: String?, message: () -> String) {
         val sink = sink ?: return
-        // Percent escapes in one case, so each secret needs only one encoded spelling.
-        var line = upperEscapes(message())
-        // Longest first, so a password that holds the user name goes whole. Before the user name and
-        // password before a host, so a secret that looks like one, as `a//b@c`, still matches.
-        val spellings = secrets.filterNotNull().filter { it.isNotEmpty() }
-            .flatMap { secret -> listOf(upperEscapes(secret), encoded(secret)).map { it to (secret.length >= MIN_SECRET) } }
-            .distinct().sortedByDescending { it.first.length }
-        for ((spelling, anywhere) in spellings) {
-            line = if (anywhere) {
-                line.replace(spelling, "<hidden>")
-            } else {
-                Regex("(?<==)${Regex.escape(spelling)}(?=[_&;/?#\\s]|$)").replace(line) { "<hidden>" }
+        val line = message()
+        // Every secret is looked for in the line as it is, and where they overlap, as a user name
+        // that a password goes on from, they go as one. Then the user name and password before a
+        // host, so a secret that looks like one, as `a//b@c`, still matches.
+        val found = secrets.filterNotNull().filter { it.isNotEmpty() }
+            .flatMap { pattern(it).findAll(line).map { match -> match.range } }
+            .sortedBy { it.first }
+        val hidden = StringBuilder(line.length)
+        // Where the last hidden span ends; one that starts there or before only makes it longer.
+        var end = -1
+        for (range in found) {
+            if (range.first > end) hidden.appendRange(line, maxOf(end, 0), range.first).append("<hidden>")
+            end = maxOf(end, range.last + 1)
+        }
+        sink(hidden.appendRange(line, maxOf(end, 0), line.length).toString().replace(USER_INFO, "//"))
+    }
+
+    /**
+     * [secret] with each character as it is or percent-encoded, in either case, as an address can
+     * hold it. A short one goes only as a field's whole value: anywhere, it's likely part of the
+     * message itself.
+     */
+    private fun pattern(secret: String): Regex {
+        val chars = buildString {
+            var i = 0
+            while (i < secret.length) {
+                val size = if (secret[i].isHighSurrogate() && i + 1 < secret.length) 2 else 1
+                val char = secret.substring(i, i + size)
+                val encoded = char.encodeToByteArray().joinToString("") { byte ->
+                    "%" + (byte.toInt() and 0xFF).toString(16).padStart(2, '0').map { if (it.isLetter()) "[${it.uppercaseChar()}$it]" else "$it" }.joinToString("")
+                }
+                append("(?:").append(Regex.escape(char)).append('|').append(encoded).append(')')
+                i += size
             }
         }
-        sink(line.replace(USER_INFO, "//"))
+        return Regex(if (secret.length >= MIN_SECRET) chars else "(?<==)$chars(?=[_&;/?#\\s]|$)")
     }
 
-    /** [text] with its percent escapes in upper case, the line and each secret alike. */
-    private fun upperEscapes(text: String) = ENCODED_BYTE.replace(text) { it.value.uppercase() }
-
-    /** [secret] percent-encoded, as an address can hold it. */
-    private fun encoded(secret: String): String = secret.encodeToByteArray().joinToString("") { byte ->
-        val c = byte.toInt().toChar()
-        if (byte >= 0 && (c.isLetterOrDigit() || c in "-._~")) "$c" else "%" + (byte.toInt() and 0xFF).toString(16).uppercase().padStart(2, '0')
-    }
-
-    /** Shorter ones, however they're spelled, are likely parts of the message itself, so they go only as a whole field's value. */
+    /** Shorter ones, however they're spelled, are likely parts of the message itself. */
     private const val MIN_SECRET = 3
-
-    private val ENCODED_BYTE = Regex("%[0-9A-Fa-f]{2}")
 
     /**
      * Up to the last `@` before a `/`, so a password with an `@` in it goes whole. The same as

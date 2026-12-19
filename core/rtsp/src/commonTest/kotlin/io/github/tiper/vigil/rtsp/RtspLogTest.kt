@@ -46,6 +46,19 @@ class RtspLogTest {
     }
 
     @Test
+    fun aPasswordPartlyPercentEncodedGoesToo() {
+        assertEquals("-> DESCRIBE rtsp://192.0.2.5/live?p=<hidden>", logged("admin", "a/b?c", message = "-> DESCRIBE rtsp://192.0.2.5/live?p=a%2Fb?c"))
+    }
+
+    @Test
+    fun aUserNameAndPasswordThatOverlapGoTogether() {
+        assertEquals(
+            "-> DESCRIBE rtsp://192.0.2.5/live/<hidden>",
+            logged("administrator", "orSecret", message = "-> DESCRIBE rtsp://192.0.2.5/live/administratorSecret"),
+        )
+    }
+
+    @Test
     fun aPercentEncodedPasswordGoesToo() {
         assertEquals(
             "-> DESCRIBE rtsp://192.0.2.5/live?pwd=<hidden>&b=<hidden>&c=<hidden>",

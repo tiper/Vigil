@@ -28,8 +28,11 @@ class Redactor(names: Collection<String> = emptyList()) {
         /** In the private use area, so no text holds it. */
         const val MARK = "\uE000"
 
-        /** A scheme and all that follows it up to a space, quote or closing bracket: host, user, password, path and query. */
-        val URL = Regex("""\b([a-zA-Z][a-zA-Z0-9+.-]*)://(?:[^\s"'<>\[\]()]*\[[0-9a-fA-F:.%]+])?[^\s"'<>\[\]()]+""")
+        /**
+         * A scheme and all that follows it up to a space, quote or closing bracket: host, user,
+         * password, path and query. The scheme or an IPv6 host can be already hidden, by the mark.
+         */
+        val URL = Regex("""(\b[a-zA-Z][a-zA-Z0-9+.-]*|$MARK)://(?:[^\s"'<>\[\]()]*\[[0-9a-fA-F:.%$MARK]+])?[^\s"'<>\[\]()]+""")
         val EMAIL = Regex("""[\w.+-]+@[\w-]+(\.[\w-]+)+""")
         val IPV4 = Regex("""\b(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?\b""")
         /** Eight groups, or fewer around a "::", so clock times like 12:30:45 stay. */
