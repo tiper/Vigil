@@ -22,6 +22,8 @@ import kotlin.math.roundToInt
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
@@ -160,7 +162,7 @@ internal class WebPtzClient(private val http: CameraHttpDataSource) {
         WebPtzBrand.Dahua -> http.get("$base/cgi-bin/ptz.cgi?action=getCurrentProtocolCaps&channel=0", credentials).let {
             it.isSuccess && "caps." in it.body
         }
-        WebPtzBrand.Reolink -> reolinkReply(base, null, "GetPtzPreset", REOLINK_PRESETS).reolinkAnswer() != null &&
+        WebPtzBrand.Reolink -> reolinkReply(base, null, "GetPtzPreset", REOLINK_PRESETS).reolinkAnswer("GetPtzPreset") != null &&
             catching { reolink(base, credentials, "GetPtzPreset", REOLINK_PRESETS) }.isSuccess
         WebPtzBrand.Axis -> http.get("$base/axis-cgi/com/ptz.cgi?camera=1&query=position", credentials).let { it.isSuccess && "pan=" in it.body }
         // Refused without the password, it still answers in its own format.
@@ -174,7 +176,7 @@ internal class WebPtzClient(private val http: CameraHttpDataSource) {
 
     /** Reolink's API: one command, logging in with every call; returns the command's value. */
     private suspend fun reolink(base: String, credentials: Credentials?, command: String, param: String): JsonObject? {
-        val answer = reolinkReply(base, credentials, command, param).check().reolinkAnswer() ?: throw WebPtzException("Not a Reolink answer")
+        val answer = reolinkReply(base, credentials, command, param).check().reolinkAnswer(command) ?: throw WebPtzException("Not a Reolink answer")
         if (answer["code"]?.jsonPrimitive?.int != 0) throw WebPtzException(answer["error"]?.toString() ?: "Reolink refused $command")
         return answer["value"] as? JsonObject
     }
@@ -190,9 +192,13 @@ internal class WebPtzClient(private val http: CameraHttpDataSource) {
         )
     }
 
-    /** The answer to the command, refused or not; `null` for one that isn't Reolink's. */
-    private fun HttpReply.reolinkAnswer(): JsonObject? =
-        catching { (Json.parseToJsonElement(body) as? JsonArray)?.firstOrNull()?.jsonObject }.getOrNull()?.takeIf { "cmd" in it }
+    /**
+     * The answer to [command], refused or not: it names the command and says how it went in `code`,
+     * which a request echoed back doesn't. `null` for one that isn't Reolink's.
+     */
+    private fun HttpReply.reolinkAnswer(command: String): JsonObject? =
+        catching { (Json.parseToJsonElement(body) as? JsonArray)?.firstOrNull()?.jsonObject }.getOrNull()
+            ?.takeIf { (it["cmd"] as? JsonPrimitive)?.contentOrNull == command && (it["code"] as? JsonPrimitive)?.intOrNull != null }
 
     /** Foscam HD's API, which takes the sign-in in the URL. */
     private suspend fun foscam(base: String, credentials: Credentials?, command: String): HttpReply {

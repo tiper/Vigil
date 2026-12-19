@@ -22,19 +22,24 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 
 class WebPtzTest {
     private val requests = mutableListOf<String>()
     private val urls = mutableListOf<String>()
+    private val recording = Mutex() // The brands are asked at once.
 
     /** A camera answering [routes] by method and path (with query); 404 for anything else. */
     private fun client(routes: Map<String, String>): WebPtzClient {
         val engine = MockEngine { request ->
             val line = "${request.method.value} ${request.url.encodedPathAndQuery}${request.text()?.let { " $it" }.orEmpty()}"
-            requests += line
-            urls += request.url.toString()
+            recording.withLock {
+                requests += line
+                urls += request.url.toString()
+            }
             routes.entries.firstOrNull { (route, _) -> line.startsWith(route) }?.let { respond(it.value) } ?: respondError(HttpStatusCode.NotFound)
         }
         return WebPtzClient(CameraHttpDataSource(AuthenticatedHttpClients(HttpClient(engine))))
@@ -146,8 +151,10 @@ class WebPtzTest {
 
     @Test
     fun anOlderFoscamIsFoundThroughItsChallengeNotItsAddress() = runTest {
+        val signedIn = mutableListOf<Boolean>()
         val engine = MockEngine { request ->
-            requests += request.url.encodedPathAndQuery
+            recording.withLock { requests += request.url.encodedPathAndQuery }
+            if (request.url.encodedPath == "/get_status.cgi") signedIn += request.headers[HttpHeaders.Authorization] != null
             when {
                 request.url.encodedPath != "/get_status.cgi" -> respondError(HttpStatusCode.NotFound)
                 request.headers[HttpHeaders.Authorization] == null ->
@@ -159,6 +166,8 @@ class WebPtzTest {
 
         assertEquals(WebPtz(WebPtzBrand.FoscamLegacy, "http://192.0.2.5"), find(client, "192.0.2.5"))
         assertTrue(requests.none { "s3cr3t" in it }, requests.joinToString("\n"))
+        // Nor in a header until it asks for one.
+        assertEquals(listOf(false, true), signedIn)
     }
 
     @Test
@@ -168,6 +177,18 @@ class WebPtzTest {
 
         assertEquals(null, find(client, "192.0.2.5"))
         assertTrue(requests.none { "s3cr3t" in it }, requests.joinToString("\n"))
+    }
+
+    @Test
+    fun jsonThatIsNotReolinksAnswerGetsNoPassword() = runTest {
+        // Another command's answer, and the request echoed back, as a test server might.
+        for (body in listOf("""[{"cmd":"Other","code":1}]""", """[{"cmd":"GetPtzPreset","action":1,"param":{"channel":0}}]""")) {
+            requests.clear()
+            val client = client(mapOf("POST" to body))
+
+            assertEquals(null, find(client, "192.0.2.5"), body)
+            assertTrue(requests.none { "s3cr3t" in it }, requests.joinToString("\n"))
+        }
     }
 
     @Test
