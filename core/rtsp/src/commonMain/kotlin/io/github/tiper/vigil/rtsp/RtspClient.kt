@@ -39,6 +39,8 @@ class RtspClient(
     private val username = username ?: address.username
     private val password = password ?: address.password.orEmpty()
 
+    private fun log(message: () -> String) = RtspLog.log(username, password, message = message)
+
     /**
      * How the camera last took the sign-in, for the next connection to sign in at once instead of
      * being refused first. One it refuses is forgotten.
@@ -82,7 +84,7 @@ class RtspClient(
             val wantsOptions = !asked && optionsFirst
             val hungUpOnSignIn = kept && !keepSignIn
             if (!wantsOptions && !hungUpOnSignIn) throw e
-            RtspLog.log { if (wantsOptions) "Trying again with OPTIONS first" else "Trying again without the last sign-in" }
+            log { if (wantsOptions) "Trying again with OPTIONS first" else "Trying again without the last sign-in" }
             play(audio) { emit(it) }
         }
     }
@@ -174,14 +176,14 @@ class RtspClient(
      * would be taken for cancellation, which callers retrying failed streams don't catch.
      */
     private suspend fun connect(): RtspTransport {
-        RtspLog.log { "Connecting to ${address.host}:${address.port}${if (address.secure) " (TLS)" else ""}" }
+        log { "Connecting to ${address.host}:${address.port}${if (address.secure) " (TLS)" else ""}" }
         val transport = try {
             withTimeoutOrNull(timeout) { connector.connect(address.host, address.port, address.secure, certificate) }
         } catch (e: Exception) {
-            RtspLog.log { "Couldn't connect: ${e::class.simpleName}: ${e.message}" }
+            log { "Couldn't connect: ${e::class.simpleName}: ${e.message}" }
             throw e
         }
-        if (transport == null) RtspLog.log { "No connection after $timeout" }
+        if (transport == null) log { "No connection after $timeout" }
         return transport ?: throw RtspException("Couldn't reach ${address.host}:${address.port}", RtspException.Reason.Unreachable)
     }
 
@@ -245,7 +247,7 @@ class RtspClient(
                             reader.next()
                         } catch (e: RtspException) {
                             if (e.reason == RtspException.Reason.Dropped && keepAlive?.second == "GET_PARAMETER") {
-                                RtspLog.log { "Hung up on with GET_PARAMETER unanswered: keeping alive with OPTIONS from now on" }
+                                log { "Hung up on with GET_PARAMETER unanswered: keeping alive with OPTIONS from now on" }
                                 hangsUpOnGetParameter = true
                             }
                             throw e
@@ -292,13 +294,13 @@ class RtspClient(
                     throw e
                 }
                 if (options.status >= 300) throw e
-                RtspLog.log { "Asking again now that OPTIONS were answered" }
+                log { "Asking again now that OPTIONS were answered" }
                 learnKeepAlive(options)
                 // Only one that then answers was waiting for them.
                 signedIn("DESCRIBE", address.toString(), headers).also { optionsFirst = true }
             }
             if (first && response.status >= 300 && response.status !in CLEAR_REFUSALS) {
-                RtspLog.log { "Asking OPTIONS first" }
+                log { "Asking OPTIONS first" }
                 optionsFirst = true
                 learnKeepAlive(request("OPTIONS", address.toString()))
                 response = signedIn("DESCRIBE", address.toString(), headers)
@@ -334,7 +336,7 @@ class RtspClient(
                 method == "OPTIONS" && response.status < 300 -> learnKeepAlive(response)
                 // Some cameras list it and then refuse it.
                 method == "GET_PARAMETER" && response.status >= 300 -> {
-                    RtspLog.log { "<- ${response.status} to GET_PARAMETER: keeping alive with OPTIONS" }
+                    log { "<- ${response.status} to GET_PARAMETER: keeping alive with OPTIONS" }
                     keepAliveMethod = "OPTIONS"
                 }
             }
@@ -512,7 +514,7 @@ class RtspClient(
         ): RtspMessage.Response {
             var sequence = 0
             send(method, uri, *headers, body = body) { sequence = it }
-            RtspLog.log { "-> $method $uri${if (authenticator != null) " (signed in)" else ""}" }
+            log { "-> $method $uri${if (authenticator != null) " (signed in)" else ""}" }
             var skipped = 0
             val response = withTimeoutOrNull(wait) {
                 var response: RtspMessage.Response? = null
@@ -523,10 +525,10 @@ class RtspClient(
                 response
             }
             if (response == null) {
-                RtspLog.log { "<- nothing for $method after $wait${if (skipped > 0) ", $skipped other messages" else ""}" }
+                log { "<- nothing for $method after $wait${if (skipped > 0) ", $skipped other messages" else ""}" }
                 throw RtspException("The camera didn't answer $method", RtspException.Reason.Unreachable)
             }
-            RtspLog.log { response.summary() }
+            log { response.summary() }
             return response
         }
 

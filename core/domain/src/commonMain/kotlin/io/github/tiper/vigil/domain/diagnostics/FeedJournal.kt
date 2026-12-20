@@ -145,16 +145,17 @@ internal fun Instant.timeOfDay(): String {
 const val COPIED_LOG_LIMIT = 60_000
 
 /**
- * What Settings > Copy log copies: the version, the [feeds] journal, then the [notes]. When it's
- * too long for an issue, the part with more lines left loses its oldest, until it fits.
+ * What Settings > Copy log copies: the version, the [feeds] journal, then the [notes], each line
+ * [withoutSignIns] once more, whoever wrote it, as the log is pasted into public issues. When it's too long for an issue, the
+ * part with more lines left loses its oldest, until it fits.
  */
 fun copiedLog(
     version: String?,
     feeds: List<String> = FeedJournal.shared.lines(),
     notes: List<String> = Diagnostics.recent,
 ): String {
-    val feeds = feeds.toMutableList()
-    val notes = notes.toMutableList()
+    val feeds = feeds.mapTo(mutableListOf(), ::withoutSignIns)
+    val notes = notes.mapTo(mutableListOf(), ::withoutSignIns)
     val lines = { listOf("Vigil ${version.orEmpty()}", "Feeds (UTC):") + feeds + "Notes (UTC):" + notes }
     // Each line and the line break after it; the last has none, which leaves a character to spare.
     var length = lines().sumOf { it.length + 1 }

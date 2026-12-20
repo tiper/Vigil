@@ -2,15 +2,73 @@ package io.github.tiper.vigil.rtsp
 
 /**
  * Where the RTSP client says what it's doing, for a log the user can send when a camera won't
- * play. The app sets [sink]. Sign-ins never reach it: not the Authorization header, not the
- * user name and password in an address.
+ * play. The app sets [sink]. Sign-ins never reach it: not the Authorization header, not the user
+ * name and password before an address's host, and not the client's own ones wherever an address
+ * holds them, as they are or percent-encoded, as a camera that takes them in its path or query has them.
  */
 object RtspLog {
     var sink: ((String) -> Unit)? = null
 
-    internal fun log(message: () -> String) {
-        sink?.invoke(message().replace(USER_INFO, "//"))
+    /** Says [message], with each of [secrets] hidden: put in a path as they are, they can hold any character. */
+    internal fun log(vararg secrets: String?, message: () -> String) {
+        val sink = sink ?: return
+        val line = message()
+        // Every secret is looked for in the line as it is, repeats that overlap too, and so is the
+        // user name and password before a host. Where they overlap, as a user name that a password
+        // goes on from, or a password that runs past another sign-in's `@`, they go as one.
+        val signIns = USER_INFO.findAll(line).map { it.range.first + 2..it.range.last }.toSet()
+        val found = (secrets.filterNotNull().filter { it.isNotEmpty() }.flatMap { secret ->
+            val pattern = pattern(secret)
+            generateSequence(pattern.find(line)) { pattern.find(line, it.range.first + 1) }.map { it.range }
+        } + signIns).sortedBy { it.first }
+        val hidden = StringBuilder(line.length)
+        var start = 0
+        // Where the last hidden span ends; one that starts there or before only makes it longer.
+        var end = -1
+        fun hide() {
+            // A sign-in before a host goes with nothing in its place, as it always has.
+            if (end >= 0) hidden.append(if (start..<end in signIns) "" else "<hidden>")
+        }
+        for (range in found) {
+            if (range.first > end) {
+                hide()
+                hidden.appendRange(line, maxOf(end, 0), range.first)
+                start = range.first
+            }
+            end = maxOf(end, range.last + 1)
+        }
+        hide()
+        sink(hidden.appendRange(line, maxOf(end, 0), line.length).toString())
     }
 
-    private val USER_INFO = Regex("""//[^/\s@]*@""")
+    /**
+     * [secret] with each character as it is or percent-encoded, in either case, as an address can
+     * hold it. A short one goes only as a field's or a path segment's whole value, up to the next
+     * field, the line's end or the `, ` between headers: anywhere, it's likely part of the message itself.
+     */
+    private fun pattern(secret: String): Regex {
+        val chars = buildString {
+            var i = 0
+            while (i < secret.length) {
+                val size = if (secret[i].isHighSurrogate() && i + 1 < secret.length) 2 else 1
+                val char = secret.substring(i, i + size)
+                val encoded = char.encodeToByteArray().joinToString("") { byte ->
+                    "%" + (byte.toInt() and 0xFF).toString(16).padStart(2, '0').map { if (it.isLetter()) "[${it.uppercaseChar()}$it]" else "$it" }.joinToString("")
+                }
+                // Encoded first, so a secret that looks encoded, as `%25`, goes whole when it's encoded.
+                append("(?:").append(encoded).append('|').append(Regex.escape(char)).append(')')
+                i += size
+            }
+        }
+        return Regex(if (secret.length >= MIN_SECRET) chars else "(?<=[=/])$chars(?=[_&;/?#\\s]|,\\s|$)")
+    }
+
+    /** Shorter ones, however they're spelled, are likely parts of the message itself. */
+    private const val MIN_SECRET = 3
+
+    /**
+     * Up to the last `@` before a `/`, so a password with an `@` in it goes whole. The same as
+     * core:domain's `withoutSignIns`, which this module can't see.
+     */
+    private val USER_INFO = Regex("""//[^/\s]*@""")
 }

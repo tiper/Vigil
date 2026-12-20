@@ -37,10 +37,14 @@ class StreamPathsTest {
     fun aSignInInTheAddressBecomesPlaceholders() {
         val query = StreamPaths.of("rtsp://192.0.2.5/videostream.cgi?user=operator&pwd=s3cr3t-pass&ch=1", null, admin)
         assertEquals("/videostream.cgi?user={user}&pwd={password}&ch=1", query?.main)
+        val vstarcam = StreamPaths.of("rtsp://192.0.2.5/live?loginuse=operator&loginpas=s3cr3t-pass", null, admin)
+        assertEquals("/live?loginuse={user}&loginpas={password}", vstarcam?.main)
 
         // Some recorders put it in the path, and passwords have underscores too.
         val path = StreamPaths.of("rtsp://192.0.2.5/user=operator_password=pa_ss_channel=1_stream=0.sdp", null, Credentials("operator", "pa_ss"))
         assertEquals("/user={user}_password={password}_channel=1_stream=0.sdp", path?.main)
+        val query2 = StreamPaths.of("rtsp://192.0.2.5/user=operator_password=pa_ss?channel=1", null, Credentials("operator", "pa_ss"))
+        assertEquals("/user={user}_password={password}?channel=1", query2?.main)
 
         // One the user didn't type is still never kept.
         assertEquals("/live?password={password}", StreamPaths.of("rtsp://192.0.2.5/live?password=other", null, null)?.main)
@@ -75,6 +79,14 @@ class StreamPathsTest {
         // Nor anything that points at a device: another address, or a MAC.
         assertNull(StreamPaths.of("rtsp://192.0.2.5/relay/198.51.100.7/live", null, null))
         assertNull(StreamPaths.of("rtsp://192.0.2.5/live/00:11:22:33:44:55", null, null))
+        // Nor a password that runs on past the one Vigil knows.
+        assertNull(StreamPaths.of("rtsp://192.0.2.5/live-password=abcSECRET", null, Credentials("admin", "abc")))
+        assertNull(StreamPaths.of("rtsp://192.0.2.5/password=abc_SECRET", null, Credentials("admin", "abc")))
+        assertNull(StreamPaths.of("rtsp://192.0.2.5/password=abc_SECRET=value", null, Credentials("admin", "abc")))
+        assertNull(StreamPaths.of("rtsp://192.0.2.5/password=abc/secret", null, Credentials("admin", "abc")))
+        // Nor a sign-in that holds another address, with all that follows it.
+        assertNull(StreamPaths.of("rtsp://192.0.2.5/?token=rtsp://relay/live&sid=private", null, null))
+        assertNull(StreamPaths.of("rtsp://192.0.2.5/live", "rtsp://192.0.2.5/password=abc_SECRET", Credentials("admin", "abc")))
         // Nor the grid stream's.
         assertNull(StreamPaths.of("rtsp://192.0.2.5/live", "rtsp://192.0.2.5/sub_password=x_y", null))
     }
