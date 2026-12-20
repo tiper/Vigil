@@ -12,6 +12,12 @@ internal expect val wsDiscoverySupported: Boolean
 /** Multicasts [probe] to [group]:[port] and returns every reply received within [timeout], with the address it came from. */
 internal expect suspend fun multicastProbe(probe: ByteArray, group: String, port: Int, timeout: Duration): List<Pair<String, ByteArray>>
 
+/**
+ * As [multicastProbe], but also hears the replies sent to the whole [group] rather than back to the
+ * sender, as some devices answer, where the platform can join the group.
+ */
+internal expect suspend fun joinedMulticastProbe(probe: ByteArray, group: String, port: Int, timeout: Duration): List<Pair<String, ByteArray>>
+
 /** Sends [probe] to each of [hosts] at [port] and returns every reply received within [timeout], with the address it came from. */
 internal expect suspend fun unicastProbe(probe: ByteArray, hosts: List<String>, port: Int, timeout: Duration): List<Pair<String, ByteArray>>
 

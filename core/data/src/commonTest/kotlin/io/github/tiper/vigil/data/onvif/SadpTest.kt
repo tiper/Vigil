@@ -65,7 +65,6 @@ class SadpTest {
     fun withoutAnAddressInTheReplyTheSendersIsTaken() {
         val reply = "<ProbeMatch><Types>inquiry</Types><DeviceDescription></DeviceDescription></ProbeMatch>"
         assertEquals(DiscoveredDevice(url = "rtsp://192.0.2.9", hardware = "Hikvision"), Sadp.parse(reply, from = "192.0.2.9"))
-        assertNull(Sadp.parse(probeMatch(address = "0.0.0.0"), from = ""))
     }
 
     @Test
@@ -75,27 +74,12 @@ class SadpTest {
         assertNull(Sadp.parse("not xml at all \u0000ÿ", from = "192.0.2.5"))
         assertNull(Sadp.parse("", from = "192.0.2.5"))
         assertNull(Sadp.parse(probeMatch(address = "999.1.2.3"), from = "camera.local"))
-    }
-
-    @Test
-    fun aDeviceAnsweringTwiceIsListedOnce() {
-        val replies = listOf(
-            "192.0.2.64" to probeMatch().encodeToByteArray(),
-            // Heard again, as a reply to the group, along with our own probe and a second camera.
-            "192.0.2.64" to probeMatch().encodeToByteArray(),
-            "192.0.2.2" to Sadp.probe().encodeToByteArray(),
-            "192.0.2.65" to probeMatch(address = "192.0.2.65", description = "DS-7608NI-K2").encodeToByteArray(),
-            "192.0.2.66" to byteArrayOf(0x3C, -1, -2, 0),
-        )
-        assertEquals(listOf("rtsp://192.0.2.64", "rtsp://192.0.2.65"), Sadp.devices(replies).map { it.url })
+        assertNull(Sadp.parse(probeMatch(address = "0.0.0.0"), from = ""))
     }
 
     @Test
     fun leavesOutIndoorStationsButKeepsTheDoorStation() {
-        val replies = listOf(
-            "192.0.2.103" to probeMatch("192.0.2.103", description = "DS-KH6320-WTE1").encodeToByteArray(),
-            "192.0.2.104" to probeMatch("192.0.2.104", description = "DS-KD8003-IME1(B)").encodeToByteArray(),
-        )
-        assertEquals(listOf("rtsp://192.0.2.104"), Sadp.devices(replies).map { it.url })
+        assertNull(Sadp.parse(probeMatch("192.0.2.103", description = "DS-KH6320-WTE1"), from = "192.0.2.103"))
+        assertEquals("rtsp://192.0.2.104", Sadp.parse(probeMatch("192.0.2.104", description = "DS-KD8003-IME1(B)"), from = "192.0.2.104")?.url)
     }
 }

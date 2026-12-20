@@ -9,9 +9,9 @@ import io.github.tiper.vigil.data.onvif.WsDiscovery
 import io.github.tiper.vigil.data.network.deviceAddresses
 import io.github.tiper.vigil.data.network.interfaceAddresses
 import io.github.tiper.vigil.data.network.onLocalNetworks
+import io.github.tiper.vigil.data.onvif.joinedMulticastProbe
 import io.github.tiper.vigil.data.onvif.multicastProbe
 import io.github.tiper.vigil.data.onvif.neighbours
-import io.github.tiper.vigil.data.onvif.sadpProbe
 import io.github.tiper.vigil.data.onvif.unicastProbe
 import io.github.tiper.vigil.data.onvif.ServiceFinder
 import io.github.tiper.vigil.data.onvif.wsDiscoverySupported
@@ -59,7 +59,10 @@ internal class DefaultOnvifRepository(
                 .flatMap { (_, reply) -> WsDiscovery.parse(reply.decodeToString()) }
         }
         // Hikvision's come with ONVIF turned off, but answer their maker's own discovery.
-        val hikvision = async { catching { Sadp.devices(sadpProbe(Sadp.probe().encodeToByteArray(), timeout)) }.getOrDefault(emptyList()) }
+        val hikvision = async {
+            catching { joinedMulticastProbe(Sadp.probe().encodeToByteArray(), Sadp.GROUP, Sadp.PORT, timeout) }.getOrDefault(emptyList())
+                .mapNotNull { (from, reply) -> Sadp.parse(reply.decodeToString(), from) }
+        }
         val rtsp = async {
             multicastProbe(DnsSd.query(RTSP_SERVICE), MdnsSocket.GROUP, MdnsSocket.PORT, timeout)
                 .flatMap { (from, reply) -> DnsSd.services(reply, from, RTSP_SERVICE) }
