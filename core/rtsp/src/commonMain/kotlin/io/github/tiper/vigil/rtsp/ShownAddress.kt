@@ -12,11 +12,10 @@ package io.github.tiper.vigil.rtsp
  * - A track's relative name, which isn't an address, is shown as it is.
  */
 internal fun shownAddress(uri: String, address: RtspUrl, shownPath: String?, base: String): String {
-    // One without its scheme takes the stream's, and one without its server too, as some cameras give their base, is on the camera.
-    if (uri.startsWith("//")) return shownAddress(address.origin.substringBefore("//") + uri, address, shownPath, base)
-    if (uri.startsWith('/')) return shownAddress(address.origin + uri, address, shownPath, base)
-    if (!RtspUrl.isAddress(uri)) return uri
-    val url = runCatching { RtspUrl.parse(uri) }.getOrNull()
+    val whole = address.resolve(uri)
+    val wholeBase = address.resolve(base)
+    if (!RtspUrl.isAddress(whole)) return whole
+    val url = runCatching { RtspUrl.parse(whole) }.getOrNull()
     url?.pathAfter(address)?.let { rest ->
         val path = shownPath ?: STREAM
         // A part's `/` that the address's own path ended with, which the shown one may not.
@@ -24,8 +23,15 @@ internal fun shownAddress(uri: String, address: RtspUrl, shownPath: String?, bas
         return address.origin + path + slash + rest
     }
     val where = if (url?.isOn(address) == true) address.origin + OTHER_PATH else OTHER_ADDRESS
-    val track = uri.takeIf { it.startsWith(base) }?.removePrefix(base.trimEnd('/'))?.takeIf { it.isEmpty() || it.startsWith('/') }
+    val track = whole.takeIf { it.startsWith(wholeBase) }?.removePrefix(wholeBase.trimEnd('/'))?.takeIf { it.isEmpty() || it.startsWith('/') }
     return where + track.orEmpty()
+}
+
+/** [uri] made whole, as some cameras give their base: without its scheme it takes this one's, and without its server too it's on this one. */
+private fun RtspUrl.resolve(uri: String): String = when {
+    uri.startsWith("//") -> origin.substringBefore("//") + uri
+    uri.startsWith('/') -> origin + uri
+    else -> uri
 }
 
 /** What the log shows for a stream's path and query that can't be shown. */

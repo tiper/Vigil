@@ -55,6 +55,10 @@ class StreamPathsTest {
         assertNull(StreamPaths.of("rtsp://192.0.2.5/Gr8%26c%2Fm%231_channel=1", null, Credentials("operator", "Gr8&c/m#1")))
         // Nor one that can't be decoded, as it may hide one.
         assertNull(StreamPaths.of("rtsp://192.0.2.5/Gr8%26c%2Fm%231?x=%ZZ", null, Credentials("operator", "Gr8&c/m#1")))
+        // A stray `%` doesn't stop the rest decoding, so one there is still found, and one without is clean.
+        assertNull(StreamPaths.of("rtsp://192.0.2.5/Gr8%26c%2Fm%231%", null, Credentials("operator", "Gr8&c/m#1")))
+        assertNull(StreamPaths.of("rtsp://192.0.2.5/live%20x%2/Gr8%26c%2Fm%231", null, Credentials("operator", "Gr8&c/m#1")))
+        assertEquals("/live%20x%", StreamPaths.of("rtsp://192.0.2.5/live%20x%", null, Credentials("operator", "Gr8&c/m#1"))?.main)
     }
 
     @Test

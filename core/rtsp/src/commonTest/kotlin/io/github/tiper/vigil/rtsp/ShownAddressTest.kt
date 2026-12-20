@@ -43,6 +43,10 @@ class ShownAddressTest {
         val root = RtspUrl.parse("rtsp://cam.local/")
         assertEquals("<other address>", shownAddress("//operator:Gr8c-m1@198.51.100.7/live", root, "/", root.toString()))
         assertEquals("rtsp://cam.local/track1", shownAddress("//operator:Gr8c-m1@cam.local/track1", root, "/", root.toString()))
+        // A track after such a base stays, as after a whole one.
+        val live = RtspUrl.parse("rtsp://cam.local/live")
+        assertEquals("rtsp://cam.local/<other path>/track1", shownAddress("/other/track1", live, "/live", "/other/"))
+        assertEquals("rtsp://cam.local/<other path>/track1", shownAddress("//cam.local/other/track1", live, "/live", "//cam.local/other/"))
     }
 
     @Test

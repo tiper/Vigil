@@ -19,8 +19,9 @@ object RtspLog {
         // user name and password before a host. Where they overlap, as a user name that a password
         // goes on from, or a password that runs past another sign-in's `@`, they go as one.
         val signIns = USER_INFO.findAll(line).map { it.range.first + 2..it.range.last }.toSet()
-        // The client's own placeholders, as `user={user}`, stay even when a sign-in is one of their
-        // words, unless it's spelled with their braces, and so may be one the camera echoes.
+        // The client's own placeholders, as `{user}`, stay even when a sign-in is one of their words,
+        // unless it's spelled with their braces, and so may be one the camera echoes. Not a field's
+        // name before one, which may be anything the camera wrote.
         val placeholders = PLACEHOLDER.findAll(line).map { it.range }.toList()
         val found = (secrets.filterNotNull().filter { it.isNotEmpty() }.flatMap { secret ->
             val pattern = pattern(secret)
@@ -70,8 +71,8 @@ object RtspLog {
         return Regex(if (secret.length >= MIN_SECRET) chars else "(?<=[=/])$chars(?=[_&;/?#\\s]|,\\s|$)")
     }
 
-    /** A placeholder for a sign-in, with its field's name, as the client writes it in an address. */
-    private val PLACEHOLDER = Regex("""(?:\w+=)?\{(?:user|password)\}""")
+    /** A placeholder for a sign-in, as the client writes it in an address. */
+    private val PLACEHOLDER = Regex("""\{(?:user|password)\}""")
 
     /** Shorter ones, however they're spelled, are likely parts of the message itself. */
     private const val MIN_SECRET = 3
