@@ -11,7 +11,7 @@ class Redactor(names: Collection<String> = emptyList()) {
     operator fun invoke(text: String): String {
         // Sign-ins first, as one can hold what ends an address, with a mark an address runs through.
         // What's hidden already gets the mark too, so the address it's in still goes whole.
-        var clean = URL.replace(withoutSignIns(text.replace(HIDDEN, MARK), MARK)) { "${it.groupValues[1]}://<address>" }
+        var clean = URL.replace(withoutSignIns(text.replace(HIDDEN, MARK), MARK)) { "${it.groupValues[1]}://<address>${closing(it.value)}" }
             .replace(MARK, HIDDEN)
         clean = EMAIL.replace(clean, "<email>")
         clean = MAC.replace(clean, "<mac>")
@@ -29,11 +29,24 @@ class Redactor(names: Collection<String> = emptyList()) {
         const val MARK = "\uE000"
 
         /**
-         * A scheme and all that follows it up to a space, quote or closing bracket: host, user,
-         * password, path and query. The scheme or an IPv6 host can be already hidden, by the mark, and
-         * a bracketed host needs nothing after it.
+         * A scheme and all that follows it up to a space: host, user, password, path and query,
+         * whatever they hold. The scheme can be already hidden, by the mark.
          */
-        val URL = Regex("""(\b[a-zA-Z][a-zA-Z0-9+.-]*|$MARK)://(?:[^\s"'<>\[\]()]*\[[0-9a-fA-F:.%$MARK]+][^\s"'<>\[\]()]*|[^\s"'<>\[\]()]+)""")
+        val URL = Regex("""(\b[a-zA-Z][a-zA-Z0-9+.-]*|$MARK)://\S+""")
+
+        /** [address]'s last character, where it closes a bracket or quote opened before it, to keep. */
+        fun closing(address: String): String {
+            val last = address.last()
+            val opened = when (last) {
+                ')' -> '(' !in address
+                ']' -> '[' !in address
+                '>' -> '<' !in address
+                '"', '\'' -> address.count { it == last } % 2 == 1
+                else -> false
+            }
+            return if (opened) last.toString() else ""
+        }
+
         val EMAIL = Regex("""[\w.+-]+@[\w-]+(\.[\w-]+)+""")
         val IPV4 = Regex("""\b(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?\b""")
         /** Eight groups, or fewer around a "::", so clock times like 12:30:45 stay. */

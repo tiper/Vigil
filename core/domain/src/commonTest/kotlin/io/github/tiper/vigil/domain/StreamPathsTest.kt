@@ -43,6 +43,8 @@ class StreamPathsTest {
         // Some recorders put it in the path, and passwords have underscores too.
         val path = StreamPaths.of("rtsp://192.0.2.5/user=operator_password=pa_ss_channel=1_stream=0.sdp", null, Credentials("operator", "pa_ss"))
         assertEquals("/user={user}_password={password}_channel=1_stream=0.sdp", path?.main)
+        val query2 = StreamPaths.of("rtsp://192.0.2.5/user=operator_password=pa_ss?channel=1", null, Credentials("operator", "pa_ss"))
+        assertEquals("/user={user}_password={password}?channel=1", query2?.main)
 
         // One the user didn't type is still never kept.
         assertEquals("/live?password={password}", StreamPaths.of("rtsp://192.0.2.5/live?password=other", null, null)?.main)

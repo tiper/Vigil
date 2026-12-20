@@ -130,6 +130,15 @@ class RedactorTest {
     }
 
     @Test
+    fun anAddressGoesWholeWhateverItsPathHolds() {
+        assertEquals("Failed rtsp://<address> then", redact("Failed rtsp://192.0.2.5/live/pa)ss then"))
+        assertEquals("Failed rtsp://<address> then", redact("Failed rtsp://192.0.2.5/live/pa[x]/secretpath then"))
+        assertEquals("Failed rtsp://<address> then", redact("Failed rtsp://<hidden>2001:db8::1]:554/live?session=private then"))
+        // What closes a bracket or quote opened before it stays.
+        assertEquals("Failed url=\"rtsp://<address>\" then", redact("Failed url=\"rtsp://192.0.2.5/live\" then"))
+    }
+
+    @Test
     fun manyFieldsGoWithoutOverflowing() {
         val fields = 200_000
         assertEquals(

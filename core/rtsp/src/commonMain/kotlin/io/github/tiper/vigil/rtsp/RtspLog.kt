@@ -43,8 +43,8 @@ object RtspLog {
 
     /**
      * [secret] with each character as it is or percent-encoded, in either case, as an address can
-     * hold it. A short one goes only as a field's whole value: anywhere, it's likely part of the
-     * message itself.
+     * hold it. A short one goes only as a field's or a path segment's whole value: anywhere, it's
+     * likely part of the message itself.
      */
     private fun pattern(secret: String): Regex {
         val chars = buildString {
@@ -60,7 +60,7 @@ object RtspLog {
                 i += size
             }
         }
-        return Regex(if (secret.length >= MIN_SECRET) chars else "(?<==)$chars(?=[_&;/?#\\s]|$)")
+        return Regex(if (secret.length >= MIN_SECRET) chars else "(?<=[=/])$chars(?=[_&;/?#\\s]|$)")
     }
 
     /** Shorter ones, however they're spelled, are likely parts of the message itself. */

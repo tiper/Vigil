@@ -87,7 +87,9 @@ data class StreamPaths(val main: String, val sub: String? = null, val port: Int?
             if (PATH_FIELD.findAll(general).any { it.groupValues[2] !in setOf("", USER, PASSWORD) }) return null
             val left = general.replace(USER, "").replace(PASSWORD, "").replace(HOST, "")
             if (signIns.flatMap { listOf(it.username, it.password) }.any { it.isNotEmpty() && it in left }) return null
-            if (Redactor()(left) != left) return null
+            // The fields filled in go whole for this, so an empty one can't seem to run on.
+            val bare = FILLED_FIELD.replace(general, "").replace(USER, "").replace(PASSWORD, "").replace(HOST, "")
+            if (Redactor()(bare) != bare) return null
             return general
         }
 
@@ -104,6 +106,9 @@ data class StreamPaths(val main: String, val sub: String? = null, val port: Int?
         private val PATH_FIELD = Regex("(?<=[/_.])($SIGN_IN_FIELDS)=([^&_/;?]*)", RegexOption.IGNORE_CASE)
 
         private val SEGMENT = Regex("[^/?&=;_.]+")
+
+        /** A sign-in field that holds a placeholder. */
+        private val FILLED_FIELD = Regex("(?<![A-Za-z0-9])(?:$SIGN_IN_FIELDS)=(?:${Regex.escape(USER)}|${Regex.escape(PASSWORD)})", RegexOption.IGNORE_CASE)
 
         private const val MIN_SECRET = 3
     }
