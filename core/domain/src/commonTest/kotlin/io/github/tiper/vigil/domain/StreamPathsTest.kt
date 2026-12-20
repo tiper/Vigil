@@ -83,6 +83,7 @@ class StreamPathsTest {
         assertNull(StreamPaths.of("rtsp://192.0.2.5/live-password=abcSECRET", null, Credentials("admin", "abc")))
         assertNull(StreamPaths.of("rtsp://192.0.2.5/password=abc_SECRET", null, Credentials("admin", "abc")))
         assertNull(StreamPaths.of("rtsp://192.0.2.5/password=abc_SECRET=value", null, Credentials("admin", "abc")))
+        assertNull(StreamPaths.of("rtsp://192.0.2.5/password=abc/secret", null, Credentials("admin", "abc")))
         // Nor a sign-in that holds another address, with all that follows it.
         assertNull(StreamPaths.of("rtsp://192.0.2.5/?token=rtsp://relay/live&sid=private", null, null))
         assertNull(StreamPaths.of("rtsp://192.0.2.5/live", "rtsp://192.0.2.5/password=abc_SECRET", Credentials("admin", "abc")))

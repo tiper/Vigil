@@ -112,9 +112,10 @@ data class StreamPaths(val main: String, val sub: String? = null, val port: Int?
 
         /**
          * A sign-in field that holds nothing but a placeholder, so one a password runs on past stays:
-         * after it, only the next field a sign-in can have, as `_channel=1`, or another part.
+         * after it, only the next field a sign-in can have, as `_channel=1`, or a query's mark. Not a
+         * `/`, which a password can hold.
          */
-        private val FILLED_FIELD = Regex("(?<![A-Za-z0-9])(?:$SIGN_IN_FIELDS)=(?:${Regex.escape(USER)}|${Regex.escape(PASSWORD)})(?=_(?:$NEXT_FIELDS)=|[&/;?#]|$)", RegexOption.IGNORE_CASE)
+        private val FILLED_FIELD = Regex("(?<![A-Za-z0-9])(?:$SIGN_IN_FIELDS)=(?:${Regex.escape(USER)}|${Regex.escape(PASSWORD)})(?=_(?:$NEXT_FIELDS)=|[&;?#]|$)", RegexOption.IGNORE_CASE)
 
         private const val MIN_SECRET = 3
     }
