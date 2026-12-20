@@ -14,6 +14,7 @@ import io.github.tiper.vigil.data.remote.CameraHttpDataSource
 import io.github.tiper.vigil.data.remote.CameraHttpException
 import io.github.tiper.vigil.data.rtsp.rtspConnector
 import io.github.tiper.vigil.data.rtsp.rtspPlaybackUrl
+import io.github.tiper.vigil.data.rtsp.rtspClient
 import io.github.tiper.vigil.domain.diagnostics.Diagnostics
 import io.github.tiper.vigil.domain.diagnostics.FeedEvent
 import io.github.tiper.vigil.domain.diagnostics.FeedJournal
@@ -30,7 +31,6 @@ import io.github.tiper.vigil.domain.model.stream
 import io.github.tiper.vigil.domain.repository.CameraFeedRepository
 import io.github.tiper.vigil.rtsp.AudioFrame
 import io.github.tiper.vigil.rtsp.MediaTracks
-import io.github.tiper.vigil.rtsp.RtspClient
 import io.github.tiper.vigil.rtsp.RtspConnector
 import io.github.tiper.vigil.rtsp.RtspException
 import io.github.tiper.vigil.rtsp.RtspLog
@@ -166,7 +166,8 @@ internal class DefaultCameraFeedRepository(
         val label = "${stream.source::class.simpleName} ${stream.source.codec}"
         val reconnection = Reconnection(INITIAL_BACKOFF, MAX_BACKOFF)
         // One client for every attempt, so a reconnect signs in at once the way the camera last accepted.
-        val rtsp by lazy { (stream.source as StreamSource.Rtsp).let { rtspClient(it, stream, checkNotNull(rtspConnector)) } }
+        // It gives the video, and the sound for whoever listens: the viewer's sound button needs no new connection.
+        val rtsp by lazy { rtspClient((stream.source as StreamSource.Rtsp).url, stream.credentials, checkNotNull(rtspConnector), certificate = stream.certificate) }
         val watch = FeedWatch(feedLabel(stream.source.url), cadence = (stream.source as? StreamSource.Snapshot)?.refreshInterval ?: Duration.ZERO)
         coroutineContext.job.invokeOnCompletion { watch.closed() }
         while (true) {
@@ -293,16 +294,6 @@ internal class DefaultCameraFeedRepository(
             is StreamSource.Snapshot -> "JPEG"
             is StreamSource.Rtsp -> "H.264"
         }
-
-    /** Gives the video, and the sound for whoever listens: the viewer's sound button needs no new connection. */
-    private fun rtspClient(source: StreamSource.Rtsp, stream: CameraStream, connector: RtspConnector): RtspClient =
-        RtspClient(
-            url = source.url,
-            username = stream.credentials?.username,
-            password = stream.credentials?.password,
-            connector = connector,
-            certificate = stream.certificate,
-        )
 
     private fun Exception.toFeedFailure(stream: CameraStream): FeedFailure = when (this) {
         is RtspException -> when (reason) {

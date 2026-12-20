@@ -2,9 +2,10 @@ package io.github.tiper.vigil.rtsp
 
 /**
  * Where the RTSP client says what it's doing, for a log the user can send when a camera won't
- * play. The app sets [sink]. Sign-ins never reach it: not the Authorization header, not the user
- * name and password before an address's host, and not the client's own ones wherever an address
- * holds them, as they are or percent-encoded, as a camera that takes them in its path or query has them.
+ * play. The app sets [sink]. Sign-ins never reach it: the client writes its addresses without them,
+ * and never writes the Authorization header. In case the camera's own text holds them, the user name
+ * and password before an address's host go too, and so do the client's own ones wherever a line
+ * holds them, as they are or percent-encoded.
  */
 object RtspLog {
     var sink: ((String) -> Unit)? = null

@@ -22,37 +22,86 @@ import kotlinx.coroutines.test.testTimeSource
 
 class RtspClientTest {
     @Test
-    fun theLogHidesAPasswordInTheAddressWhateverItHoldsAndWhereverItIs() = runTest {
-        val log = mutableListOf<String>()
-        RtspLog.sink = { log += it }
-        try {
-            RtspClient("rtsp://cam.local/live?user=admin&pwd=Gr8&c/m#1", "admin", "Gr8&c/m#1", FakeCamera(password = "Gr8&c/m#1"))
-                .pictures().take(1).toList()
-        } finally {
-            RtspLog.sink = null
-        }
+    fun theLogShowsTheAddressWithPlaceholdersForTheSignIn() = runTest {
+        val password = "Gr8&c/m#1"
+        val text = logged(
+            RtspClient("rtsp://cam.local/live?user=admin&pwd=$password", "admin", password, FakeCamera(password, contentBase = { "$it/" }), shownPath = "/live?user={user}&pwd={password}"),
+        )
 
-        val text = log.joinToString("\n")
-        assertTrue("-> DESCRIBE rtsp://cam.local/live?user=<hidden>&pwd=<hidden>" in text, text)
-        assertFalse("c/m" in text || "Gr8" in text, text)
+        assertTrue("-> DESCRIBE rtsp://cam.local/live?user={user}&pwd={password}" in text, text)
+        assertTrue("-> SETUP rtsp://cam.local/live?user={user}&pwd={password}/track1" in text, text)
+        assertClean(text)
+    }
+
+    @Test
+    fun theCamerasEchoesOfTheAddressShowTheSameWay() = runTest {
+        val password = "Gr8&c/m#1"
+        val url = "rtsp://cam.local/user=admin_password=${password}_channel=1"
+        // It adds the sign-in before the host, encoded as it must be there, and gives its tracks as whole addresses.
+        val camera = FakeCamera(password, contentBase = { "rtsp://admin:Gr8%26c%2Fm%231@${it.removePrefix("rtsp://")}/" }, control = { "${it}track1" })
+        val text = logged(RtspClient(url, "admin", password, camera, shownPath = "/user={user}_password={password}_channel=1"))
+
+        val shown = "rtsp://cam.local/user={user}_password={password}_channel=1/"
+        assertTrue("Content-Base: $shown" in text, text)
+        assertTrue("a=control:${shown}track1" in text, text)
+        assertTrue("-> SETUP ${shown}track1" in text, text)
+        assertClean(text)
+    }
+
+    @Test
+    fun anAddressElsewhereOrOneThatCantBeShownIsntSpelledOut() = runTest {
+        val camera = FakeCamera("Gr8&c/m#1", contentBase = { "rtsp://198.51.100.7/live?pwd=Gr8&c/m#1/" }, control = { "${it}track1" })
+        val text = logged(RtspClient("rtsp://cam.local/live?pwd=Gr8&c/m#1", "admin", "Gr8&c/m#1", camera))
+
+        assertTrue("-> DESCRIBE rtsp://cam.local/<stream>" in text, text)
+        assertTrue("Content-Base: <other address>/," in text, text)
+        assertTrue("a=control:<other address>/track1" in text, text)
+        assertTrue("-> SETUP <other address>/track1" in text, text)
+        assertClean(text)
+    }
+
+    @Test
+    fun anotherPathOnTheCameraIsntSpelledOut() = runTest {
+        val camera = FakeCamera("Gr8&c/m#1", contentBase = { "rtsp://cam.local/live/?pwd=Gr8&c/m#1/" })
+        val text = logged(RtspClient("rtsp://cam.local/live?pwd=Gr8&c/m#1", "admin", "Gr8&c/m#1", camera, shownPath = "/live?pwd={password}"))
+
+        assertTrue("Content-Base: rtsp://cam.local/<other path>/," in text, text)
+        assertTrue("-> SETUP rtsp://cam.local/<other path>/track1" in text, text)
+        assertClean(text)
     }
 
     @Test
     fun theLogSaysWhatHappenedWithoutTheSignIn() = runTest {
-        val log = mutableListOf<String>()
-        RtspLog.sink = { log += it }
-        try {
-            RtspClient("rtsp://admin:secret@cam.local/live", connector = FakeCamera(password = "secret")).pictures().take(1).toList()
-        } finally {
-            RtspLog.sink = null
-        }
+        val text = logged(RtspClient("rtsp://admin:secret@cam.local/live", connector = FakeCamera(password = "secret"), shownPath = "/live"))
 
-        val text = log.joinToString("\n")
         assertTrue("-> DESCRIBE rtsp://cam.local/live" in text, text)
         assertTrue("<- 401" in text, text)
         assertTrue("<- 200" in text, text)
         assertTrue("m=video" in text, text)
         assertFalse("secret" in text || "admin" in text, text)
+        // Nor anything of how it signed in.
+        assertFalse("nonce" in text || "response=" in text || "Authorization" in text, text)
+    }
+
+    /** What [client] logs playing a picture. */
+    private suspend fun logged(client: RtspClient): String {
+        val log = mutableListOf<String>()
+        RtspLog.sink = { log += it }
+        try {
+            client.pictures().take(1).toList()
+        } finally {
+            RtspLog.sink = null
+        }
+        return log.joinToString("\n")
+    }
+
+    /**
+     * That [text] holds nothing of the made-up sign-in, and that the log's search for the client's
+     * own sign-in hid nothing. [ShownAddressTest] shows the addresses are clean without that search.
+     */
+    private fun assertClean(text: String) {
+        assertFalse("<hidden>" in text, text)
+        assertFalse("Gr8" in text || "c/m" in text || "%26" in text || "admin" in text, text)
     }
 
     @Test
@@ -377,6 +426,8 @@ class RtspClientTest {
      * @param setup what it answers SETUP with.
      * @param signsOptions whether, with [oneTimeNonces], OPTIONS needs a sign-in too.
      * @param silentConnections how many connections, the first ones, get no answer to DESCRIBE.
+     * @param contentBase the Content-Base it answers a DESCRIBE of an address with.
+     * @param control its video track's `a=control`, given that base.
      */
     private class FakeCamera(
         var password: String,
@@ -393,6 +444,8 @@ class RtspClientTest {
         private val oneTimeNonces: Boolean = false,
         private val setup: String = "200 OK",
         private val signsOptions: Boolean = false,
+        private val contentBase: (uri: String) -> String = { "rtsp://cam.local/live/" },
+        private val control: (base: String) -> String = { "track1" },
     ) : RtspConnector {
         val requests = ArrayList<Request>()
         val sound = ArrayList<ByteArray>()
@@ -456,7 +509,7 @@ class RtspClientTest {
                             optionsFirst == OptionsFirst.Refuses && !asked -> respond(cseq, "455 Method Not Valid in This State")
                             optionsFirst == OptionsFirst.HangsUp && !asked -> close()
                             oneTimeNonces || headers["authorization"]?.contains("response=\"$expected\"") == true ->
-                                respond(cseq, "200 OK", "Content-Base: rtsp://cam.local/live/", body = sdp("require" in headers))
+                                respond(cseq, "200 OK", "Content-Base: ${contentBase(uri)}", body = sdp("require" in headers, contentBase(uri)))
                             else -> respond(cseq, "401 Unauthorized", "WWW-Authenticate: Digest realm=\"cam\", nonce=\"$nonce\"")
                         }
                     }
@@ -506,8 +559,8 @@ class RtspClientTest {
             }
         }
 
-        private fun sdp(backchannel: Boolean): String = buildString {
-            append(SDP)
+        private fun sdp(backchannel: Boolean, base: String): String = buildString {
+            append(SDP).append("a=control:${control(base)}\r\n")
             if (audio) append(AUDIO_SDP)
             if (speaker && backchannel) append(SPEAKER_SDP)
         }
@@ -518,7 +571,6 @@ class RtspClientTest {
             val SDP = listOf(
                 "v=0", "s=Camera", "t=0 0", "m=video 0 RTP/AVP 96", "a=rtpmap:96 H264/90000",
                 "a=fmtp:96 packetization-mode=1;sprop-parameter-sets=Z0LAH9kAUAW7ARAAAAMAEAAAAwFA8YMkgA==,aMuDyyA=",
-                "a=control:track1",
             ).joinToString("\r\n", postfix = "\r\n")
             val AUDIO_SDP = "m=audio 0 RTP/AVP 0\r\na=rtpmap:0 PCMU/8000\r\na=control:track2\r\n"
         }

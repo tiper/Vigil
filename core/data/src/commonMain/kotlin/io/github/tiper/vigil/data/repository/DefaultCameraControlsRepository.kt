@@ -4,6 +4,7 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import io.github.tiper.vigil.data.platform.IoDispatcher
+import io.github.tiper.vigil.data.rtsp.rtspClient
 import io.github.tiper.vigil.domain.catching
 import io.github.tiper.vigil.domain.model.Camera
 import io.github.tiper.vigil.domain.model.CameraControls
@@ -52,14 +53,7 @@ internal class DefaultCameraControlsRepository(
 
     private fun rtsp(camera: Camera): RtspClient? {
         val source = camera.source as? StreamSource.Rtsp ?: return null
-        return RtspClient(
-            source.url,
-            camera.credentials?.username,
-            camera.credentials?.password,
-            connector ?: return null,
-            timeout = TIMEOUT,
-            certificate = camera.certificate,
-        )
+        return rtspClient(source.url, camera.credentials, connector ?: return null, timeout = TIMEOUT, certificate = camera.certificate)
     }
 
     private companion object {

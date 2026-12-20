@@ -8,6 +8,7 @@ import io.github.tiper.vigil.domain.model.FeedFailure
 import io.github.tiper.vigil.video.VideoFrame
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
@@ -22,6 +23,15 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 
 class RtspTest {
+    @Test
+    fun theLogShowsAStreamsPathWithPlaceholdersOrNotAtAll() {
+        val credentials = Credentials("operator", "Gr8&c/m#1")
+        assertEquals("/user={user}_password={password}_channel=1", shownPath("rtsp://192.0.2.5/user=operator_password=Gr8&c/m#1_channel=1", credentials))
+        assertEquals("/live?pwd={password}", shownPath("rtsp://192.0.2.5/live?pwd=Gr8&c/m#1", credentials))
+        // A password Vigil can't tell the end of.
+        assertNull(shownPath("rtsp://192.0.2.5/user=admin_password=ab_cd_channel=1", null))
+    }
+
     @Test
     fun playbackUrlEmbedsEncodedCredentials() {
         assertEquals(

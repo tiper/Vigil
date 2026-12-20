@@ -6,6 +6,7 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import io.github.tiper.vigil.data.platform.IoDispatcher
 import io.github.tiper.vigil.data.remote.CameraHttpDataSource
+import io.github.tiper.vigil.data.rtsp.rtspClient
 import io.github.tiper.vigil.domain.catching
 import io.github.tiper.vigil.domain.model.Camera
 import io.github.tiper.vigil.domain.model.CameraSpeaker
@@ -15,7 +16,6 @@ import io.github.tiper.vigil.domain.model.StreamSource
 import io.github.tiper.vigil.domain.model.stream
 import io.github.tiper.vigil.domain.model.urlHost
 import io.github.tiper.vigil.domain.repository.CameraSpeakerRepository
-import io.github.tiper.vigil.rtsp.RtspClient
 import io.github.tiper.vigil.rtsp.RtspConnector
 import io.github.tiper.vigil.rtsp.ulawBytes
 import io.ktor.http.ContentType
@@ -126,14 +126,7 @@ internal class DefaultCameraSpeakerRepository(
         }
     }
 
-    private fun rtsp(url: String, camera: Camera) = RtspClient(
-        url,
-        camera.credentials?.username,
-        camera.credentials?.password,
-        checkNotNull(connector),
-        timeout = PROBE_TIMEOUT,
-        certificate = camera.certificate,
-    )
+    private fun rtsp(url: String, camera: Camera) = rtspClient(url, camera.credentials, checkNotNull(connector), timeout = PROBE_TIMEOUT, certificate = camera.certificate)
 
     /** `null` for a camera that doesn't answer, which is most of them on most of these addresses. */
     private suspend fun <T> quietly(ask: suspend () -> T): T? = catching { withTimeoutOrNull(PROBE_TIMEOUT) { ask() } }.getOrNull()
