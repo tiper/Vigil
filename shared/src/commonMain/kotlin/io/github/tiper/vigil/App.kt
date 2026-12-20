@@ -62,6 +62,11 @@ internal fun MutableList<Route>.openCamera(cameraId: CameraId, touring: Boolean 
     add(Route.CameraViewer(cameraId, touring, pictureAlone))
 }
 
+/** Goes from the viewer at [from] to the one of [cameraId], unless it's already closing. */
+internal fun MutableList<Route>.switchCamera(from: Route, cameraId: CameraId, touring: Boolean, pictureAlone: Boolean) {
+    if (lastOrNull() == from) openCamera(cameraId, touring, pictureAlone)
+}
+
 /** The live picture of [cameraId] from an event at [from]: the viewer it opened from, where that's the one underneath. */
 internal fun MutableList<Route>.watchLive(from: Route, cameraId: CameraId) {
     if (lastOrNull() != from) return
@@ -71,6 +76,17 @@ internal fun MutableList<Route>.watchLive(from: Route, cameraId: CameraId) {
 /** Moves on from [from], unless a tap during the transition already has. */
 private fun MutableList<Route>.open(from: Route, next: Route) {
     if (lastOrNull() == from) add(next)
+}
+
+/** Goes back from [from], unless a tap during the transition already has: another would close the screen underneath too. */
+internal fun MutableList<Route>.close(from: Route) {
+    if (lastOrNull() == from) removeAt(lastIndex)
+}
+
+/** Goes back from the [editor] of a camera that's saved. Where it was found, there's no more looking to go back to. */
+internal fun MutableList<Route>.closeSaved(editor: Route) {
+    close(editor)
+    close(Route.OnvifSetup)
 }
 
 /**
@@ -137,7 +153,7 @@ fun App(graph: AppGraph, cameraRequests: Flow<String> = emptyFlow()) {
                         ) {
                             NavDisplay(
                                 backStack = backStack,
-                                onBack = { backStack.removeLastOrNull() },
+                                onBack = { if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) },
                                 transitionSpec = { forward() },
                                 popTransitionSpec = { backward() },
                                 predictivePopTransitionSpec = { backward() },
@@ -180,7 +196,7 @@ fun App(graph: AppGraph, cameraRequests: Flow<String> = emptyFlow()) {
                                         CameraWallScreen(
                                             onOpenCamera = { backStack.open(Route.CameraWall, Route.CameraViewer(it)) },
                                             onShowing = { onTheWall = it },
-                                            onClose = { backStack.removeLastOrNull() },
+                                            onClose = { backStack.close(Route.CameraWall) },
                                         )
                                     }
                                     entry<Route.CameraEditor>(metadata = taskScreen) { route ->
@@ -188,12 +204,8 @@ fun App(graph: AppGraph, cameraRequests: Flow<String> = emptyFlow()) {
                                             cameraId = route.cameraId,
                                             found = route.found,
                                             at = route.at,
-                                            onDone = { backStack.removeLastOrNull() },
-                                            onSaved = {
-                                                backStack.removeLastOrNull()
-                                                // Found, so there's no more looking to go back to.
-                                                if (backStack.lastOrNull() == Route.OnvifSetup) backStack.removeLastOrNull()
-                                            },
+                                            onDone = { backStack.close(route) },
+                                            onSaved = { backStack.closeSaved(route) },
                                         )
                                     }
                                     // Keyed by camera alone, so turning the tour on or off keeps the viewer as it is.
@@ -205,12 +217,12 @@ fun App(graph: AppGraph, cameraRequests: Flow<String> = emptyFlow()) {
                                             pictureAlone = route.pictureAlone,
                                             onRoomBelow = { viewerHasRoom = it },
                                             onSmall = { graph.smallPicture.report(route.cameraId, it) },
-                                            onBack = { backStack.removeLastOrNull() },
+                                            onBack = { backStack.close(route) },
                                             onEditCamera = { backStack.open(route, Route.CameraEditor(it)) },
                                             onSetUpAlerts = { backStack.open(route, Route.CameraEditor(it, at = EditorFold.Alerts)) },
                                             onOpenRecordings = { backStack.open(route, Route.Recordings(it)) },
                                             onOpenEvents = { event -> backStack.open(route, Route.MotionEvents(route.cameraId, event?.id)) },
-                                            onSwitchCamera = { id, touring, alone -> backStack.openCamera(id, touring, alone) },
+                                            onSwitchCamera = { id, touring, alone -> backStack.switchCamera(route, id, touring, alone) },
                                         )
                                     }
                                     entry<Route.Recordings> { route ->
@@ -218,17 +230,17 @@ fun App(graph: AppGraph, cameraRequests: Flow<String> = emptyFlow()) {
                                             cameraId = route.cameraId,
                                             at = route.at?.let(Instant::fromEpochMilliseconds),
                                             onEditCamera = { backStack.open(route, Route.CameraEditor(route.cameraId, at = EditorFold.Recording)) },
-                                            onBack = { backStack.removeLastOrNull() },
+                                            onBack = { backStack.close(route) },
                                         )
                                     }
                                     entry<Route.OnvifSetup>(metadata = taskScreen) {
                                         OnvifSetupScreen(
-                                            onBack = { backStack.removeLastOrNull() },
+                                            onBack = { backStack.close(Route.OnvifSetup) },
                                             onAddCamera = { backStack.open(Route.OnvifSetup, Route.CameraEditor(cameraId = null, found = it)) },
                                         )
                                     }
                                     entry<Route.Sync> {
-                                        SyncScreen(onBack = { backStack.removeLastOrNull() })
+                                        SyncScreen(onBack = { backStack.close(Route.Sync) })
                                     }
                                     entry<Route.MotionEvents> { route ->
                                         MotionEventsScreen(
@@ -236,15 +248,15 @@ fun App(graph: AppGraph, cameraRequests: Flow<String> = emptyFlow()) {
                                             event = route.event,
                                             onOpenCamera = { backStack.watchLive(route, it) },
                                             onOpenRecording = { backStack.open(route, Route.Recordings(it.cameraId, it.at.toEpochMilliseconds())) },
-                                            onBack = { backStack.removeLastOrNull() },
+                                            onBack = { backStack.close(route) },
                                             onEventOpen = { logsWithEventOpen = logsWithEventOpen.withEventOpen(route, it) },
                                         )
                                     }
                                     entry<Route.AppLock> {
-                                        AppLockSettingsScreen(onBack = { backStack.removeLastOrNull() })
+                                        AppLockSettingsScreen(onBack = { backStack.close(Route.AppLock) })
                                     }
                                     entry<Route.DeviceCamera> {
-                                        DeviceCameraScreen(onBack = { backStack.removeLastOrNull() })
+                                        DeviceCameraScreen(onBack = { backStack.close(Route.DeviceCamera) })
                                     }
                                 },
                             )

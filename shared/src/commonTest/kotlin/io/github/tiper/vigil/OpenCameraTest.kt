@@ -56,4 +56,31 @@ class OpenCameraTest {
         }
         assertEquals(listOf(Route.CameraList, log, Route.CameraViewer(door)), stack)
     }
+
+    @Test
+    fun aSecondTapOnBackClosesNothingMore() {
+        val viewer = Route.CameraViewer(door)
+        val stack = mutableListOf(Route.CameraList, viewer).apply {
+            close(viewer)
+            close(viewer)
+        }
+        assertEquals(listOf<Route>(Route.CameraList), stack)
+    }
+
+    @Test
+    fun aFoundCameraOnceSavedClosesTheSearchToo() {
+        val editor = Route.CameraEditor(cameraId = null)
+        val stack = mutableListOf(Route.CameraList, Route.OnvifSetup, editor).apply { closeSaved(editor) }
+        assertEquals(listOf<Route>(Route.CameraList), stack)
+    }
+
+    @Test
+    fun aClosingViewerDoesntOpenAnotherCamera() {
+        val viewer = Route.CameraViewer(CameraId("a"))
+        val closing = mutableListOf<Route>(Route.CameraList).apply { switchCamera(viewer, CameraId("b"), touring = true, pictureAlone = false) }
+        assertEquals(listOf<Route>(Route.CameraList), closing)
+
+        val showing = mutableListOf(Route.CameraList, viewer).apply { switchCamera(viewer, CameraId("b"), touring = false, pictureAlone = false) }
+        assertEquals(listOf(Route.CameraList, Route.CameraViewer(CameraId("b"))), showing)
+    }
 }
