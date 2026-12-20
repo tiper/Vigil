@@ -35,6 +35,7 @@ import io.github.tiper.vigil.core.ui.resources.close
 import io.github.tiper.vigil.domain.model.DiscoveredDevice
 import io.github.tiper.vigil.feature.cameras.resources.Res
 import io.github.tiper.vigil.feature.cameras.resources.already_added
+import io.github.tiper.vigil.feature.cameras.resources.needs_activation
 import io.github.tiper.vigil.feature.cameras.resources.discovery_unsupported
 import io.github.tiper.vigil.feature.cameras.resources.discovery_unsupported_title
 import io.github.tiper.vigil.feature.cameras.resources.enter_address
@@ -96,7 +97,8 @@ fun OnvifSetupScreen(onBack: () -> Unit, onAddCamera: (DiscoveredDevice?) -> Uni
                         headlineContent = { Text(device.name ?: device.hardware ?: device.url) },
                         supportingContent = {
                             val added = stringResource(Res.string.already_added).takeIf { device.host in addedHosts }
-                            Text(listOfNotNull(device.hardware.takeIf { device.name != null }, device.protocol, device.authority, added).joinToString(" · "))
+                            val inactive = stringResource(Res.string.needs_activation).takeIf { device.needsActivation }
+                            Text(listOfNotNull(device.hardware.takeIf { device.name != null }, device.protocol, device.authority, added, inactive).joinToString(" · "))
                         },
                         modifier = Modifier.clickable { onAddCamera(device) },
                     )

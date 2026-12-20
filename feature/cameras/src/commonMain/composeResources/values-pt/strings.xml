@@ -158,6 +158,7 @@
     <string name="scanning">A procurar câmaras nesta rede…</string>
     <string name="no_devices_title">Nenhuma câmara encontrada</string>
     <string name="already_added">Já adicionada</string>
+    <string name="needs_activation">Não ativada: defina-lhe uma palavra-passe na página web dela primeiro</string>
     <string name="no_devices_found">Confirme que a câmara está ligada e na mesma rede que este dispositivo. Se estiver, ative o ONVIF na app da câmara ou introduza o endereço.</string>
     <string name="discovery_unsupported_title">Introduza o endereço</string>
     <string name="discovery_unsupported">Os browsers não conseguem procurar na rede. Introduza o endereço da câmara.</string>

@@ -4,12 +4,17 @@ import kotlin.time.Duration
 
 /**
  * A camera found on the network: an ONVIF device by WS-Discovery, with [url] its device service,
- * or one announcing just RTSP over mDNS, with [url] `rtsp://host:port`.
+ * one announcing just RTSP over mDNS, with [url] `rtsp://host:port`, or a Hikvision found by its
+ * own discovery, with [url] `rtsp://host`.
+ *
+ * @param needsActivation whether it has no password yet, and streams nothing until it's given one
+ *   on its web page or with its maker's app.
  */
 data class DiscoveredDevice(
     val url: String,
     val name: String? = null,
     val hardware: String? = null,
+    val needsActivation: Boolean = false,
 ) {
     val isOnvif: Boolean get() = !url.startsWith("rtsp://")
 
