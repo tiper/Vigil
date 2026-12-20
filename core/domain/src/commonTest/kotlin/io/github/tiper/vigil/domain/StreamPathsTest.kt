@@ -81,6 +81,8 @@ class StreamPathsTest {
         assertNull(StreamPaths.of("rtsp://192.0.2.5/live/00:11:22:33:44:55", null, null))
         // Nor a password that runs on past the one Vigil knows.
         assertNull(StreamPaths.of("rtsp://192.0.2.5/live-password=abcSECRET", null, Credentials("admin", "abc")))
+        assertNull(StreamPaths.of("rtsp://192.0.2.5/password=abc_SECRET", null, Credentials("admin", "abc")))
+        assertNull(StreamPaths.of("rtsp://192.0.2.5/live", "rtsp://192.0.2.5/password=abc_SECRET", Credentials("admin", "abc")))
         // Nor the grid stream's.
         assertNull(StreamPaths.of("rtsp://192.0.2.5/live", "rtsp://192.0.2.5/sub_password=x_y", null))
     }

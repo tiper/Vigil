@@ -130,6 +130,13 @@ class RedactorTest {
     }
 
     @Test
+    fun aSignInThatHoldsAnAddressGoesWithAllOfIt() {
+        val line = "a=control:track1?token=rtsp://198.51.100.7/live&sid=8f3a2c then"
+        assertEquals("a=control:track1?token=<hidden> then", withoutSignIns(line))
+        assertEquals("a=control:track1?token=<hidden> then", Redactor()(withoutSignIns(line)))
+    }
+
+    @Test
     fun anAddressGoesWholeWhateverItsPathHolds() {
         assertEquals("Failed rtsp://<address> then", redact("Failed rtsp://192.0.2.5/live/pa)ss then"))
         assertEquals("Failed rtsp://<address> then", redact("Failed rtsp://192.0.2.5/live/pa[x]/secretpath then"))

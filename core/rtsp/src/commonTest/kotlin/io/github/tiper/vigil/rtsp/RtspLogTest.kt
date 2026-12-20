@@ -23,6 +23,8 @@ class RtspLogTest {
         )
         assertEquals("Trying again with ab in mind", logged("ad", "ab", message = "Trying again with ab in mind"))
         assertEquals("-> DESCRIBE rtsp://192.0.2.5/live/<hidden>/stream", logged("ad", "xy", message = "-> DESCRIBE rtsp://192.0.2.5/live/xy/stream"))
+        assertEquals("<- 200 OK, Content-Base: rtsp://192.0.2.5/live/<hidden>, CSeq: 2", logged("ad", "xy", message = "<- 200 OK, Content-Base: rtsp://192.0.2.5/live/xy, CSeq: 2"))
+        assertEquals("<- 200 OK, Content-Base: rtsp://192.0.2.5/live/xy,z", logged("ad", "xy", message = "<- 200 OK, Content-Base: rtsp://192.0.2.5/live/xy,z"))
         assertEquals("Content-Base: rtsp://192.0.2.5/live?pwd=<hidden> then\tpwd=<hidden>\n", logged("ad", "ab", message = "Content-Base: rtsp://192.0.2.5/live?pwd=ab then\tpwd=ab\n"))
     }
 

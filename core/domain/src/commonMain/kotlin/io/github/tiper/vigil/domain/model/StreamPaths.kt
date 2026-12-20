@@ -107,8 +107,11 @@ data class StreamPaths(val main: String, val sub: String? = null, val port: Int?
 
         private val SEGMENT = Regex("[^/?&=;_.]+")
 
-        /** A sign-in field that holds nothing but a placeholder, so one a password runs on past stays. */
-        private val FILLED_FIELD = Regex("(?<![A-Za-z0-9])(?:$SIGN_IN_FIELDS)=(?:${Regex.escape(USER)}|${Regex.escape(PASSWORD)})(?=[&_/;?#]|$)", RegexOption.IGNORE_CASE)
+        /**
+         * A sign-in field that holds nothing but a placeholder, so one a password runs on past stays:
+         * after it, only an underscore that starts the next field, as `_channel=1`, or another part.
+         */
+        private val FILLED_FIELD = Regex("(?<![A-Za-z0-9])(?:$SIGN_IN_FIELDS)=(?:${Regex.escape(USER)}|${Regex.escape(PASSWORD)})(?=_[A-Za-z][A-Za-z0-9]*=|[&/;?#]|$)", RegexOption.IGNORE_CASE)
 
         private const val MIN_SECRET = 3
     }

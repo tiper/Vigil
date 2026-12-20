@@ -116,9 +116,10 @@ private val USER_INFO = Regex("""//[^/\s]*@""")
 
 /**
  * A query's field runs to the next one, `/`, `?` and `#` included. Quotes and brackets go with it, since
- * a password can hold them, and a closing one after it is the lesser loss.
+ * a password can hold them, and a closing one after it is the lesser loss. One that holds an address
+ * runs to a space, as the address would go.
  */
-private val QUERY_SIGN_IN = Regex("""(?<=[?&;])($SIGN_IN_FIELDS)=[^&;\s]+""", RegexOption.IGNORE_CASE)
+private val QUERY_SIGN_IN = Regex("""(?<=[?&;])($SIGN_IN_FIELDS)=(?:[a-zA-Z][a-zA-Z0-9+.-]*://\S+|[^&;\s]+)""", RegexOption.IGNORE_CASE)
 
 private val PATH_SIGN_IN = Regex("""(?<![A-Za-z0-9])($SIGN_IN_FIELDS)=""", RegexOption.IGNORE_CASE)
 
