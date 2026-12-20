@@ -1,6 +1,7 @@
 package io.github.tiper.vigil.domain.model
 
 import io.github.tiper.vigil.domain.diagnostics.Redactor
+import io.github.tiper.vigil.domain.diagnostics.NEXT_FIELDS
 import io.github.tiper.vigil.domain.diagnostics.SIGN_IN_FIELDS
 
 /** What a camera says it is over ONVIF. */
@@ -81,6 +82,8 @@ data class StreamPaths(val main: String, val sub: String? = null, val port: Int?
             // The camera's own address, where it's the whole of a part, as some relays take it. A
             // one-word name can't be told from a word of the path, as Dahua's `/cam/` is.
             if (host.any { it == '.' || it == ':' }) general = Regex("(?<![^/?&=;_])${Regex.escape(host)}(?![^/?&=;_])").replace(general, HOST)
+            // One that holds another address can't be told from the rest of the query.
+            if (QUERY_FIELD.findAll(general).any { "://" in it.value }) return null
             // A query's field ends where the next begins, and is taken out whole.
             general = QUERY_FIELD.replace(general) { match -> match.groupValues[1] + "=" + placeholder(match.groupValues[1]) }
             // One within the path may run on past an underscore, so only one already taken out will do.
@@ -109,9 +112,9 @@ data class StreamPaths(val main: String, val sub: String? = null, val port: Int?
 
         /**
          * A sign-in field that holds nothing but a placeholder, so one a password runs on past stays:
-         * after it, only an underscore that starts the next field, as `_channel=1`, or another part.
+         * after it, only the next field a sign-in can have, as `_channel=1`, or another part.
          */
-        private val FILLED_FIELD = Regex("(?<![A-Za-z0-9])(?:$SIGN_IN_FIELDS)=(?:${Regex.escape(USER)}|${Regex.escape(PASSWORD)})(?=_[A-Za-z][A-Za-z0-9]*=|[&/;?#]|$)", RegexOption.IGNORE_CASE)
+        private val FILLED_FIELD = Regex("(?<![A-Za-z0-9])(?:$SIGN_IN_FIELDS)=(?:${Regex.escape(USER)}|${Regex.escape(PASSWORD)})(?=_(?:$NEXT_FIELDS)=|[&/;?#]|$)", RegexOption.IGNORE_CASE)
 
         private const val MIN_SECRET = 3
     }

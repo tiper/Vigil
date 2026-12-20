@@ -134,6 +134,8 @@ class RedactorTest {
         val line = "a=control:track1?token=rtsp://198.51.100.7/live&sid=8f3a2c then"
         assertEquals("a=control:track1?token=<hidden> then", withoutSignIns(line))
         assertEquals("a=control:track1?token=<hidden> then", Redactor()(withoutSignIns(line)))
+        // Its scheme already hidden, as a user name of `rtsp` in the RTSP client's log would leave it.
+        assertEquals("a=control:track1?token=<hidden> then", withoutSignIns("a=control:track1?token=<hidden>://198.51.100.7/live&sid=8f3a2c then"))
     }
 
     @Test

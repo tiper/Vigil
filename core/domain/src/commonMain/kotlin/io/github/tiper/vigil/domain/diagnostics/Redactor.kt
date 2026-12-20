@@ -117,11 +117,13 @@ private val USER_INFO = Regex("""//[^/\s]*@""")
 /**
  * A query's field runs to the next one, `/`, `?` and `#` included. Quotes and brackets go with it, since
  * a password can hold them, and a closing one after it is the lesser loss. One that holds an address
- * runs to a space, as the address would go.
+ * runs to a space, as the address would go, its scheme hidden already or not.
  */
-private val QUERY_SIGN_IN = Regex("""(?<=[?&;])($SIGN_IN_FIELDS)=(?:[a-zA-Z][a-zA-Z0-9+.-]*://\S+|[^&;\s]+)""", RegexOption.IGNORE_CASE)
+private val QUERY_SIGN_IN = Regex("""(?<=[?&;])($SIGN_IN_FIELDS)=(?:[^&;\s]*://\S+|[^&;\s]+)""", RegexOption.IGNORE_CASE)
 
 private val PATH_SIGN_IN = Regex("""(?<![A-Za-z0-9])($SIGN_IN_FIELDS)=""", RegexOption.IGNORE_CASE)
 
-/** The fields that follow a sign-in in a path, as `/user=…_password=…_channel=1_stream=0.sdp`. */
-private val NEXT_FIELD = Regex("_(?:$SIGN_IN_FIELDS|channel|stream)=", RegexOption.IGNORE_CASE)
+/** The names of the fields that follow a sign-in in a path, as `/user=…_password=…_channel=1_stream=0.sdp`. */
+internal const val NEXT_FIELDS = "$SIGN_IN_FIELDS|channel|stream"
+
+private val NEXT_FIELD = Regex("_(?:$NEXT_FIELDS)=", RegexOption.IGNORE_CASE)
