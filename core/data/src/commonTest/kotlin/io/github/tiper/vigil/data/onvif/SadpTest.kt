@@ -89,4 +89,13 @@ class SadpTest {
         )
         assertEquals(listOf("rtsp://192.0.2.64", "rtsp://192.0.2.65"), Sadp.devices(replies).map { it.url })
     }
+
+    @Test
+    fun leavesOutIndoorStationsButKeepsTheDoorStation() {
+        val replies = listOf(
+            "192.0.2.103" to probeMatch("192.0.2.103", description = "DS-KH6320-WTE1").encodeToByteArray(),
+            "192.0.2.104" to probeMatch("192.0.2.104", description = "DS-KD8003-IME1(B)").encodeToByteArray(),
+        )
+        assertEquals(listOf("rtsp://192.0.2.104"), Sadp.devices(replies).map { it.url })
+    }
 }

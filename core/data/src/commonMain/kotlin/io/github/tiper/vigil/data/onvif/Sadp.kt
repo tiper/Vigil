@@ -19,6 +19,7 @@ internal expect suspend fun sadpProbe(probe: ByteArray, timeout: Duration): List
 internal object Sadp {
     const val GROUP = "239.255.255.250"
     const val PORT = 37020
+    private const val INDOOR_STATION = "DS-KH"
 
     @OptIn(ExperimentalUuidApi::class)
     fun probe(): String =
@@ -26,7 +27,8 @@ internal object Sadp {
 
     /**
      * The devices in [replies], one per address, each found as `rtsp://` its address: detection
-     * then finds its streams, trying Hikvision's paths first. Anything else is left out.
+     * then finds its streams, trying Hikvision's paths first. Indoor stations (`DS-KH…`), the
+     * intercom's screens, have no camera to show and are left out, as is anything else.
      */
     fun devices(replies: List<Pair<String, ByteArray>>): List<DiscoveredDevice> =
         replies.mapNotNull { (from, reply) -> parse(reply.decodeToString(), from) }.distinctBy { it.url }
@@ -34,6 +36,7 @@ internal object Sadp {
     fun parse(reply: String, from: String): DiscoveredDevice? {
         val match = runCatching { XmlElement.parse(reply) }.getOrNull()?.takeIf { it.name == "ProbeMatch" } ?: return null
         fun field(name: String) = match.child(name)?.text?.trim()?.ifEmpty { null }
+        if (field("DeviceDescription")?.startsWith(INDOOR_STATION, ignoreCase = true) == true) return null
         val address = field("IPv4Address")?.takeIf(::isIpv4) ?: from.takeIf(::isIpv4) ?: return null
         return DiscoveredDevice(
             url = "rtsp://$address",
