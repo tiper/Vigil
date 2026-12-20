@@ -36,7 +36,9 @@ internal object Sadp {
     }
 
     private fun isIpv4(address: String): Boolean {
-        val parts = address.split('.').map { it.toIntOrNull() ?: return false }
-        return parts.size == 4 && parts.all { it in 0..255 } && parts.any { it != 0 }
+        val parts = address.split('.')
+        if (parts.size != 4 || parts.any { part -> part.isEmpty() || part.length > 3 || part.any { it !in '0'..'9' } }) return false
+        val octets = parts.map(String::toInt)
+        return octets.all { it <= 255 } && octets.any { it != 0 }
     }
 }

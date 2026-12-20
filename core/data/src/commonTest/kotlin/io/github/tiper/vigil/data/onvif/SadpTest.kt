@@ -78,6 +78,12 @@ class SadpTest {
     }
 
     @Test
+    fun aSignedOctetIsNoAddressSoTheSendersIsTaken() {
+        assertEquals("rtsp://192.0.2.64", Sadp.parse(probeMatch(address = "-0.0.2.64"), from = "192.0.2.64")?.url)
+        assertEquals("rtsp://192.0.2.64", Sadp.parse(probeMatch(address = "+192.0.2.64"), from = "192.0.2.64")?.url)
+    }
+
+    @Test
     fun leavesOutIndoorStationsButKeepsTheDoorStation() {
         assertNull(Sadp.parse(probeMatch("192.0.2.103", description = "DS-KH6320-WTE1"), from = "192.0.2.103"))
         assertEquals("rtsp://192.0.2.104", Sadp.parse(probeMatch("192.0.2.104", description = "DS-KD8003-IME1(B)"), from = "192.0.2.104")?.url)
