@@ -21,11 +21,11 @@ internal class RtspUrl private constructor(
 
     /**
      * What this address's path goes on with past [base]'s, a part of it at a time, on the same
-     * server; `null` if it isn't one that does.
+     * server; `null` if it isn't one that does, as one with a query of its own.
      */
     fun pathAfter(base: RtspUrl): String? =
         path.takeIf { isOn(base) && it.startsWith(base.path) }?.removePrefix(base.path)
-            ?.takeIf { it.isEmpty() || it.startsWith('/') || base.path.endsWith('/') }
+            ?.takeIf { (it.isEmpty() || it.startsWith('/') || base.path.endsWith('/')) && '?' !in it }
 
     companion object {
         const val DEFAULT_PORT = 554

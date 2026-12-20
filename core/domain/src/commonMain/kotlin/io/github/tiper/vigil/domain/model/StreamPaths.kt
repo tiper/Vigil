@@ -89,7 +89,9 @@ data class StreamPaths(val main: String, val sub: String? = null, val port: Int?
             // One within the path may run on past an underscore, so only one already taken out will do.
             if (PATH_FIELD.findAll(general).any { it.groupValues[2] !in setOf("", USER, PASSWORD) }) return null
             val left = general.replace(USER, "").replace(PASSWORD, "").replace(HOST, "")
-            if (signIns.flatMap { listOf(it.username, it.password) }.any { it.isNotEmpty() && it in left }) return null
+            // Percent-encoded too, which can't be swapped: the camera takes it as it was given.
+            val decoded = left.percentDecoded()
+            if (signIns.flatMap { listOf(it.username, it.password) }.any { it.isNotEmpty() && (it in left || it in decoded) }) return null
             // The fields filled in go whole for this, so an empty one can't seem to run on.
             val bare = FILLED_FIELD.replace(general, "").replace(USER, "").replace(PASSWORD, "").replace(HOST, "")
             if (Redactor()(bare) != bare) return null

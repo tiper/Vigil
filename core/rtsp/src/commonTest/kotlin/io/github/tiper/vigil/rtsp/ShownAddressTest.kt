@@ -36,6 +36,23 @@ class ShownAddressTest {
     }
 
     @Test
+    fun anAddressWithoutItsServerIsShownAsOneOnTheCamera() {
+        assertEquals("rtsp://cam.local$path/track1", shown("/live?user=admin&pwd=Gr8&c/m#1/track1"))
+        assertEquals("rtsp://cam.local/<other path>", shown("/other?pwd=Gr8&c/m#1"))
+    }
+
+    @Test
+    fun aPathEndingInASlashKeepsTheSlashBeforeATrackButNotTheCamerasQuery() {
+        val live = RtspUrl.parse("rtsp://cam.local/live/")
+        assertEquals("rtsp://cam.local/<stream>/track1", shownAddress("rtsp://cam.local/live/track1", live, null, live.toString()))
+        assertEquals("rtsp://cam.local/live/track1", shownAddress("rtsp://cam.local/live/track1", live, "/live/", live.toString()))
+        assertEquals("rtsp://cam.local/<other path>", shownAddress("rtsp://cam.local/live/?pwd=token", live, "/live/", "rtsp://cam.local/live/?pwd=token"))
+        val signedIn = RtspUrl.parse("rtsp://cam.local/live?pwd=Gr8c/m1/")
+        val shownPath = "/live?pwd={password}"
+        assertEquals("rtsp://cam.local$shownPath/track1", shownAddress("rtsp://cam.local/live?pwd=Gr8c/m1/track1", signedIn, shownPath, signedIn.toString()))
+    }
+
+    @Test
     fun aTracksRelativeNameIsShownAsItIs() {
         assertEquals("trackID=1", shown("trackID=1"))
     }

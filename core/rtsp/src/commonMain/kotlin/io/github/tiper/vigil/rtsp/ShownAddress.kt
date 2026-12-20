@@ -7,12 +7,20 @@ package io.github.tiper.vigil.rtsp
  *   `/user={user}_password={password}`, or [STREAM] when there's none, and the rest after it.
  * - One on the same camera that doesn't shows [OTHER_PATH], and one elsewhere [OTHER_ADDRESS], with
  *   the parts that follow [base], the camera's own name for the stream, after it, as a track's name.
+ * - One without its server, as `/live`, is one on the camera.
  * - A track's relative name, which isn't an address, is shown as it is.
  */
 internal fun shownAddress(uri: String, address: RtspUrl, shownPath: String?, base: String): String {
+    // One without its server, as some cameras give their base, is on the camera.
+    if (uri.startsWith('/')) return shownAddress(address.origin + uri, address, shownPath, base)
     if (!RtspUrl.isAddress(uri)) return uri
     val url = runCatching { RtspUrl.parse(uri) }.getOrNull()
-    url?.pathAfter(address)?.let { return address.origin + (shownPath ?: STREAM) + it }
+    url?.pathAfter(address)?.let { rest ->
+        val path = shownPath ?: STREAM
+        // A part's `/` that the address's own path ended with, which the shown one may not.
+        val slash = if (rest.isEmpty() || rest.startsWith('/') || path.endsWith('/')) "" else "/"
+        return address.origin + path + slash + rest
+    }
     val where = if (url?.isOn(address) == true) address.origin + OTHER_PATH else OTHER_ADDRESS
     val track = uri.takeIf { it.startsWith(base) }?.removePrefix(base.trimEnd('/'))?.takeIf { it.isEmpty() || it.startsWith('/') }
     return where + track.orEmpty()

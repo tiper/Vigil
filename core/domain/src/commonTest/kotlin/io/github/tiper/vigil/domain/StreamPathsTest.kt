@@ -51,6 +51,11 @@ class StreamPathsTest {
     }
 
     @Test
+    fun aPercentEncodedPasswordOutsideAFieldIsntShared() {
+        assertNull(StreamPaths.of("rtsp://192.0.2.5/Gr8%26c%2Fm%231_channel=1", null, Credentials("operator", "Gr8&c/m#1")))
+    }
+
+    @Test
     fun theCamerasOwnAddressInThePathBecomesAPlaceholder() {
         assertEquals("/{host}/live", StreamPaths.of("rtsp://192.0.2.5/192.0.2.5/live", null, null)?.main)
         // Only where it's the whole of a part: a camera named like a path's word keeps the path.

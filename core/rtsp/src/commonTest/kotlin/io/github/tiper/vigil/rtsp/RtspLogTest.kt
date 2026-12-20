@@ -16,6 +16,12 @@ class RtspLogTest {
     }
 
     @Test
+    fun theClientsPlaceholdersStayWhenTheSignInIsTheirWord() {
+        assertEquals("-> DESCRIBE rtsp://192.0.2.5/live?user={user}&pwd={password}", logged("user", "password", message = "-> DESCRIBE rtsp://192.0.2.5/live?user={user}&pwd={password}"))
+        assertEquals("Session: <hidden>, pwd=<hidden>", logged("user", "password", message = "Session: user, pwd=password"))
+    }
+
+    @Test
     fun aShortPasswordGoesFromItsFieldButTheWordsStay() {
         assertEquals(
             "-> DESCRIBE rtsp://192.0.2.5/user=<hidden>_password=<hidden>_channel=1?pwd=<hidden>&ch=ab1",
