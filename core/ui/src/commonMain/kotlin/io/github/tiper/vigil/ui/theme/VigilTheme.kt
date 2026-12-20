@@ -2,12 +2,15 @@ package io.github.tiper.vigil.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RippleConfiguration
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -159,10 +162,10 @@ object VigilColors {
 
 @Composable
 fun VigilTheme(darkTheme: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = if (darkTheme) DarkColors else LightColors,
-        shapes = VigilShapes,
-        typography = VigilTypography,
-        content = content,
-    )
+    val colors = if (darkTheme) DarkColors else LightColors
+    MaterialTheme(colorScheme = colors, shapes = VigilShapes, typography = VigilTypography) {
+        // Found with a keyboard or a remote, a button gets the same amber as everything else.
+        val focus = RippleConfiguration.Focus.InsetRing(outerStrokeColor = colors.tertiary, innerStrokeColor = colors.surface)
+        CompositionLocalProvider(LocalRippleConfiguration provides RippleConfiguration(focus), content = content)
+    }
 }

@@ -57,7 +57,6 @@ import io.github.tiper.vigil.domain.model.MotionEvent
 import io.github.tiper.vigil.feature.motion.resources.Res
 import io.github.tiper.vigil.feature.motion.resources.dismiss
 import io.github.tiper.vigil.ui.feed.JpegImage
-import io.github.tiper.vigil.ui.focus.focusHighlight
 import io.github.tiper.vigil.ui.window.LocalBannerRoom
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
@@ -153,13 +152,13 @@ private fun MotionBanner(event: MotionEvent, towards: Int, onOpen: () -> Unit, o
     }
     Surface(
         onClick = { if (settled) onOpen() },
+        // Found with a keyboard or a remote, Material rings it and its close button.
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         shadowElevation = 6.dp,
         modifier = Modifier
             .widthIn(max = 480.dp)
             .fillMaxWidth()
-            .focusHighlight()
             .graphicsLayer { translationY = offset.value }
             .draggable(
                 orientation = Orientation.Vertical,

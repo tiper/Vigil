@@ -68,7 +68,6 @@ import io.github.tiper.vigil.feature.viewer.resources.stop_tour
 import io.github.tiper.vigil.feature.viewer.resources.touring
 import io.github.tiper.vigil.ui.components.shadeFromTop
 import io.github.tiper.vigil.ui.feed.FeedStatus
-import io.github.tiper.vigil.ui.focus.focusHighlight
 import io.github.tiper.vigil.ui.icons.VigilIcons
 import io.github.tiper.vigil.ui.theme.VigilColors
 import org.jetbrains.compose.resources.stringResource
@@ -149,7 +148,7 @@ internal fun ChromeButton(
     modifier: Modifier = Modifier,
     tint: Color = LocalChromeColor.current,
 ) {
-    IconButton(onClick = onClick, modifier = modifier.focusHighlight(CircleShape)) {
+    IconButton(onClick = onClick, modifier = modifier) {
         Icon(icon, contentDescription = description, tint = tint)
     }
 }
@@ -187,14 +186,14 @@ internal fun BoxScope.SwitchArrows(neighbours: CameraViewerViewModel.Neighbours,
     IconButton(
         onClick = { onSwitchCamera(neighbours.previous) },
         colors = colors,
-        modifier = Modifier.align(Alignment.CenterStart).safeDrawingPadding().padding(8.dp).focusHighlight(CircleShape),
+        modifier = Modifier.align(Alignment.CenterStart).safeDrawingPadding().padding(8.dp),
     ) {
         Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = stringResource(Res.string.previous_camera))
     }
     IconButton(
         onClick = { onSwitchCamera(neighbours.next) },
         colors = colors,
-        modifier = Modifier.align(Alignment.CenterEnd).safeDrawingPadding().padding(8.dp).focusHighlight(CircleShape),
+        modifier = Modifier.align(Alignment.CenterEnd).safeDrawingPadding().padding(8.dp),
     ) {
         Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = stringResource(Res.string.next_camera))
     }

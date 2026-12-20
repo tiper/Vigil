@@ -32,4 +32,5 @@ Nothing has been released yet. This is what Vigil does today.
 - A lower storage limit asks first when it would delete recordings you have.
 - Settings > Copy log now starts with what each camera's connection did, for the cameras Vigil connects to itself (all but RTSP in a browser): when it connected and how long its first picture took, when it failed or stopped and why, gaps in its pictures, and when the device moved to another network while a camera was open (on Android, iOS and desktop); and on Android also decoders that failed or showed nothing, and how many watch a phone camera. In that part a camera appears as its port and a short fingerprint, not its address or sign-in; the notes after it can still hold addresses, as the message after copying says. It stays in memory until you copy it.
 - Times in the device's own 12 or 24-hour clock, Vigil's amber in light as in dark, and on iPhone a back button and switches that look like an iPhone's.
+- With a keyboard or a remote, an amber outline shows which button, camera or row you're on.
 - English and European Portuguese.

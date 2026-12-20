@@ -203,7 +203,7 @@ private fun WallButton(icon: ImageVector, description: String, modifier: Modifie
     IconButton(
         onClick = onClick,
         colors = IconButtonDefaults.iconButtonColors(containerColor = VigilColors.Control),
-        modifier = modifier.focusHighlight(),
+        modifier = modifier,
     ) {
         Icon(icon, contentDescription = description, tint = Color.White)
     }

@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
@@ -209,7 +208,7 @@ internal fun CameraTile(
                     IconButton(
                         onClick = { onMenu(true) },
                         colors = IconButtonDefaults.iconButtonColors(containerColor = VigilColors.Control, contentColor = Color.White),
-                        modifier = Modifier.padding(4.dp).focusHighlight(CircleShape),
+                        modifier = Modifier.padding(4.dp),
                     ) {
                         Icon(VigilIcons.More, contentDescription = stringResource(CoreRes.string.more_options))
                     }

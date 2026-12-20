@@ -15,7 +15,7 @@ import androidx.compose.ui.unit.dp
 import io.github.tiper.vigil.ui.input.LastInput
 import io.github.tiper.vigil.ui.input.lastInput
 
-/** Outlines the element while it, or something inside it, has focus during key navigation. */
+/** Outlines the element while it, or something inside it, has focus during key navigation. Material's buttons show it by themselves. */
 @Composable
 fun Modifier.focusHighlight(shape: Shape = RectangleShape): Modifier {
     var focused by remember { mutableStateOf(false) }

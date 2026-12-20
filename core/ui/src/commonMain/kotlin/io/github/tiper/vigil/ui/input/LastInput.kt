@@ -1,6 +1,8 @@
 package io.github.tiper.vigil.ui.input
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.LocalRippleThemeConfiguration
+import androidx.compose.material3.RippleDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.State
@@ -56,7 +58,13 @@ fun LastInputHost(content: @Composable () -> Unit) {
                 }
             },
     ) {
-        CompositionLocalProvider(LocalLastInput provides input, content = content)
+        CompositionLocalProvider(
+            LocalLastInput provides input,
+            // Only for keys: on a computer a click leaves focus behind too.
+            LocalRippleThemeConfiguration provides
+                if (input.value == LastInput.Keys) RippleDefaults.InsetFocusRingThemeConfiguration else RippleDefaults.OpacityFocusThemeConfiguration,
+            content = content,
+        )
     }
 }
 
