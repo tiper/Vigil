@@ -57,28 +57,29 @@ internal fun withoutSignIns(text: String, mark: String): String =
 internal const val HIDDEN = "<hidden>"
 
 /**
- * Anywhere but a query, as in a path, a field runs to the end of its segment, `&` included, or to
- * the next field that can follow a sign-in, so a password with `_`, `&` or `_x=` in it goes whole.
- * One that follows `?`, `&` or `;` is a query's and ends at `&` too. This goes once through
+ * Anywhere but a query, as in a path, a field runs to the next field that can follow a sign-in or
+ * to a space, so a password with `_`, `&`, `/`, `#` or `_x=` in it goes whole: with no field after
+ * it, it can't be told from the rest of the path, which goes too. One that follows `?`, `&` or `;`
+ * is a query's and ends at `&` or `;`, `#` included, since an address a camera is given holds no fragment. This goes once through
  * [text], so any number of fields takes time in step with its length: a regex lookahead at each
  * character goes as deep in Kotlin/Native's engine as the value is long and crashes it.
  */
 private fun hidePathFields(text: String, mark: String): String {
     val out = StringBuilder(text.length)
     var pos = 0
-    // Where the segment, the query field and the next field after the last one found start; each
-    // only moves forward, so none is looked for twice.
-    var segmentEnd = -1
+    // Where the word, the query field and the next field after the last one found start; each only
+    // moves forward, so none is looked for twice.
+    var wordEnd = -1
     var queryEnd = -1
     var nextField = -1
     while (true) {
         val name = PATH_SIGN_IN.find(text, pos) ?: break
         val start = name.range.last + 1
-        if (segmentEnd < start) segmentEnd = text.endOf(start, SEGMENT_ENDS)
+        if (wordEnd < start) wordEnd = text.endOf(start, SPACES)
         val inQuery = name.range.first > 0 && text[name.range.first - 1] in "?&;"
-        if (inQuery && queryEnd < start) queryEnd = text.endOf(start, SEGMENT_ENDS + '&')
+        if (inQuery && queryEnd < start) queryEnd = text.endOf(start, SPACES + '&' + ';')
         if (nextField < start) nextField = NEXT_FIELD.find(text, start)?.range?.first ?: text.length
-        val end = minOf(if (inQuery) queryEnd else segmentEnd, nextField)
+        val end = minOf(if (inQuery) queryEnd else wordEnd, nextField)
         out.appendRange(text, pos, start)
         // An empty one, as `user=_password=…`, has nothing to hide.
         if (end > start) out.append(mark)
@@ -89,7 +90,7 @@ private fun hidePathFields(text: String, mark: String): String {
 
 private fun String.endOf(start: Int, ends: CharArray) = indexOfAny(ends, start).let { if (it < 0) length else it }
 
-private val SEGMENT_ENDS = charArrayOf('/', '?', ';', '#', ' ', '\t', '\n', '\r', '\u000B', '\u000C')
+private val SPACES = charArrayOf(' ', '\t', '\n', '\r', '\u000B', '\u000C')
 
 /** The names of the fields that carry a sign-in, where a camera takes it in its address. */
 internal const val SIGN_IN_FIELDS = "user|usr|username|login|loginuse|loginpas|account|pass|password|passwd|pwd|psw|token|auth|key"
@@ -101,10 +102,10 @@ internal const val SIGN_IN_FIELDS = "user|usr|username|login|loginuse|loginpas|a
 private val USER_INFO = Regex("""//[^/\s]*@""")
 
 /**
- * A query's field runs to the next one, `/` and `?` included. Quotes and brackets go with it, since
+ * A query's field runs to the next one, `/`, `?` and `#` included. Quotes and brackets go with it, since
  * a password can hold them, and a closing one after it is the lesser loss.
  */
-private val QUERY_SIGN_IN = Regex("""(?<=[?&;])($SIGN_IN_FIELDS)=[^&;#\s]+""", RegexOption.IGNORE_CASE)
+private val QUERY_SIGN_IN = Regex("""(?<=[?&;])($SIGN_IN_FIELDS)=[^&;\s]+""", RegexOption.IGNORE_CASE)
 
 private val PATH_SIGN_IN = Regex("""(?<![A-Za-z0-9])($SIGN_IN_FIELDS)=""", RegexOption.IGNORE_CASE)
 

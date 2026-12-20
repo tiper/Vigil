@@ -16,7 +16,7 @@ object RtspLog {
         // Every secret is looked for in the line as it is, repeats that overlap too, and so is the
         // user name and password before a host. Where they overlap, as a user name that a password
         // goes on from, or a password that runs past another sign-in's `@`, they go as one.
-        val signIns = USER_INFO.findAll(line).map { it.range.first + 2..it.range.last }.toList()
+        val signIns = USER_INFO.findAll(line).map { it.range.first + 2..it.range.last }.toSet()
         val found = (secrets.filterNotNull().filter { it.isNotEmpty() }.flatMap { secret ->
             val pattern = pattern(secret)
             generateSequence(pattern.find(line)) { pattern.find(line, it.range.first + 1) }.map { it.range }

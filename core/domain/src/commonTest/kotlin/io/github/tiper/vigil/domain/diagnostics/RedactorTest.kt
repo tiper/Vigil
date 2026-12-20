@@ -111,6 +111,25 @@ class RedactorTest {
     }
 
     @Test
+    fun aPathPasswordWithASlashGoesWhole() {
+        assertEquals(
+            "rtsp://192.0.2.5/user=<hidden>_password=<hidden>_channel=1",
+            withoutSignIns("rtsp://192.0.2.5/user=admin_password=pa/secret_channel=1"),
+        )
+        // With no field after it, it can't be told from the path, so that goes too.
+        assertEquals(
+            "rtsp://192.0.2.5/user=<hidden>_password=<hidden> then",
+            withoutSignIns("rtsp://192.0.2.5/user=admin_password=pa/secret#x then"),
+        )
+    }
+
+    @Test
+    fun aQueryPasswordWithAHashGoesWhole() {
+        assertEquals("rtsp://192.0.2.5/live?pwd=<hidden>&ch=1", withoutSignIns("rtsp://192.0.2.5/live?pwd=pa#secret&ch=1"))
+        assertEquals("rtsp://192.0.2.5/live?pwd=<hidden> then", withoutSignIns("rtsp://192.0.2.5/live?pwd=pa#secret then"))
+    }
+
+    @Test
     fun manyFieldsGoWithoutOverflowing() {
         val fields = 200_000
         assertEquals(
