@@ -137,5 +137,6 @@ class RedactorTest {
         assertEquals("Failed rtsp://<address> then", redact("Failed rtsp://[2001:db8::<hidden>]:554/live?session=private then"))
         assertEquals("Failed <hidden>://<address> then", redact("Failed <hidden>://cam.home.lan/live then"))
         assertEquals("Failed rtsp://<address> then", redact("Failed rtsp://[2001:db8::1]:554/live then"))
+        assertEquals("Failed rtsp://<address> then", redact("Failed rtsp://[2001:db8:1234:abcd:<hidden>:bbbb:cccc:dddd] then"))
     }
 }

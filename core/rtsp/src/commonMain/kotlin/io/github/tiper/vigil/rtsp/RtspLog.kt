@@ -13,20 +13,32 @@ object RtspLog {
     internal fun log(vararg secrets: String?, message: () -> String) {
         val sink = sink ?: return
         val line = message()
-        // Every secret is looked for in the line as it is, and where they overlap, as a user name
-        // that a password goes on from, they go as one. Then the user name and password before a
-        // host, so a secret that looks like one, as `a//b@c`, still matches.
-        val found = secrets.filterNotNull().filter { it.isNotEmpty() }
-            .flatMap { pattern(it).findAll(line).map { match -> match.range } }
-            .sortedBy { it.first }
+        // Every secret is looked for in the line as it is, repeats that overlap too, and so is the
+        // user name and password before a host. Where they overlap, as a user name that a password
+        // goes on from, or a password that runs past another sign-in's `@`, they go as one.
+        val signIns = USER_INFO.findAll(line).map { it.range.first + 2..it.range.last }.toList()
+        val found = (secrets.filterNotNull().filter { it.isNotEmpty() }.flatMap { secret ->
+            val pattern = pattern(secret)
+            generateSequence(pattern.find(line)) { pattern.find(line, it.range.first + 1) }.map { it.range }
+        } + signIns).sortedBy { it.first }
         val hidden = StringBuilder(line.length)
+        var start = 0
         // Where the last hidden span ends; one that starts there or before only makes it longer.
         var end = -1
+        fun hide() {
+            // A sign-in before a host goes with nothing in its place, as it always has.
+            if (end >= 0) hidden.append(if (start..<end in signIns) "" else "<hidden>")
+        }
         for (range in found) {
-            if (range.first > end) hidden.appendRange(line, maxOf(end, 0), range.first).append("<hidden>")
+            if (range.first > end) {
+                hide()
+                hidden.appendRange(line, maxOf(end, 0), range.first)
+                start = range.first
+            }
             end = maxOf(end, range.last + 1)
         }
-        sink(hidden.appendRange(line, maxOf(end, 0), line.length).toString().replace(USER_INFO, "//"))
+        hide()
+        sink(hidden.appendRange(line, maxOf(end, 0), line.length).toString())
     }
 
     /**
@@ -43,7 +55,8 @@ object RtspLog {
                 val encoded = char.encodeToByteArray().joinToString("") { byte ->
                     "%" + (byte.toInt() and 0xFF).toString(16).padStart(2, '0').map { if (it.isLetter()) "[${it.uppercaseChar()}$it]" else "$it" }.joinToString("")
                 }
-                append("(?:").append(Regex.escape(char)).append('|').append(encoded).append(')')
+                // Encoded first, so a secret that looks encoded, as `%25`, goes whole when it's encoded.
+                append("(?:").append(encoded).append('|').append(Regex.escape(char)).append(')')
                 i += size
             }
         }

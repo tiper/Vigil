@@ -67,6 +67,21 @@ class RtspLogTest {
     }
 
     @Test
+    fun repeatsOfAPasswordThatOverlapGoTogether() {
+        assertEquals("-> DESCRIBE rtsp://192.0.2.5/live/<hidden>", logged("admin", "ababa", message = "-> DESCRIBE rtsp://192.0.2.5/live/abababa"))
+    }
+
+    @Test
+    fun aPasswordThatLooksEncodedGoesWholeWhenEncoded() {
+        assertEquals("-> DESCRIBE rtsp://192.0.2.5/live/<hidden>", logged("admin", "%25", message = "-> DESCRIBE rtsp://192.0.2.5/live/%2525"))
+    }
+
+    @Test
+    fun aPasswordThatRunsPastAnotherSignInGoesWithIt() {
+        assertEquals("Content-Base: rtsp://<hidden>am.lan/live", logged("admin", "t@c", message = "Content-Base: rtsp://joe:abct@cam.lan/live"))
+    }
+
+    @Test
     fun aPasswordWithAnAtGoesWhole() {
         val log = mutableListOf<String>()
         RtspLog.sink = { log += it }
