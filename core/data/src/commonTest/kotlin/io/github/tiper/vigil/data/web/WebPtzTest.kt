@@ -180,6 +180,18 @@ class WebPtzTest {
     }
 
     @Test
+    fun aPageThatOnlyHoldsFoscamsTagGetsNoPassword() = runTest {
+        // A page about Foscam's API, and JSON that quotes it.
+        for (body in listOf("<html><body><CGI_Result><result>0</result></CGI_Result></body></html>", """{"example":"<CGI_Result>"}""")) {
+            requests.clear()
+            val client = client(mapOf("GET /cgi-bin/CGIProxy.fcgi" to body))
+
+            assertEquals(null, find(client, "192.0.2.5"), body)
+            assertTrue(requests.none { "s3cr3t" in it }, requests.joinToString("\n"))
+        }
+    }
+
+    @Test
     fun jsonThatIsNotReolinksAnswerGetsNoPassword() = runTest {
         // Another command's answer, and the request echoed back, as a test server might.
         for (body in listOf("""[{"cmd":"Other","code":1}]""", """[{"cmd":"GetPtzPreset","action":1,"param":{"channel":0}}]""")) {

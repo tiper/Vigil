@@ -166,7 +166,7 @@ internal class WebPtzClient(private val http: CameraHttpDataSource) {
             catching { reolink(base, credentials, "GetPtzPreset", REOLINK_PRESETS) }.isSuccess
         WebPtzBrand.Axis -> http.get("$base/axis-cgi/com/ptz.cgi?camera=1&query=position", credentials).let { it.isSuccess && "pan=" in it.body }
         // Refused without the password, it still answers in its own format.
-        WebPtzBrand.Foscam -> "<CGI_Result>" in http.get("$base/cgi-bin/CGIProxy.fcgi?cmd=getPTZSpeed", credentials = null).body &&
+        WebPtzBrand.Foscam -> foscamResult(http.get("$base/cgi-bin/CGIProxy.fcgi?cmd=getPTZSpeed", credentials = null).body) != null &&
             catching { foscam(base, credentials, "cmd=getPTZSpeed") }.isSuccess
         // Signed in only through its challenge here; its commands also take the sign-in in the address.
         WebPtzBrand.FoscamLegacy -> http.get("$base/get_status.cgi", credentials).let { it.isSuccess && "var " in it.body }
@@ -204,9 +204,13 @@ internal class WebPtzClient(private val http: CameraHttpDataSource) {
     private suspend fun foscam(base: String, credentials: Credentials?, command: String): HttpReply {
         val login = "&usr=${credentials?.username.orEmpty().encodeURLParameter()}&pwd=${credentials?.password.orEmpty().encodeURLParameter()}"
         val reply = http.get("$base/cgi-bin/CGIProxy.fcgi?$command$login", credentials = null).check()
-        if ("<result>0</result>" !in reply.body) throw WebPtzException("Foscam refused $command")
+        if (foscamResult(reply.body) != 0) throw WebPtzException("Foscam refused $command")
         return reply
     }
+
+    /** How Foscam HD says [body]'s command went, refused or not; `null` for a reply that isn't its own. */
+    private fun foscamResult(body: String): Int? =
+        catching { XmlElement.parse(body) }.getOrNull()?.takeIf { it.name == "CGI_Result" }?.child("result")?.text?.toIntOrNull()
 
     private suspend fun foscamLegacy(base: String, credentials: Credentials?, command: String) {
         val login = credentials?.let { "&user=${it.username.encodeURLParameter()}&pwd=${it.password.encodeURLParameter()}" }.orEmpty()
