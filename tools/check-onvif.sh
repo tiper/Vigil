@@ -41,6 +41,15 @@ if [ -n "$USER" ] && [ -z "$PASS" ]; then
     fi
 fi
 
+# The sign-in goes to curl as a config file on its standard input, where a line break would start a
+# directive of its own. No camera's user name or password holds one, so any control character is refused.
+case "$USER$PASS" in
+    *[[:cntrl:]]*)
+        echo "The user name and password can't hold control characters, such as a line break." >&2
+        exit 2
+        ;;
+esac
+
 pass=0
 fail=0
 skip=0
@@ -56,12 +65,12 @@ soap() {
 }
 
 # Prints the status on the first line and the body after it: a command substitution runs in a
-# subshell, so a variable set in here would not survive.
+# subshell, so a variable set in here would not survive. The body goes to curl on its standard
+# input: its sign-in, a digest of the password, would be in the process list as an argument.
 call() {
-    body=$(soap "$1" "$2" "${3:-}" "${4:-}")
-    out=$(curl -s -m 10 -w '\n%{http_code}' \
+    out=$(soap "$1" "$2" "${3:-}" "${4:-}" | curl -s -m 10 -w '\n%{http_code}' \
         -H 'Content-Type: application/soap+xml; charset=utf-8' \
-        --data-binary "$body" \
+        --data-binary @- \
         "http://$HOST:$ONVIF_PORT${5:-/onvif/device_service}" 2>/dev/null || true)
     printf '%s\n' "$(printf '%s' "$out" | tail -n 1)"
     printf '%s' "$out" | sed '$d'
@@ -209,7 +218,8 @@ case "$out" in
     *) no "snapshot.jpg without a sign-in returned $(printf '%s' "$out" | head -n 1)" ;;
 esac
 if [ -n "$USER" ] && [ -n "$PASS" ]; then
-    # The sign-in goes to curl on its standard input, never on its command line.
+    # The sign-in goes to curl on its standard input, never on its command line, quoted for its
+    # config syntax; control characters were refused above.
     quoted=$(printf '%s:%s' "$USER" "$PASS" | sed 's/[\\"]/\\&/g')
     out=$(printf 'user = "%s"\n' "$quoted" | curl -s -K - --digest -o /dev/null -m 20 -w '%{http_code} %{content_type} %{size_download}' "http://$HOST:$ONVIF_PORT/snapshot.jpg" 2>/dev/null || true)
     set -- $out
