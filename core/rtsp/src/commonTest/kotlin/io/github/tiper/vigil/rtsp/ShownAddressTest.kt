@@ -46,6 +46,8 @@ class ShownAddressTest {
         // A track after such a base stays, as after a whole one.
         val live = RtspUrl.parse("rtsp://cam.local/live")
         assertEquals("rtsp://cam.local/<other path>/track1", shownAddress("/other/track1", live, "/live", "/other/"))
+        // Not a query of the camera's own after it, as one that goes on from the stream can't hold either.
+        assertEquals("rtsp://cam.local/<other path>", shownAddress("/other/track1?x=1", live, "/live", "/other/"))
         assertEquals("rtsp://cam.local/<other path>/track1", shownAddress("//cam.local/other/track1", live, "/live", "//cam.local/other/"))
     }
 
