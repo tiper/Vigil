@@ -39,6 +39,10 @@ class ShownAddressTest {
     fun anAddressWithoutItsServerIsShownAsOneOnTheCamera() {
         assertEquals("rtsp://cam.local$path/track1", shown("/live?user=admin&pwd=Gr8&c/m#1/track1"))
         assertEquals("rtsp://cam.local/<other path>", shown("/other?pwd=Gr8&c/m#1"))
+        // One with its server but not its scheme is on that server.
+        val root = RtspUrl.parse("rtsp://cam.local/")
+        assertEquals("<other address>", shownAddress("//operator:Gr8c-m1@198.51.100.7/live", root, "/", root.toString()))
+        assertEquals("rtsp://cam.local/track1", shownAddress("//operator:Gr8c-m1@cam.local/track1", root, "/", root.toString()))
     }
 
     @Test

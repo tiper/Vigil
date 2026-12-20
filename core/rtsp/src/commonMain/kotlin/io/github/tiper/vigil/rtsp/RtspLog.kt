@@ -19,12 +19,14 @@ object RtspLog {
         // user name and password before a host. Where they overlap, as a user name that a password
         // goes on from, or a password that runs past another sign-in's `@`, they go as one.
         val signIns = USER_INFO.findAll(line).map { it.range.first + 2..it.range.last }.toSet()
-        // The client's own placeholders, as `user={user}`, stay even when a sign-in is one of their words.
+        // The client's own placeholders, as `user={user}`, stay even when a sign-in is one of their
+        // words, unless it's spelled with their braces, and so may be one the camera echoes.
         val placeholders = PLACEHOLDER.findAll(line).map { it.range }.toList()
         val found = (secrets.filterNotNull().filter { it.isNotEmpty() }.flatMap { secret ->
             val pattern = pattern(secret)
+            val kept = if ('{' in secret || '}' in secret) emptyList() else placeholders
             generateSequence(pattern.find(line)) { pattern.find(line, it.range.first + 1) }.map { it.range }
-                .filterNot { range -> placeholders.any { range.first >= it.first && range.last <= it.last } }
+                .filterNot { range -> kept.any { range.first >= it.first && range.last <= it.last } }
         } + signIns).sortedBy { it.first }
         val hidden = StringBuilder(line.length)
         var start = 0

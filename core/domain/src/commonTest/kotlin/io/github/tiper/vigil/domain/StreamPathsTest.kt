@@ -53,6 +53,8 @@ class StreamPathsTest {
     @Test
     fun aPercentEncodedPasswordOutsideAFieldIsntShared() {
         assertNull(StreamPaths.of("rtsp://192.0.2.5/Gr8%26c%2Fm%231_channel=1", null, Credentials("operator", "Gr8&c/m#1")))
+        // Nor one that can't be decoded, as it may hide one.
+        assertNull(StreamPaths.of("rtsp://192.0.2.5/Gr8%26c%2Fm%231?x=%ZZ", null, Credentials("operator", "Gr8&c/m#1")))
     }
 
     @Test

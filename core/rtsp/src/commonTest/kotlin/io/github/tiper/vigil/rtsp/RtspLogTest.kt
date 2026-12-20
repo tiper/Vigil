@@ -19,6 +19,8 @@ class RtspLogTest {
     fun theClientsPlaceholdersStayWhenTheSignInIsTheirWord() {
         assertEquals("-> DESCRIBE rtsp://192.0.2.5/live?user={user}&pwd={password}", logged("user", "password", message = "-> DESCRIBE rtsp://192.0.2.5/live?user={user}&pwd={password}"))
         assertEquals("Session: <hidden>, pwd=<hidden>", logged("user", "password", message = "Session: user, pwd=password"))
+        // A sign-in that's itself spelled as one isn't taken for the client's.
+        assertEquals("a=control:<hidden>", logged("operator", "{user}", message = "a=control:{user}"))
     }
 
     @Test

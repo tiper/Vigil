@@ -7,11 +7,13 @@ package io.github.tiper.vigil.rtsp
  *   `/user={user}_password={password}`, or [STREAM] when there's none, and the rest after it.
  * - One on the same camera that doesn't shows [OTHER_PATH], and one elsewhere [OTHER_ADDRESS], with
  *   the parts that follow [base], the camera's own name for the stream, after it, as a track's name.
- * - One without its server, as `/live`, is one on the camera.
+ * - One without its server, as `/live`, is one on the camera; one without only its scheme, as
+ *   `//host/live`, is on that host.
  * - A track's relative name, which isn't an address, is shown as it is.
  */
 internal fun shownAddress(uri: String, address: RtspUrl, shownPath: String?, base: String): String {
-    // One without its server, as some cameras give their base, is on the camera.
+    // One without its scheme takes the stream's, and one without its server too, as some cameras give their base, is on the camera.
+    if (uri.startsWith("//")) return shownAddress(address.origin.substringBefore("//") + uri, address, shownPath, base)
     if (uri.startsWith('/')) return shownAddress(address.origin + uri, address, shownPath, base)
     if (!RtspUrl.isAddress(uri)) return uri
     val url = runCatching { RtspUrl.parse(uri) }.getOrNull()
