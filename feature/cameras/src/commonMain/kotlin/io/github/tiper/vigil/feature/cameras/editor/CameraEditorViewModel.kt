@@ -28,7 +28,6 @@ import io.github.tiper.vigil.domain.model.hostAndPort
 import io.github.tiper.vigil.domain.model.isWorking
 import io.github.tiper.vigil.domain.model.signIn
 import io.github.tiper.vigil.domain.model.urlHost
-import io.github.tiper.vigil.domain.model.webUrl
 import io.github.tiper.vigil.domain.model.withoutProtectTls
 import io.github.tiper.vigil.domain.usecase.AddCameraChannelsUseCase
 import io.github.tiper.vigil.domain.usecase.DeleteCameraUseCase
@@ -402,12 +401,12 @@ class CameraEditorViewModel(
         learnStreamPaths(share.model, share.paths)
     }
 
-    /** Turns the camera through [brand]'s web interface, at its usual address; `null` for none. */
+    /** Turns the camera through [brand]'s web interface, where it usually is for the camera's address; `null` for none. */
     fun chooseWebPtz(brand: WebPtzBrand?) {
-        val (host, _) = hostAndPort(_state.value.form.cameraAddress)
+        val address = _state.value.form.cameraAddress
         edit {
             it.copy(
-                form = it.form.copy(webPtz = brand?.let { WebPtz(brand, webUrl(host, brand.port)) }),
+                form = it.form.copy(webPtz = brand?.let { findWebPtz.usual(brand, address) }),
                 webPtzSearch = null,
             )
         }

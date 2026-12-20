@@ -17,7 +17,7 @@ Nothing has been released yet. This is what Vigil does today.
 - When the cameras on screen are on another network and none there can be reached, a line at the bottom of the home screen says so and what to do, on Android, iOS and desktop.
 - The camera search asks each address only on Wi-Fi and cable, not on mobile data or a VPN. The README explains how to watch from away through a VPN.
 - Photos and recordings from the viewer, and continuous or on-motion recording with a timeline, kept on the device. On a phone held sideways a recording fills the screen, with its controls over it, and tapping its date goes to another day. A saved video plays inside Vigil on Android and iOS, where the device can play it.
-- Zoom buttons only for cameras whose lens zooms: an ONVIF camera is asked, and one that only turns doesn't get them. Cameras moved through their maker's web page can't be asked, and keep them.
+- Zoom buttons only for cameras whose lens zooms: an ONVIF camera is asked, and one that only turns doesn't get them. Cameras moved through their maker's web page can't be asked, and keep them. Looking for that web page keeps to HTTPS when the camera's address is on it, so it's found only where the device trusts the camera's certificate, which a camera's own usually isn't; and a brand that takes the password in its address, as Reolink and Foscam do, gets it only once the camera has answered as that brand.
 - Events that keep happening at one camera as one row, with how often and from when to when, and a way from an event to its moment in the recordings.
 - Motion and sound alerts, each device's own, with areas to ignore and quiet hours.
 - Home-screen widgets on Android and iOS, and a camera list with stills in Android Auto.

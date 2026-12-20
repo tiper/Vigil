@@ -81,7 +81,7 @@ class FakeWebPtz(var found: WebPtz? = null, var failing: Boolean = false) : WebP
     override suspend fun stop(ptz: WebPtz, credentials: Credentials?) = error("Not used")
     override suspend fun presets(ptz: WebPtz, credentials: Credentials?): List<PtzPreset> = error("Not used")
     override suspend fun goToPreset(ptz: WebPtz, credentials: Credentials?, preset: PtzPreset) = error("Not used")
-    override suspend fun find(host: String, port: Int?, credentials: Credentials?): WebPtz? = if (failing) error("No network") else found
+    override suspend fun find(host: String, port: Int?, secure: Boolean, credentials: Credentials?): WebPtz? = if (failing) error("No network") else found
 }
 
 /** A decoder that's there or not, and turns nothing into pictures. */

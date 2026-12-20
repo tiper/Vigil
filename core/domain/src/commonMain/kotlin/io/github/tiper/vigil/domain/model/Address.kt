@@ -68,5 +68,10 @@ private fun String.percentDecoded(): String = runCatching {
 /** [host] as it goes in a URL: IPv6 addresses in brackets. */
 fun urlHost(host: String): String = if (':' in host && !host.startsWith('[')) "[$host]" else host
 
-/** A camera's web interface at [host] and [port], leaving out HTTP's usual port. */
-fun webUrl(host: String, port: Int): String = if (port == 80) "http://${urlHost(host)}" else "http://${urlHost(host)}:$port"
+const val HTTPS_PORT = 443
+
+/** A camera's web interface at [host] and [port], over HTTPS when [secure], leaving out the scheme's usual port. */
+fun webUrl(host: String, port: Int, secure: Boolean = false): String {
+    val scheme = if (secure) "https" else "http"
+    return if (port == (if (secure) HTTPS_PORT else 80)) "$scheme://${urlHost(host)}" else "$scheme://${urlHost(host)}:$port"
+}
