@@ -3,6 +3,7 @@ package io.github.tiper.vigil.ui.feed
 import androidx.compose.ui.graphics.toPixelMap
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.addressOf
@@ -36,6 +37,13 @@ class JpegImageTest {
     fun decodesInFullWhenTheSizeIsNotKnownYet() {
         val picture = decodeFrame(jpeg(80.0, 40.0), 0)
         assertEquals(80 to 40, picture.width to picture.height)
+    }
+
+    @Test
+    fun refusesAPictureThatClaimsMoreThan8K() {
+        val bomb = jpeg(64.0, 64.0).claiming(9000, 9000)
+        assertFailsWith<IllegalArgumentException> { decodeFrame(bomb, 0) }
+        assertFailsWith<IllegalArgumentException> { decodeFrame(bomb, 100) }
     }
 
     /** Red above blue, which shows if it comes out upside down. */

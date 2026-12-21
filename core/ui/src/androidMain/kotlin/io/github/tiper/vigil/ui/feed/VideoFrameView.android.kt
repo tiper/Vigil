@@ -163,6 +163,8 @@ private class DecoderOutput {
  * at the bottom, and the remembered picture shown while a camera loads kept them.
  */
 private suspend fun TextureView.bitmap(size: IntSize, output: DecoderOutput): Bitmap? {
+    // The size comes from the camera's parameter sets, which can claim anything.
+    if (!fitsPixelBudget(size.width, size.height)) return null
     val copied = output.copy(size)
     val path = if (copied != null) "PixelCopy" else "getBitmap"
     if (output.grabbedBy != path) {

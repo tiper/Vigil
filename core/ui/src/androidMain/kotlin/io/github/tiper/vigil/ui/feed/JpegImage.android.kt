@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 internal actual fun decodeJpeg(jpeg: ByteArray, longestSide: Int, ring: FrameRing<ImageBitmap>?): ImageBitmap {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size, bounds)
+    checkPixelBudget(bounds.outWidth, bounds.outHeight)
     val scale = sampleSize(maxOf(bounds.outWidth, bounds.outHeight), longestSide)
     // Half the memory, for a difference that doesn't show at this size.
     val config = if (longestSide in 1 until SMALL_PICTURE) Bitmap.Config.RGB_565 else Bitmap.Config.ARGB_8888
