@@ -12,15 +12,18 @@ import io.github.tiper.vigil.domain.model.Camera
 import io.github.tiper.vigil.domain.model.CameraSpeaker
 import io.github.tiper.vigil.domain.model.CameraStream
 import io.github.tiper.vigil.domain.model.Credentials
+import io.github.tiper.vigil.domain.model.HTTPS_PORT
 import io.github.tiper.vigil.domain.model.StreamSource
+import io.github.tiper.vigil.domain.model.isSecure
 import io.github.tiper.vigil.domain.model.stream
-import io.github.tiper.vigil.domain.model.urlHost
+import io.github.tiper.vigil.domain.model.webUrl
 import io.github.tiper.vigil.domain.repository.CameraSpeakerRepository
 import io.github.tiper.vigil.rtsp.RtspConnector
 import io.github.tiper.vigil.rtsp.ulawBytes
 import io.ktor.http.ContentType
 import io.ktor.http.HttpMethod
 import io.ktor.http.Url
+import io.ktor.http.isSecure
 import io.ktor.http.content.ByteArrayContent
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
@@ -132,14 +135,18 @@ internal class DefaultCameraSpeakerRepository(
     private suspend fun <T> quietly(ask: suspend () -> T): T? = catching { withTimeoutOrNull(PROBE_TIMEOUT) { ask() } }.getOrNull()
 
     internal companion object {
-        /** Where the camera's web interface could be: what it told us first, then the usual ports. */
+        /**
+         * Where the camera's web interface could be: what it told us first, then the usual ports.
+         * Only over HTTPS for a camera on HTTPS or RTSPS, as each is asked with its password.
+         */
         fun webInterfaces(camera: Camera): List<String> {
+            val secure = isSecure(camera.source.url)
             val known = listOfNotNull(camera.onvif?.deviceServiceUrl, camera.source.url.takeIf { it.startsWith("http", ignoreCase = true) })
+                .filter { !secure || isSecure(it) }
                 .mapNotNull { url -> runCatching { Url(url) }.getOrNull() }
             val host = known.firstOrNull()?.host ?: runCatching { Url(camera.source.url).host }.getOrNull() ?: return emptyList()
-            return (known.map { "http://${urlHost(it.host)}:${it.port}" } + USUAL_PORTS.map { "http://${urlHost(host)}:$it" })
-                .map { it.removeSuffix(":80") }
-                .distinct()
+            val usual = if (secure) listOf(HTTPS_PORT) else USUAL_PORTS
+            return (known.map { webUrl(it.host, it.port, it.protocol.isSecure()) } + usual.map { webUrl(host, it, secure) }).distinct()
         }
 
         /**

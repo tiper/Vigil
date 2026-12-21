@@ -79,6 +79,14 @@ class OnvifTest {
     }
 
     @Test
+    fun aServiceOfADeviceOnHttpsIsAskedOverHttpsToo() {
+        assertEquals(
+            "https://192.0.2.5/onvif/media",
+            OnvifClient.withHostOf("http://192.0.2.5/onvif/media", "https://192.0.2.5/onvif/device_service", keepPort = false),
+        )
+    }
+
+    @Test
     fun onlyWholeNumbersAreMotorSteps() {
         assertEquals(1300 to 350, OnvifClient.motorSteps(mapOf("x" to "1300", "y" to "350")))
         assertEquals(0 to 700, OnvifClient.motorSteps(mapOf("x" to "0", "y" to "700")))

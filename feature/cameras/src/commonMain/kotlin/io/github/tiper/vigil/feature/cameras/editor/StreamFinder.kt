@@ -52,6 +52,7 @@ import io.github.tiper.vigil.feature.cameras.resources.detect_not_found
 import io.github.tiper.vigil.feature.cameras.resources.detect_other_network
 import io.github.tiper.vigil.feature.cameras.resources.detect_refused
 import io.github.tiper.vigil.feature.cameras.resources.detect_unknown_host
+import io.github.tiper.vigil.feature.cameras.resources.detect_untrusted
 import io.github.tiper.vigil.feature.cameras.resources.detect_unreachable
 import io.github.tiper.vigil.feature.cameras.resources.detect_unsupported
 import io.github.tiper.vigil.feature.cameras.resources.detect_wrong_credentials
@@ -152,6 +153,7 @@ internal fun StreamFinder(state: CameraEditorUiState, viewModel: CameraEditorVie
             val otherNetwork = detection.network?.let { stringResource(Res.string.detect_other_network, it) }
             when (detection.failure) {
                 FeedFailure.UnknownHost -> ProblemText(stringResource(Res.string.detect_unknown_host))
+                FeedFailure.Untrusted -> ProblemText(stringResource(Res.string.detect_untrusted))
                 // Whatever refused may not be the camera, on a network this device isn't on.
                 FeedFailure.Refused -> {
                     ProblemText(stringResource(Res.string.detect_refused))

@@ -73,6 +73,7 @@
     <string name="detect_unreachable">Não foi possível contactar a câmara. Verifique o endereço IP e se este dispositivo está na mesma rede.</string>
     <string name="detect_other_network">Esta câmara está noutra rede (%1$s). Se lhe acede por VPN, verifique se a VPN está ligada e encaminha essa rede.</string>
     <string name="detect_refused">O endereço da câmara respondeu, mas recusou a ligação. Verifique a porta e se o RTSP está ativado na câmara.</string>
+    <string name="detect_untrusted">A câmara respondeu, mas este dispositivo não confia no seu certificado, por isso não foi pesquisada. Escolha "Outra / não está na lista", introduza o endereço completo da transmissão e guarde a câmara: ao abri-la, verá a impressão digital do certificado, para confiar nele.</string>
     <string name="detect_unknown_host">Não há nenhuma câmara com esse nome nesta rede. Verifique o nome ou use o endereço IP.</string>
     <string name="detect_unsupported">Esta câmara envia vídeo %1$s, que o Vigil ainda não reproduz. Na app ou nas definições da câmara, mude a transmissão para H.264.</string>
     <string name="detect_not_found">A câmara respondeu, mas o Vigil não encontrou a transmissão sozinho. De que marca é?</string>

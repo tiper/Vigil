@@ -166,4 +166,19 @@ class CameraSpeakerTest {
         )
         assertEquals(listOf("http://10.0.0.5:81", "http://10.0.0.5", "http://10.0.0.5:8080"), DefaultCameraSpeakerRepository.webInterfaces(onvif))
     }
+
+    @Test
+    fun aSecureCameraIsOnlyLookedForOverHttps() {
+        val secure = camera.copy(
+            source = StreamSource.Rtsp("rtsps://192.0.2.5:7441/live"),
+            onvif = OnvifBinding("http://192.0.2.5:81/onvif/device_service", "main", false),
+        )
+        assertEquals(listOf("https://192.0.2.5"), DefaultCameraSpeakerRepository.webInterfaces(secure))
+    }
+
+    @Test
+    fun aCameraOnHttpsKeepsItsOwnPort() {
+        val secure = camera.copy(source = StreamSource.Snapshot("https://192.0.2.5:8443/snap.jpg"))
+        assertEquals(listOf("https://192.0.2.5:8443", "https://192.0.2.5"), DefaultCameraSpeakerRepository.webInterfaces(secure))
+    }
 }
