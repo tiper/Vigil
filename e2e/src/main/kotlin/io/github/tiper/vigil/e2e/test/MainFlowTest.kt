@@ -7,6 +7,7 @@ import android.widget.EditText
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Direction
+import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiAutomatorTestScope
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
@@ -64,7 +65,13 @@ class MainFlowTest {
     fun addsACameraAndPlaysIt() = uiAutomator {
         device.executeShellCommand("pm clear $VIGIL")
         // With the dialogs off, one already up when the test began is waited out, unless it has gone.
-        if (device.hasObject(By.textEndsWith("isn't responding"))) onElementOrNull(5_000) { textAsString() == "Wait" }?.click()
+        if (device.hasObject(By.textEndsWith("isn't responding"))) {
+            try {
+                onElementOrNull(5_000) { textAsString() == "Wait" }?.click()
+            } catch (_: StaleObjectException) {
+                // It closed between finding Wait and tapping it.
+            }
+        }
         startApp(VIGIL)
 
         onElement(SLOW) { textAsString() == "Add camera" }.click()
