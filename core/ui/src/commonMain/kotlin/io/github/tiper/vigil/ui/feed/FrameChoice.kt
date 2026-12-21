@@ -138,6 +138,12 @@ internal class FrameChoice(private val smooth: Boolean, private val budgetFor: (
         close()
     }
 
+    /** No decoder for now, until one is [started] again: its share goes back, and none is spared meanwhile. */
+    fun stopped() {
+        blocks = 0
+        close()
+    }
+
     fun close() {
         share?.release()
         share = null

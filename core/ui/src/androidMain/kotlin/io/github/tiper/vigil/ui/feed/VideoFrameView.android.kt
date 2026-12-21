@@ -299,6 +299,7 @@ private suspend fun decode(
                                 // waiting, without retries, until a keyframe brings other parameter sets.
                                 if (!fitsPixelBudget(width, height)) {
                                     Log.w(TAG, "Refusing a ${width}x$height ${frame.codec} stream: over 8K")
+                                    choice.stopped()
                                     return@let
                                 }
                                 padded = runCatching { paddingBelow(frame.codec, sets[sets.size - 2]) > 0 }.getOrDefault(false)
