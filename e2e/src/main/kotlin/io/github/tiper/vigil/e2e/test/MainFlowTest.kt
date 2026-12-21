@@ -18,6 +18,7 @@ import java.io.File
 import kotlin.math.abs
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.ExternalResource
 import org.junit.rules.TestWatcher
 import org.junit.runner.Description
 
@@ -37,10 +38,33 @@ class MainFlowTest {
         }
     }
 
+    /**
+     * Keeps "isn't responding" dialogs about other apps off the screen while the test runs, then
+     * puts the device's setting back. A slow emulator that has just started often finds its own
+     * home screen too slow to answer, and the dialog saying so would cover Vigil.
+     */
+    @get:Rule
+    val quietOtherApps = object : ExternalResource() {
+        private val device get() = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+        private var before = "null"
+
+        override fun before() {
+            before = device.executeShellCommand("settings get global $HIDE_ERROR_DIALOGS").trim()
+            device.executeShellCommand("settings put global $HIDE_ERROR_DIALOGS 1")
+        }
+
+        override fun after() {
+            device.executeShellCommand(
+                if (before == "null") "settings delete global $HIDE_ERROR_DIALOGS" else "settings put global $HIDE_ERROR_DIALOGS $before",
+            )
+        }
+    }
+
     @Test
     fun addsACameraAndPlaysIt() = uiAutomator {
         device.executeShellCommand("pm clear $VIGIL")
-        quietOtherApps()
+        // With the dialogs off, one already up when the test began is waited out.
+        if (device.hasObject(By.textEndsWith("isn't responding"))) onElement { textAsString() == "Wait" }.click()
         startApp(VIGIL)
 
         onElement(SLOW) { textAsString() == "Add camera" }.click()
@@ -65,16 +89,6 @@ class MainFlowTest {
 
         pressBack()
         waitForLivePicture(tile().visibleBounds)
-    }
-
-    /**
-     * Keeps "isn't responding" dialogs about other apps off the screen. A slow emulator that has
-     * just started often finds its own home screen too slow to answer, and the dialog saying so
-     * would cover Vigil. Android then stops showing them, and one already up is waited out.
-     */
-    private fun UiAutomatorTestScope.quietOtherApps() {
-        device.executeShellCommand("settings put global hide_error_dialogs 1")
-        if (device.hasObject(By.textEndsWith("isn't responding"))) onElement { textAsString() == "Wait" }.click()
     }
 
     /** The camera's place in the grid, which also says when it's reconnecting or failed. */
@@ -138,5 +152,6 @@ class MainFlowTest {
         const val FULL_ADDRESS = "Enter the full stream address instead"
         /** Long enough for a slow emulator, with no hardware acceleration, to connect and decode. */
         const val SLOW = 30_000L
+        const val HIDE_ERROR_DIALOGS = "hide_error_dialogs"
     }
 }
