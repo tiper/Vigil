@@ -149,6 +149,10 @@ private class DcDecoder(private val data: ByteArray) {
         }
         val luma = components.first()
         if (luma !in scan) return null
+        // The limits the standard sets: past them a picture under MAX_PIXELS could still take
+        // hundreds of millions of blocks, and no sampling at all divides by zero.
+        if (scan.size > 4 || components.any { it.h !in 1..4 || it.v !in 1..4 }) return null
+        if (scan.size > 1 && scan.sumOf { it.h * it.v } > 10) return null
         val maxH = components.maxOf { it.h }
         val maxV = components.maxOf { it.v }
 
