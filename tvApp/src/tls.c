@@ -30,10 +30,16 @@ static int check(X509_STORE_CTX *store, void *unused) {
     return ok;
 }
 
+/* Without SSL_VERIFY_PEER OpenSSL finishes the handshake whatever check says, and RTSP sends the
+ * camera's password next. FFmpeg 9 asks for it by default and FFmpeg 7 didn't, so it's asked for
+ * here, whichever FFmpeg the app is built with. */
 SSL_CTX *__real_SSL_CTX_new(const SSL_METHOD *method);
 SSL_CTX *__wrap_SSL_CTX_new(const SSL_METHOD *method) {
     SSL_CTX *ctx = __real_SSL_CTX_new(method);
-    if (ctx) SSL_CTX_set_cert_verify_callback(ctx, check, NULL);
+    if (ctx) {
+        SSL_CTX_set_verify(ctx, SSL_VERIFY_PEER, NULL);
+        SSL_CTX_set_cert_verify_callback(ctx, check, NULL);
+    }
     return ctx;
 }
 

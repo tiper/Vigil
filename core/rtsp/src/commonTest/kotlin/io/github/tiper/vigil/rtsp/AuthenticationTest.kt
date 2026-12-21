@@ -31,6 +31,8 @@ class AuthenticationTest {
         assertTrue(Authenticator.forChallenges(both, "u", "p")!!.authorization("DESCRIBE", "rtsp://x/").startsWith("Digest"))
         assertEquals("Basic dTpw", Authenticator.forChallenges(listOf("""Basic realm="cam""""), "u", "p")!!.authorization("DESCRIBE", "rtsp://x/"))
         assertNull(Authenticator.forChallenges(listOf("Negotiate"), "u", "p"))
+        assertNull(httpAuthorization(listOf("""Basic realm="cam""""), "u", "p", "GET", "/", basic = false))
+        assertTrue(httpAuthorization(both, "u", "p", "GET", "/", basic = false)!!.startsWith("Digest"))
     }
 
     /** The example RFC 7616 gives for both algorithms, whose challenges differ in nothing else. */

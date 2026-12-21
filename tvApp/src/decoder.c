@@ -296,9 +296,10 @@ const Planes *decoder_frame(Decoder *d) {
 int decoder_status(Decoder *d) { return d ? d->status : DEC_FAILED; }
 int decoder_why(Decoder *d) { return d ? d->why : WHY_UNKNOWN; }
 
-/* Whether d still reads what c says: sync can change a camera's address or password. */
+/* Whether d still reads what c says: sync can change a camera's address, password or certificate. */
 int decoder_reads(const Decoder *d, const Camera *c) {
-    return !strcmp(d->cam.url, c->url) && !strcmp(d->cam.sub_url, c->sub_url);
+    return !strcmp(d->cam.url, c->url) && !strcmp(d->cam.sub_url, c->sub_url)
+        && !strcmp(d->cam.certificate, c->certificate);
 }
 
 const Meter *decoder_meter(Decoder *d) { return d ? &d->meter : NULL; }

@@ -8,18 +8,22 @@ internal fun interface Authenticator {
     fun authorization(method: String, uri: String): String
 
     companion object {
-        /** `null` if none of [challenges], `WWW-Authenticate` values, is a scheme Vigil supports. */
+        /**
+         * `null` if none of [challenges], `WWW-Authenticate` values, is a scheme Vigil supports, or
+         * only Basic is and [basic] is false.
+         */
         fun forChallenges(
             challenges: List<String>,
             username: String,
             password: String,
+            basic: Boolean = true,
             cnonce: () -> String = { Random.nextLong().toULong().toString(16) },
         ): Authenticator? {
             val offered = challenges.flatMap(::split)
             // Cameras that take more than one algorithm ask once for each, the one they'd rather have first.
             offered.filter { it.startsWith("Digest", ignoreCase = true) }
                 .firstNotNullOfOrNull { digest(it, username, password, cnonce) }?.let { return it }
-            if (offered.any { it.startsWith("Basic", ignoreCase = true) }) {
+            if (basic && offered.any { it.startsWith("Basic", ignoreCase = true) }) {
                 val token = Base64.encode("$username:$password".encodeToByteArray())
                 return Authenticator { _, _ -> "Basic $token" }
             }
@@ -116,6 +120,14 @@ fun digestAuthorization(challenge: String, username: String, password: String, m
     if (!challenge.trimStart().startsWith("Digest", ignoreCase = true)) return null
     return Authenticator.forChallenges(listOf(challenge.trimStart()), username, password)?.authorization(method, uri)
 }
+
+/**
+ * The `Authorization` that answers [challenges] (`WWW-Authenticate` values, each perhaps holding
+ * several) for [method] on [uri]: Digest when one is offered, and Basic only where [basic] allows,
+ * as it hands the password to whoever asked. `null` when none of them can be answered.
+ */
+fun httpAuthorization(challenges: List<String>, username: String, password: String, method: String, uri: String, basic: Boolean): String? =
+    Authenticator.forChallenges(challenges, username, password, basic)?.authorization(method, uri)
 
 /** Whether [digestAuthorization] can answer [challenge]. */
 fun isSupportedDigest(challenge: String): Boolean = Authenticator.isSupportedDigest(challenge)
