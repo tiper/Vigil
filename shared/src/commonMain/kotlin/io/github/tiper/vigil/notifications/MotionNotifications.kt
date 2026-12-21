@@ -15,7 +15,7 @@ import kotlinx.coroutines.sync.withLock
  * Starts motion detection and recording, while [allowed], and hands every event to [post], which shows a system notification
  * when Vigil isn't in front (the in-app banner covers the rest). While the app lock is on, events
  * come without their picture, which would show on the lock screen, and turning it on calls [removePictures]
- * for those already posted.
+ * for those already posted. The two never run at once.
  */
 internal fun AppGraph.forEachMotionEvent(
     allowed: Flow<Boolean> = flowOf(true),

@@ -11,39 +11,49 @@ import io.github.tiper.vigil.domain.catching
 internal actual fun createSecretStore(fallback: KeyValueStore): SecretStore {
     val keyring = runCatching { KeyringSecretStore(Keyring.create()) }.getOrElse {
         System.err.println("Vigil: no OS keyring available (${it.message}); storing passwords unencrypted.")
-        PlainSecretStore(fallback)
+        null
     }
     return NotedSecretStore(keyring, files = fallback)
 }
 
 /**
- * [keyring], with a note in [files] of each key it holds. A keyring answers alike for what it hasn't got
- * and for what it won't open: locked, its prompt refused, or out of reach so that the unencrypted files
- * stand in. The note tells the two apart, so that a PIN it won't open still locks, as on the phones.
- * Someone who can change Vigil's files can take the note away, as they could the keyring's entry.
+ * Secrets in [keyring], or unencrypted in [files] while it's out of reach (`null`), with a note in [files] of
+ * each key held. A keyring answers alike for what it hasn't got and for what it won't open, locked or its
+ * prompt refused; the note tells the two apart, so that a PIN it won't open still locks, as on the phones.
+ * The note is written after its secret and removed before it, so it never outlasts it: one left alone would
+ * keep Vigil locked for good. Someone who can change Vigil's files can take the note away, as they could the
+ * keyring's entry.
  */
-internal class NotedSecretStore(private val keyring: SecretStore, private val files: KeyValueStore) : SecretStore {
+internal class NotedSecretStore(private val keyring: SecretStore?, private val files: KeyValueStore) : SecretStore {
     private val unencrypted = PlainSecretStore(files)
 
-    override suspend fun lookUp(key: String): Secret = when (val secret = keyring.lookUp(key)) {
-        // Notes what an earlier version wrote before there were notes; a note that can't be written costs only that.
-        is Secret.Found -> secret.also { if (!isNoted(key)) catching { note(key) } }
-        Secret.Missing -> when {
-            !isNoted(key) -> Secret.Missing
-            // Written to the files while the keyring was out of reach.
-            else -> unencrypted.lookUp(key) as? Secret.Found ?: Secret.Unreadable
+    override suspend fun lookUp(key: String): Secret {
+        (keyring?.lookUp(key) as? Secret.Found)?.let { found ->
+            // Notes what an earlier version wrote before there were notes; a note that can't be written costs only that.
+            if (!isNoted(key)) catching { note(key) }
+            return found
         }
-        Secret.Unreadable -> secret
+        // The files hold what was written while the keyring was out of reach, by this version or an earlier one.
+        return unencrypted.lookUp(key).takeIf { it is Secret.Found }
+            ?: if (isNoted(key)) Secret.Unreadable else Secret.Missing
     }
 
     override suspend fun write(key: String, value: String) {
-        keyring.write(key, value)
-        note(key)
+        if (keyring == null) {
+            unencrypted.write(key, value)
+        } else {
+            keyring.write(key, value)
+            // An older copy in the files would otherwise be let in by whenever the keyring won't open.
+            catching { unencrypted.delete(key) }
+        }
+        // The secret is saved by now, and a PIN said not to be saved but in use would keep its owner out.
+        catching { note(key) }
     }
 
     override suspend fun delete(key: String) {
-        keyring.delete(key)
         files.delete(noteName(key))
+        keyring?.delete(key)
+        unencrypted.delete(key)
     }
 
     private suspend fun isNoted(key: String) = files.read(noteName(key)) != null

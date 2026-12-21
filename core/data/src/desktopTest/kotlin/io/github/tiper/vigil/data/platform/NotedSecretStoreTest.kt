@@ -2,6 +2,7 @@ package io.github.tiper.vigil.data.platform
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFails
 import kotlinx.coroutines.test.runTest
 
 class NotedSecretStoreTest {
@@ -23,6 +24,9 @@ class NotedSecretStoreTest {
         }
     }
     private val secrets = NotedSecretStore(keyring, files)
+
+    /** The same files, with the keyring out of reach. */
+    private val fallback = NotedSecretStore(keyring = null, files)
 
     @Test
     fun aSecretTheKeyringWontOpenIsUnreadable() = runTest {
@@ -60,14 +64,13 @@ class NotedSecretStoreTest {
     @Test
     fun aKeyringThatCantBeReachedStillLocks() = runTest {
         secrets.write("app-lock", "pin")
-        val fallback = NotedSecretStore(PlainSecretStore(files), files)
         assertEquals(Secret.Unreadable, fallback.lookUp("app-lock"))
     }
 
     /** A PIN set while the keyring was out of reach went to the files, where it's read once the keyring is back. */
     @Test
     fun aSecretWrittenWithoutTheKeyringIsReadWhenItsBack() = runTest {
-        NotedSecretStore(PlainSecretStore(files), files).write("app-lock", "pin")
+        fallback.write("app-lock", "pin")
         assertEquals(Secret.Found("pin"), secrets.lookUp("app-lock"))
     }
 
@@ -75,22 +78,64 @@ class NotedSecretStoreTest {
     @Test
     fun aNoteThatCantBeWrittenDoesntStopTheRead() = runTest {
         keyring.values["app-lock"] = "pin"
-        files.isFull = true
+        files.isReadOnly = true
+        assertEquals(Secret.Found("pin"), secrets.lookUp("app-lock"))
+    }
+
+    /** A PIN changed once the keyring was back mustn't leave the old one in the files, to be let in by. */
+    @Test
+    fun aChangedPinLeavesNoOldOneBehind() = runTest {
+        fallback.write("app-lock", "old")
+        secrets.write("app-lock", "new")
+        keyring.isOpen = false
+        assertEquals(Secret.Unreadable, secrets.lookUp("app-lock"))
+    }
+
+    /** Nor may a PIN removed once the keyring was back come back when it's out of reach again. */
+    @Test
+    fun aRemovedPinStaysRemovedWithoutTheKeyring() = runTest {
+        fallback.write("app-lock", "old")
+        secrets.delete("app-lock")
+        assertEquals(Secret.Missing, fallback.lookUp("app-lock"))
+    }
+
+    /** As with a PIN an earlier version wrote to the files, before there were notes. */
+    @Test
+    fun aSecretAnEarlierVersionWroteWithoutTheKeyringIsRead() = runTest {
+        files.values["secret.app-lock"] = "pin"
+        assertEquals(Secret.Found("pin"), secrets.lookUp("app-lock"))
+    }
+
+    /** A PIN saved is saved, whatever becomes of its note: a PIN said not to be saved but in use would keep its owner out. */
+    @Test
+    fun aNoteThatCantBeWrittenDoesntStopTheWrite() = runTest {
+        files.isReadOnly = true
+        secrets.write("app-lock", "pin")
+        assertEquals(Secret.Found("pin"), secrets.lookUp("app-lock"))
+    }
+
+    /** A note left without its PIN would keep Vigil locked for good, so a note that can't go keeps the PIN too. */
+    @Test
+    fun aNoteThatCantBeRemovedKeepsItsSecret() = runTest {
+        secrets.write("app-lock", "pin")
+        files.isReadOnly = true
+        assertFails { secrets.delete("app-lock") }
         assertEquals(Secret.Found("pin"), secrets.lookUp("app-lock"))
     }
 
     private class MapStore : KeyValueStore {
         val values = mutableMapOf<String, String>()
-        var isFull = false
+        var isReadOnly = false
 
         override suspend fun read(key: String) = values[key]
 
         override suspend fun write(key: String, value: String) {
-            check(!isFull) { "no room" }
+            check(!isReadOnly) { "read-only" }
             values[key] = value
         }
 
         override suspend fun delete(key: String) {
+            check(!isReadOnly) { "read-only" }
             values -= key
         }
     }

@@ -55,7 +55,9 @@ fun AppGraph.startMotionNotifications(context: Application, activity: Class<*>, 
     val manager = context.getSystemService(NotificationManager::class.java)
     val screens = context.screensInSight()
     val allowed = combine(screens, observeViewSettings().map { it.watchInBackground }) { inSight, watch -> inSight > 0 || watch }
-    forEachMotionEvent(allowed = allowed.lingering(), removePictures = { manager.cancelMotionNotifications() }) { event ->
+    // The cameras notified of by this process: Android may not list one just posted yet.
+    val posted = mutableSetOf<String>()
+    forEachMotionEvent(allowed = allowed.lingering(), removePictures = { manager.cancelMotionNotifications(posted) }) { event ->
         if (!smallPicture.worthNotifying(event, inFront = isInForeground(), onScreen = screens.value > 0) || !manager.areNotificationsEnabled()) return@forEachMotionEvent
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             manager.createNotificationChannel(
@@ -86,12 +88,15 @@ fun AppGraph.startMotionNotifications(context: Application, activity: Class<*>, 
             .build()
         // One notification per camera; a newer event replaces the older one.
         manager.notify(event.cameraId.value, MOTION_ID, notification)
+        posted += event.cameraId.value
     }
 }
 
-/** The background services' notifications have no tag. */
-private fun NotificationManager.cancelMotionNotifications() =
-    activeNotifications.filter { it.id == MOTION_ID && it.tag != null }.forEach { cancel(it.tag, it.id) }
+/** Those [posted] and any left from before, which Android lists; the background services' notifications have no tag. */
+private fun NotificationManager.cancelMotionNotifications(posted: MutableSet<String>) {
+    (posted + activeNotifications.filter { it.id == MOTION_ID && it.tag != null }.map { it.tag }).forEach { cancel(it, MOTION_ID) }
+    posted.clear()
+}
 
 @Suppress("DEPRECATION")
 private fun notificationBuilder(context: Context): Notification.Builder =
