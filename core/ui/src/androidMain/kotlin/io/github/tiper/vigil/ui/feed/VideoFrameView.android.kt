@@ -294,9 +294,13 @@ private suspend fun decode(
                                 codec?.let { FeedJournal.shared.record(FeedEvent.DecoderReleased(it.name, pictured)); it.release() }
                                 codec = null
                                 val (width, height) = pictureSize(frame.codec, sets[sets.size - 2])
-                                // Refused before a decoder is set up: one that fails to start for it
-                                // would also leave every camera without low-latency decoding.
-                                checkPixelBudget(width, height)
+                                // Refused before a decoder is set up: one that fails to start for it would
+                                // also leave every camera without low-latency decoding. No decoder means
+                                // waiting, without retries, until a keyframe brings other parameter sets.
+                                if (!fitsPixelBudget(width, height)) {
+                                    Log.w(TAG, "Refusing a ${width}x$height ${frame.codec} stream: over 8K")
+                                    return@let
+                                }
                                 padded = runCatching { paddingBelow(frame.codec, sets[sets.size - 2]) > 0 }.getOrDefault(false)
                                 // Broken parameter sets give no size: the decoder may still find it, once it's running.
                                 if (width > 0 && height > 0) onSize(width, height)
