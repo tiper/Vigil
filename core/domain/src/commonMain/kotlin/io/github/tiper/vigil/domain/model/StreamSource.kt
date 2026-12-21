@@ -35,4 +35,4 @@ fun StreamSource.withoutProtectTls(): StreamSource {
     return StreamSource.Rtsp("rtsp://${match.groupValues[1]}:7447/${match.groupValues[2]}")
 }
 
-private val PROTECT_URL = Regex("""rtsps://([^/:]+):7441/([^?]*)\?(?:.*&)?enableSrtp(?:[=&].*)?""", RegexOption.IGNORE_CASE)
+private val PROTECT_URL = Regex("""rtsps://([^/:]+):7441/([^?]*)\?(?:.*&)?enableSrtp(?:[=&#].*)?""", RegexOption.IGNORE_CASE)

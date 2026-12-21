@@ -119,4 +119,10 @@ class SaveCameraUseCaseTest {
         val result = saveCamera(params(source = StreamSource.Rtsp("rtsps://192.0.2.1:7441/live")))
         assertEquals(StreamSource.Rtsp("rtsps://192.0.2.1:7441/live"), (result as SaveCameraUseCase.Result.Saved).camera.source)
     }
+
+    @Test
+    fun aProtectAddressWithAFragmentBecomesThePlainOne() = runTest {
+        val result = saveCamera(params(source = StreamSource.Rtsp("rtsps://192.0.2.1:7441/AbCd1234?enableSrtp#view")))
+        assertEquals(StreamSource.Rtsp("rtsp://192.0.2.1:7447/AbCd1234"), (result as SaveCameraUseCase.Result.Saved).camera.source)
+    }
 }
