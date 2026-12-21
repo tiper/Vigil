@@ -20,7 +20,10 @@ import kotlinx.io.readByteArray
  * @param parameterSets any the session description already gave (VPS, SPS, PPS).
  */
 internal class VideoDepacketizer(private val codec: VideoCodec = VideoCodec.H264, parameterSets: List<ByteArray> = emptyList()) {
-    /** The newest parameter sets of each type: a stream can use several PPS. */
+    /**
+     * The newest parameter sets of each type: a stream can use several PPS. They count towards the
+     * picture they came in, so each type holds at most one picture's worth.
+     */
     private val known = parameterSets.groupBy(codec::typeOf).toMutableMap()
     private val nals = ArrayList<ByteArray>()
     private var fragment: Buffer? = null
@@ -111,7 +114,7 @@ internal class VideoDepacketizer(private val codec: VideoCodec = VideoCodec.H264
 
     /** A piece of one NAL unit; [header] has the start and end bits, [nalHeader] writes the unit's header. */
     private inline fun fragmented(packet: ByteArray, header: Int, from: Int, end: Int, nalHeader: Buffer.() -> Unit) {
-        if (header and 0x80 != 0) fragment = Buffer().apply(nalHeader)
+        if (header and 0x80 != 0) fragment = Buffer().apply(nalHeader).takeIf { claim(it.size.toInt()) }
         val unit = fragment ?: return
         if (!claim(end - from)) return
         unit.write(packet, from, end)

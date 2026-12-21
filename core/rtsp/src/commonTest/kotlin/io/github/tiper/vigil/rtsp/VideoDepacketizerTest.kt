@@ -99,6 +99,13 @@ class VideoDepacketizerTest {
     }
 
     @Test
+    fun countsTheHeaderOfAUnitRebuiltFromFragments() {
+        val depacketizer = VideoDepacketizer(parameterSets = listOf(SPS, PPS))
+        assertEquals(1, rtp.frame(0, listOf(idr(8 * 1024 * 1024)), maxPayload = 60_000).flatMap(depacketizer::push).size)
+        assertTrue(rtp.frame(3000, listOf(idr(8 * 1024 * 1024 + 1)), maxPayload = 60_000).flatMap(depacketizer::push).isEmpty())
+    }
+
+    @Test
     fun dropsAPictureOfTooManyPieces() {
         // Tiny units cost few bytes, but each still takes room to keep.
         val depacketizer = VideoDepacketizer(parameterSets = listOf(SPS, PPS))
