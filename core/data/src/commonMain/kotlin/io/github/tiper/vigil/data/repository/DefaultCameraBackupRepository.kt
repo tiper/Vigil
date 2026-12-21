@@ -37,8 +37,8 @@ internal class DefaultCameraBackupRepository(
         if (parsed.format != FORMAT) throw InvalidBackupException("Not a Vigil camera list")
         if (parsed.version > VERSION) throw InvalidBackupException("Made by a newer Vigil")
         val imported = parsed.cameras.filter { it.name.isNotBlank() && it.url.isNotBlank() }
-        // Ids name files and keys, so only the shape Vigil makes is taken; any other means the file was altered.
-        if (imported.any { Uuid.parseHexDashOrNull(it.id) == null }) throw InvalidBackupException("A camera's id isn't one Vigil made")
+        // Ids name files and keys and are compared as text, so only the spelling Vigil makes is taken; any other means the file was altered.
+        if (imported.any { Uuid.parseHexDashOrNull(it.id)?.toString() != it.id }) throw InvalidBackupException("A camera's id isn't one Vigil made")
         cameras.saveAll(imported.map { it.toDomain() })
         return imported.size
     }

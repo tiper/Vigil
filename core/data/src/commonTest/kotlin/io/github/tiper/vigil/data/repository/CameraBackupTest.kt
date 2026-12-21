@@ -92,7 +92,7 @@ class CameraBackupTest {
     @Test
     fun refusesCamerasWithIdsVigilDoesntMake() = runTest {
         val restored = Cameras(garage)
-        for (id in listOf("../evil", "garage", "$GARAGE/../x", "")) {
+        for (id in listOf("../evil", "garage", "$GARAGE/../x", "", GARAGE.uppercase())) {
             val backup = """{"format": "vigil-cameras", "version": 1, "cameras": [
                 {"id": "$GARAGE", "name": "Garage", "protocol": "mjpeg", "url": "http://192.0.2.6/video"},
                 {"id": "$id", "name": "Evil", "protocol": "mjpeg", "url": "http://192.0.2.7/video"}]}"""
