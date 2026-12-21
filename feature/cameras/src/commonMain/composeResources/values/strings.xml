@@ -158,6 +158,7 @@
     <string name="scanning">Looking for cameras on this network…</string>
     <string name="no_devices_title">No cameras found</string>
     <string name="already_added">Already added</string>
+    <string name="needs_activation">Not activated: give it a password on its web page first</string>
     <string name="no_devices_found">Check that the camera is on and on the same network as this device. If it is, turn on ONVIF in the camera's own app, or enter its address.</string>
     <string name="discovery_unsupported_title">Enter the address</string>
     <string name="discovery_unsupported">Browsers can't search the network. Enter the camera's address instead.</string>
