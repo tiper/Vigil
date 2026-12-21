@@ -12,6 +12,7 @@ import io.github.tiper.vigil.data.network.otherNetwork
 import io.github.tiper.vigil.data.platform.IoDispatcher
 import io.github.tiper.vigil.data.remote.CameraHttpDataSource
 import io.github.tiper.vigil.data.remote.CameraHttpException
+import io.github.tiper.vigil.data.remote.CameraReplyTooLargeException
 import io.github.tiper.vigil.data.rtsp.rtspConnector
 import io.github.tiper.vigil.data.rtsp.rtspPlaybackUrl
 import io.github.tiper.vigil.data.rtsp.rtspClient
@@ -315,6 +316,7 @@ internal class DefaultCameraFeedRepository(
             503 -> FeedFailure.Busy
             else -> FeedFailure.Dropped
         }
+        is CameraReplyTooLargeException -> FeedFailure.Dropped
         // An address the client won't take.
         is IllegalArgumentException -> FeedFailure.Unsupported
         is PictureWatch.Stalled -> FeedFailure.Dropped

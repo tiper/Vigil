@@ -1,6 +1,7 @@
 package io.github.tiper.vigil.data.repository
 
 import io.github.tiper.vigil.data.remote.CameraHttpException
+import io.github.tiper.vigil.data.remote.CameraReplyTooLargeException
 import io.github.tiper.vigil.data.remote.CameraUnreachableException
 import io.github.tiper.vigil.domain.diagnostics.FeedEvent
 import io.github.tiper.vigil.domain.diagnostics.FeedJournal
@@ -78,6 +79,7 @@ internal class FeedWatch(
     private fun Throwable.described(): String = when (this) {
         is RtspException -> "RTSP"
         is CameraHttpException -> "HTTP $status"
+        is CameraReplyTooLargeException -> "over $limit bytes"
         is CameraUnreachableException -> cause?.described() ?: "unreachable"
         is DefaultCameraFeedRepository.NetworkMoved -> "another network"
         else -> cause(this)
