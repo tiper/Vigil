@@ -4,6 +4,8 @@ import io.github.tiper.vigil.video.VideoFrame
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class PixelBudgetTest {
@@ -27,6 +29,23 @@ class PixelBudgetTest {
         assertEquals(30000 to 30000, frame.biggestPicture())
         assertEquals(1280 to 720, VideoFrame(listOf(sps720p, pps, idr), timestamp = 0, isKeyframe = true).biggestPicture())
     }
+
+    @Test
+    fun aKeyframeWhoseLaterSpsGrowsPastTheBudgetIsCheckedAgain() {
+        val sets = ParameterSets()
+        assertNotNull(sets.changed(keyframe(sps720p, sps720p)))
+        assertNotNull(sets.changed(keyframe(sps720p, sps30000)))
+    }
+
+    @Test
+    fun aStreamRefusedForALaterSpsComesBackWhenThatSpsShrinks() {
+        val sets = ParameterSets()
+        assertNotNull(sets.changed(keyframe(sps720p, sps30000)))
+        assertNotNull(sets.changed(keyframe(sps720p, sps720p)))
+        assertNull(sets.changed(keyframe(sps720p, sps720p)))
+    }
+
+    private fun keyframe(vararg sps: ByteArray) = VideoFrame(sps.toList() + listOf(pps, idr), timestamp = 0, isKeyframe = true)
 
     private val sps720p = hex("6742c01fd9005005bb011000000300100000030140f1832480")
 

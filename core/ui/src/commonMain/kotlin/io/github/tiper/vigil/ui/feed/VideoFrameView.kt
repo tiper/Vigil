@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.IntSize
 import io.github.tiper.vigil.domain.model.PictureOrientation
 import io.github.tiper.vigil.video.VideoFrame
+import io.github.tiper.vigil.video.isParameterSet
 import io.github.tiper.vigil.video.pictureSize
 import io.github.tiper.vigil.video.sps
 import io.github.tiper.vigil.video.typeOf
@@ -90,12 +91,15 @@ internal fun VideoFrame.biggestPicture(): Pair<Int, Int> =
 internal class ParameterSets {
     private var current: List<ByteArray>? = null
 
-    /** The keyframe's parameter sets ([VideoFrame.parameterSets]) when they differ from the last ones, otherwise `null`. */
+    /** The keyframe's [VideoFrame.parameterSets] when any parameter set it carries differs from the last keyframe's, otherwise `null`. */
     fun changed(frame: VideoFrame): List<ByteArray>? {
         if (!frame.isKeyframe) return null
         val sets = frame.parameterSets ?: return null
-        current?.let { old -> if (old.size == sets.size && old.indices.all { old[it].contentEquals(sets[it]) }) return null }
-        return sets.also { current = it }
+        // Not just the first of each: the decoder is given them all, and any SPS can be over 8K.
+        val all = frame.nals.filter(frame.codec::isParameterSet)
+        current?.let { old -> if (old.size == all.size && old.indices.all { old[it].contentEquals(all[it]) }) return null }
+        current = all
+        return sets
     }
 
     /** Forgets the last parameter sets, so the next keyframe starts a new decoder. */
