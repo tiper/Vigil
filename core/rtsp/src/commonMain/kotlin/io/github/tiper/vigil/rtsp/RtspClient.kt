@@ -25,15 +25,19 @@ import kotlinx.coroutines.withTimeoutOrNull
  * authentication; credentials can also be part of [url].
  *
  * @param clock what tells how long the camera has said nothing; tests pass their own.
+ * @param shownPath [url]'s path and query as the log shows them, with `{user}` and `{password}` for
+ * any sign-in in them, as the shared stream paths have it; `null` for one that can't be shown, which
+ * the log shows as `<stream>`.
  */
 class RtspClient(
     url: String,
     username: String? = null,
     password: String? = null,
     private val connector: RtspConnector,
-    private val timeout: Duration = 10.seconds,
+    private val timeout: Duration = DEFAULT_TIMEOUT,
     private val certificate: String? = null,
     private val clock: TimeSource = TimeSource.Monotonic,
+    private val shownPath: String? = null,
 ) {
     private val address = RtspUrl.parse(url)
     private val username = username ?: address.username
@@ -514,7 +518,7 @@ class RtspClient(
         ): RtspMessage.Response {
             var sequence = 0
             send(method, uri, *headers, body = body) { sequence = it }
-            log { "-> $method $uri${if (authenticator != null) " (signed in)" else ""}" }
+            log { "-> $method ${shown(uri)}${if (authenticator != null) " (signed in)" else ""}" }
             var skipped = 0
             val response = withTimeoutOrNull(wait) {
                 var response: RtspMessage.Response? = null
@@ -532,16 +536,26 @@ class RtspClient(
             return response
         }
 
-        /** The status, and the headers that explain a refusal or a stream, without anything secret. */
+        /**
+         * The status, and the headers that explain a refusal or a stream, without anything secret.
+         * Its addresses are shown against the base it gives, as the next requests will be.
+         */
         private fun RtspMessage.Response.summary() = buildString {
+            val base = header("Content-Base") ?: header("Content-Location") ?: base
             append("<- $status $reason")
             headers("WWW-Authenticate").takeIf { it.isNotEmpty() }?.let { append(", sign-in: " + it.joinToString { it.substringBefore(' ') }) }
-            listOf("Public", "Content-Base", "Content-Type", "Transport", "Session").forEach { name -> header(name)?.let { append(", $name: $it") } }
+            listOf("Public", "Content-Base", "Content-Type", "Transport", "Session").forEach { name ->
+                header(name)?.let { append(", $name: ${if (name == "Content-Base") shown(it, base) else it}") }
+            }
             if (body.isNotEmpty()) {
                 append(", body ${body.length} chars")
-                body.lineSequence().filter { it.startsWith("m=") || it.startsWith("a=rtpmap") || it.startsWith("a=control") }.forEach { append("\n   $it") }
+                body.lineSequence().filter { it.startsWith("m=") || it.startsWith("a=rtpmap") || it.startsWith(CONTROL) }.forEach {
+                    append("\n   ${if (it.startsWith(CONTROL)) CONTROL + shown(it.removePrefix(CONTROL), base) else it}")
+                }
             }
         }
+
+        private fun shown(uri: String, base: String = this.base) = shownAddress(uri, address, shownPath, base)
 
         /** Sends a request without waiting for its answer, which can come at once: [numbered] is told its CSeq before. */
         private suspend fun send(method: String, uri: String, vararg headers: Pair<String, String>, body: String = "", numbered: (Int) -> Unit = {}) {
@@ -563,13 +577,19 @@ class RtspClient(
 
         private fun resolve(control: String?): String = when {
             control.isNullOrEmpty() || control == "*" -> base
-            control.startsWith("rtsp://", ignoreCase = true) || control.startsWith("rtsps://", ignoreCase = true) -> control
+            RtspUrl.isAddress(control) -> control
             else -> base.trimEnd('/') + "/" + control
         }
+    }
+
+    companion object {
+        val DEFAULT_TIMEOUT = 10.seconds
     }
 }
 
 private val VIDEO_TIMEOUT = 20.seconds
+
+private const val CONTROL = "a=control:"
 
 /** Answers to DESCRIBE that OPTIONS won't change; asking again would be one more sign-in refused. */
 private val CLEAR_REFUSALS = setOf(401, 403, 404)

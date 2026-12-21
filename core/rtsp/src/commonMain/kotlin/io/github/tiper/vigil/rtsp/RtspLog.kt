@@ -2,9 +2,11 @@ package io.github.tiper.vigil.rtsp
 
 /**
  * Where the RTSP client says what it's doing, for a log the user can send when a camera won't
- * play. The app sets [sink]. Sign-ins never reach it: not the Authorization header, not the user
- * name and password before an address's host, and not the client's own ones wherever an address
- * holds them, as they are or percent-encoded, as a camera that takes them in its path or query has them.
+ * play. The app sets [sink]. Sign-ins never reach it: the client writes its addresses without them,
+ * and never writes the Authorization header. In case the camera's own text holds them, the user name
+ * and password before an address's host go too, and so do the client's own ones, as they are or
+ * percent-encoded: a long one wherever a line holds it, a short one only as a field's or a path
+ * part's whole value.
  */
 object RtspLog {
     var sink: ((String) -> Unit)? = null
@@ -17,9 +19,15 @@ object RtspLog {
         // user name and password before a host. Where they overlap, as a user name that a password
         // goes on from, or a password that runs past another sign-in's `@`, they go as one.
         val signIns = USER_INFO.findAll(line).map { it.range.first + 2..it.range.last }.toSet()
+        // The client's own placeholders, as `{user}`, stay even when a sign-in is one of their words,
+        // unless it's spelled with their braces, and so may be one the camera echoes. Not a field's
+        // name before one, which may be anything the camera wrote.
+        val placeholders = PLACEHOLDER.findAll(line).map { it.range }.toList()
         val found = (secrets.filterNotNull().filter { it.isNotEmpty() }.flatMap { secret ->
             val pattern = pattern(secret)
+            val kept = if ('{' in secret || '}' in secret) emptyList() else placeholders
             generateSequence(pattern.find(line)) { pattern.find(line, it.range.first + 1) }.map { it.range }
+                .filterNot { range -> kept.any { range.first >= it.first && range.last <= it.last } }
         } + signIns).sortedBy { it.first }
         val hidden = StringBuilder(line.length)
         var start = 0
@@ -62,6 +70,9 @@ object RtspLog {
         }
         return Regex(if (secret.length >= MIN_SECRET) chars else "(?<=[=/])$chars(?=[_&;/?#\\s]|,\\s|$)")
     }
+
+    /** A placeholder for a sign-in, as the client writes it in an address. */
+    private val PLACEHOLDER = Regex("""\{(?:user|password)\}""")
 
     /** Shorter ones, however they're spelled, are likely parts of the message itself. */
     private const val MIN_SECRET = 3

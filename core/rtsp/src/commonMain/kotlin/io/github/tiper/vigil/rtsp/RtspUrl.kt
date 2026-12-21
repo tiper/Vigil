@@ -10,8 +10,22 @@ internal class RtspUrl private constructor(
     val username: String?,
     val password: String?,
 ) {
+    /** The scheme, host and port, without the path. */
+    val origin: String get() = "${if (secure) SECURE_SCHEME else SCHEME}$authority"
+
     /** The address as requests carry it: credentials go in the Authorization header instead. */
-    override fun toString(): String = "${if (secure) SECURE_SCHEME else SCHEME}$authority$path"
+    override fun toString(): String = origin + path
+
+    /** Whether this address is on the same server as [other]. */
+    fun isOn(other: RtspUrl): Boolean = secure == other.secure && host.equals(other.host, ignoreCase = true) && port == other.port
+
+    /**
+     * What this address's path goes on with past [base]'s, a part of it at a time, on the same
+     * server; `null` if it isn't one that does, as one with a query of its own.
+     */
+    fun pathAfter(base: RtspUrl): String? =
+        path.takeIf { isOn(base) && it.startsWith(base.path) }?.removePrefix(base.path)
+            ?.takeIf { (it.isEmpty() || it.startsWith('/') || base.path.endsWith('/')) && '?' !in it }
 
     companion object {
         const val DEFAULT_PORT = 554
@@ -19,10 +33,13 @@ internal class RtspUrl private constructor(
         private const val SCHEME = "rtsp://"
         private const val SECURE_SCHEME = "rtsps://"
 
+        /** Whether [url] is an RTSP address, rather than a part of one. */
+        fun isAddress(url: String): Boolean = url.startsWith(SCHEME, ignoreCase = true) || url.startsWith(SECURE_SCHEME, ignoreCase = true)
+
         /** @throws IllegalArgumentException if [url] isn't an RTSP address. */
         fun parse(url: String): RtspUrl {
+            require(isAddress(url)) { "Not an RTSP address" }
             val secure = url.startsWith(SECURE_SCHEME, ignoreCase = true)
-            require(secure || url.startsWith(SCHEME, ignoreCase = true)) { "Not an RTSP address" }
             val rest = url.substring((if (secure) SECURE_SCHEME else SCHEME).length)
             val authorityEnd = rest.indexOfAny(charArrayOf('/', '?')).let { if (it < 0) rest.length else it }
             val path = rest.substring(authorityEnd).ifEmpty { "/" }

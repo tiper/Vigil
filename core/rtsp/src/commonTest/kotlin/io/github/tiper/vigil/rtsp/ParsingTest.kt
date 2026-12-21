@@ -37,6 +37,19 @@ class ParsingTest {
     }
 
     @Test
+    fun anAddressGoesOnFromAnotherOnlyOnTheSameServer() {
+        val base = RtspUrl.parse("rtsp://cam.local/live?pwd=x")
+        assertEquals("/track1", RtspUrl.parse("rtsp://admin:x@CAM.local:554/live?pwd=x/track1").pathAfter(base))
+        assertEquals("", RtspUrl.parse("rtsp://cam.local/live?pwd=x").pathAfter(base))
+        assertNull(RtspUrl.parse("rtsp://cam.local/live/track1").pathAfter(base))
+        assertNull(RtspUrl.parse("rtsp://cam.local/live?pwd=xy").pathAfter(base))
+        assertEquals("track1", RtspUrl.parse("rtsp://cam.local/live/track1").pathAfter(RtspUrl.parse("rtsp://cam.local/live/")))
+        assertNull(RtspUrl.parse("rtsp://cam.local:8554/live?pwd=x").pathAfter(base))
+        assertNull(RtspUrl.parse("rtsps://cam.local/live?pwd=x").pathAfter(base))
+        assertNull(RtspUrl.parse("rtsp://198.51.100.7/live?pwd=x").pathAfter(base))
+    }
+
+    @Test
     fun findsTheH264TrackInSdp() {
         val sdp = listOf(
             "v=0", "o=- 0 0 IN IP4 127.0.0.1", "s=Camera", "t=0 0", "a=control:*",

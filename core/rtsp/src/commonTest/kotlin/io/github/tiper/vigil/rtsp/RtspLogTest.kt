@@ -16,6 +16,16 @@ class RtspLogTest {
     }
 
     @Test
+    fun theClientsPlaceholdersStayWhenTheSignInIsTheirWord() {
+        assertEquals("-> DESCRIBE rtsp://192.0.2.5/live?<hidden>={user}&pwd={password}", logged("user", "password", message = "-> DESCRIBE rtsp://192.0.2.5/live?user={user}&pwd={password}"))
+        // Only the placeholder itself stays: a field's name before it may be anything the camera wrote.
+        assertEquals("Session: <hidden>={user}", logged("operator", "EchoSecret42", message = "Session: EchoSecret42={user}"))
+        assertEquals("Session: <hidden>, pwd=<hidden>", logged("user", "password", message = "Session: user, pwd=password"))
+        // A sign-in that's itself spelled as one isn't taken for the client's.
+        assertEquals("a=control:<hidden>", logged("operator", "{user}", message = "a=control:{user}"))
+    }
+
+    @Test
     fun aShortPasswordGoesFromItsFieldButTheWordsStay() {
         assertEquals(
             "-> DESCRIBE rtsp://192.0.2.5/user=<hidden>_password=<hidden>_channel=1?pwd=<hidden>&ch=ab1",

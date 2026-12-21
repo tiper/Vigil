@@ -49,7 +49,7 @@ fun rtspPath(address: String): String? {
     return (if (path.startsWith('?')) "/$path" else path).takeIf { it.length > 1 }
 }
 
-private fun String.percentDecoded(): String = runCatching {
+internal fun String.percentDecoded(): String = runCatching {
     if ('%' !in this) return this
     val bytes = ArrayList<Byte>(length)
     var i = 0

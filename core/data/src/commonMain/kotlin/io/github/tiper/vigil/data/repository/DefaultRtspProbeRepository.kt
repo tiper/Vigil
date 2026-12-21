@@ -9,6 +9,7 @@ import io.github.tiper.vigil.data.network.deviceAddresses
 import io.github.tiper.vigil.data.network.otherNetwork
 import io.github.tiper.vigil.data.platform.IoDispatcher
 import io.github.tiper.vigil.data.rtsp.playsRtsp
+import io.github.tiper.vigil.data.rtsp.rtspClient
 import io.github.tiper.vigil.data.rtsp.tryOut
 import io.github.tiper.vigil.domain.diagnostics.Diagnostics
 import io.github.tiper.vigil.domain.model.Credentials
@@ -17,7 +18,6 @@ import io.github.tiper.vigil.domain.model.RtspProbeResult
 import io.github.tiper.vigil.domain.model.StreamTrial
 import io.github.tiper.vigil.domain.repository.RtspProbeRepository
 import io.github.tiper.vigil.domain.service.KeyframeDecoder
-import io.github.tiper.vigil.rtsp.RtspClient
 import io.github.tiper.vigil.rtsp.RtspConnector
 import io.github.tiper.vigil.rtsp.RtspProbe
 import kotlin.time.Duration.Companion.seconds
@@ -39,7 +39,7 @@ internal class DefaultRtspProbeRepository(
     override val isPlayable: Boolean get() = playsRtsp
 
     override suspend fun probe(url: String, credentials: Credentials?): RtspProbeResult {
-        val client = RtspClient(url, credentials?.username, credentials?.password, checkNotNull(connector), timeout = 5.seconds)
+        val client = rtspClient(url, credentials, checkNotNull(connector), timeout = 5.seconds)
         return try {
             when (val probe = withContext(ioDispatcher) { client.probe() }) {
                 is RtspProbe.Video -> RtspProbeResult.Video(probe.codec, probe.width, probe.height)
@@ -61,7 +61,7 @@ internal class DefaultRtspProbeRepository(
 
     override suspend fun tryOut(url: String, credentials: Credentials?): StreamTrial? {
         // Shorter than the wait for a first picture, so that only a camera that's there runs that out.
-        val client = RtspClient(url, credentials?.username, credentials?.password, checkNotNull(connector), timeout = 8.seconds)
+        val client = rtspClient(url, credentials, checkNotNull(connector), timeout = 8.seconds)
         return withContext(ioDispatcher) { client.tryOut(keyframes) }
             .also { if (it !is StreamTrial.Played) Diagnostics.note("probe", "A stream didn't play: $it") }
     }
