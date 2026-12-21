@@ -94,8 +94,8 @@ class CameraBackupTest {
         val restored = Cameras(garage)
         for (id in listOf("../evil", "garage", "$GARAGE/../x", "")) {
             val backup = """{"format": "vigil-cameras", "version": 1, "cameras": [
-                {"id": "$GARAGE", "name": "Garage", "protocol": "mjpeg", "url": "http://10.0.0.6/new"},
-                {"id": "$id", "name": "Evil", "protocol": "mjpeg", "url": "http://10.0.0.7/video"}]}"""
+                {"id": "$GARAGE", "name": "Garage", "protocol": "mjpeg", "url": "http://192.0.2.6/video"},
+                {"id": "$id", "name": "Evil", "protocol": "mjpeg", "url": "http://192.0.2.7/video"}]}"""
 
             assertFailsWith<InvalidBackupException>(id) { backups(restored).import(backup) }
         }
