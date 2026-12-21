@@ -63,8 +63,8 @@ class MainFlowTest {
     @Test
     fun addsACameraAndPlaysIt() = uiAutomator {
         device.executeShellCommand("pm clear $VIGIL")
-        // With the dialogs off, one already up when the test began is waited out.
-        if (device.hasObject(By.textEndsWith("isn't responding"))) onElement { textAsString() == "Wait" }.click()
+        // With the dialogs off, one already up when the test began is waited out, unless it has gone.
+        if (device.hasObject(By.textEndsWith("isn't responding"))) onElementOrNull(5_000) { textAsString() == "Wait" }?.click()
         startApp(VIGIL)
 
         onElement(SLOW) { textAsString() == "Add camera" }.click()
