@@ -33,7 +33,9 @@ class SpsInfo(
                     r.bits(1)
                     r.se()
                     r.se()
-                    repeat(r.ue()) { r.se() }
+                    // At most 255 by the standard. Billions would read on past the end until the bit
+                    // count overflows and the read throws.
+                    repeat(r.ue().coerceAtMost(255)) { r.se() }
                 }
             }
             r.ue() // max_num_ref_frames

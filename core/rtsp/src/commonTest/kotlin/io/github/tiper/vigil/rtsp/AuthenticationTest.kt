@@ -5,6 +5,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
 
 class AuthenticationTest {
     @Test
@@ -85,5 +87,13 @@ class AuthenticationTest {
         val header = Authenticator.forChallenges(listOf("""Digest realm="cam", nonce="n""""), """a"b\c""", "p")!!.authorization("DESCRIBE", "rtsp://x/")
         assertTrue("""username="a\"b\\c", realm="cam"""" in header, header)
         assertTrue(Md5.hex("""${Md5.hex("""a"b\c:cam:p""")}:n:${Md5.hex("DESCRIBE:rtsp://x/")}""") in header, header)
+    }
+
+    @Test
+    fun aLongWordInAHeaderIsReadQuickly() {
+        // A word with no "=" after it was tried from each of its letters in turn: minutes, for this one.
+        val start = TimeSource.Monotonic.markNow()
+        assertEquals(mapOf("realm" to "cam"), Authenticator.parameters("a".repeat(100_000) + " realm=cam"))
+        assertTrue(start.elapsedNow() < 5.seconds, "took ${start.elapsedNow()}")
     }
 }

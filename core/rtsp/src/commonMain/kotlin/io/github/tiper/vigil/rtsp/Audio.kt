@@ -40,7 +40,9 @@ internal class AudioTrack(val control: String?, val encoding: Encoding, val form
             val rtpmap = lines.firstOrNull { it.startsWith("a=rtpmap:$payloadType ") }?.substringAfter(' ')?.split('/')
             val name = rtpmap?.getOrNull(0)?.uppercase() ?: STATIC[payloadType] ?: return null
             val rate = rtpmap?.getOrNull(1)?.toIntOrNull() ?: 8000
-            val channels = rtpmap?.getOrNull(2)?.toIntOrNull() ?: 1
+            val channelCount = rtpmap?.getOrNull(2)?.toIntOrNull()
+            if (channelCount != null && channelCount !in 1..MAX_CHANNELS) return null
+            val channels = channelCount ?: 1
             val fmtp = lines.firstOrNull { it.startsWith("a=fmtp:$payloadType ") }?.substringAfter(' ')
                 ?.split(';')?.mapNotNull { it.trim().split('=', limit = 2).takeIf { kv -> kv.size == 2 } }
                 ?.associate { (key, value) -> key.lowercase() to value.trim() }
@@ -49,22 +51,33 @@ internal class AudioTrack(val control: String?, val encoding: Encoding, val form
                 "PCMU" -> AudioTrack(control, Encoding.Pcmu, AudioFormat.Pcm16(rate, channels))
                 "PCMA" -> AudioTrack(control, Encoding.Pcma, AudioFormat.Pcm16(rate, channels))
                 "L16" -> AudioTrack(control, Encoding.L16, AudioFormat.Pcm16(rate, channels))
-                "OPUS" -> AudioTrack(control, Encoding.Opus, AudioFormat.Opus(rtpmap?.getOrNull(2)?.toIntOrNull() ?: 2))
+                "OPUS" -> AudioTrack(control, Encoding.Opus, AudioFormat.Opus(channelCount ?: 2))
                 "MPEG4-GENERIC" -> {
                     if (fmtp["mode"]?.equals("AAC-hbr", ignoreCase = true) != true) return null
                     val config = fmtp["config"]?.hexToBytes() ?: return null
                     val sizeLength = fmtp["sizelength"]?.toIntOrNull() ?: 13
                     val indexLength = fmtp["indexlength"]?.toIntOrNull() ?: 3
+                    val indexDeltaLength = fmtp["indexdeltalength"]?.toIntOrNull() ?: indexLength
+                    if (listOf(sizeLength, indexLength, indexDeltaLength).any { it !in 0..MAX_AAC_FIELD }) return null
                     AudioTrack(
                         control,
                         Encoding.Aac,
                         AudioFormat.Aac(rate, channels, config),
-                        AacPacking(sizeLength, indexLength, fmtp["indexdeltalength"]?.toIntOrNull() ?: indexLength),
+                        AacPacking(sizeLength, indexLength, indexDeltaLength),
                     )
                 }
                 else -> null
             }
         }
+
+        /** 7.1 sound, more than any camera sends, and the most a FLAC frame (the browser's sound) carries. */
+        private const val MAX_CHANNELS = 8
+
+        /**
+         * The longest AU-header field: as long as the 16-bit length of all the headers. A longer
+         * size could read as negative and make the frame's copy throw.
+         */
+        private const val MAX_AAC_FIELD = 16
 
         /** Payload types that need no rtpmap. */
         private val STATIC = mapOf(0 to "PCMU", 8 to "PCMA")

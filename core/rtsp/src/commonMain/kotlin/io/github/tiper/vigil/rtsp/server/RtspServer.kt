@@ -396,20 +396,21 @@ class RtspServer(
         }
 
         private suspend fun setUp(cseq: String?, track: String, wanted: String) {
-            val channels = INTERLEAVED.find(wanted)?.groupValues
+            // A channel is one byte of the interleaved header; INTERLEAVED refuses more than three digits.
+            val channels = INTERLEAVED.find(wanted)?.groupValues?.drop(1)?.map(String::toInt)?.takeIf { it.all { channel -> channel <= 255 } }
             when {
                 // Only over the RTSP connection. Viewers that ask for UDP first try this next.
                 channels == null || "RTP/AVP/TCP" !in wanted -> return respond(cseq, 461)
-                track == VIDEO -> videoChannel = channels[1].toInt()
-                track == AUDIO && sound != null -> audioChannel = channels[1].toInt()
-                track == SPEAKER && speaker != null -> speakerChannel = channels[1].toInt()
+                track == VIDEO -> videoChannel = channels[0]
+                track == AUDIO && sound != null -> audioChannel = channels[0]
+                track == SPEAKER && speaker != null -> speakerChannel = channels[0]
                 else -> return respond(cseq, 404)
             }
             val id = session ?: Random.nextLong().toULong().toString(16).also { session = it }
             respond(
                 cseq,
                 200,
-                "Transport" to "RTP/AVP/TCP;unicast;interleaved=${channels[1]}-${channels[2]}",
+                "Transport" to "RTP/AVP/TCP;unicast;interleaved=${channels[0]}-${channels[1]}",
                 "Session" to "$id;timeout=${SESSION_TIMEOUT.inWholeSeconds}",
             )
         }
@@ -540,7 +541,7 @@ class RtspServer(
         private const val IDLE = -1L
         private val STARTING_TIMEOUT = 5.seconds
         private val REPORT_EVERY = 5.seconds
-        private val INTERLEAVED = Regex("interleaved=(\\d+)-(\\d+)")
+        private val INTERLEAVED = Regex("interleaved=(\\d{1,3})-(\\d{1,3})(?!\\d)")
 
         private val REASONS = mapOf(
             200 to "OK",

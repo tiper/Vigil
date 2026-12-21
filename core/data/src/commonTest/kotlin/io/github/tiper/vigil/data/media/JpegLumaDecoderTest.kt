@@ -135,6 +135,15 @@ class JpegLumaDecoderTest {
     fun cropsBlocksPastTheImageEdge() = assertBlocks(odd, 7, 4)
 
     @Test
+    fun aPictureTooBigForAnyCameraIsLeftOut() {
+        // 65535×65535 would take a grid of 270 MB, all of it over padding the file doesn't have.
+        val huge = c420.copyOf()
+        val frame = (0 until huge.size - 1).first { huge[it] == 0xFF.toByte() && huge[it + 1] == 0xC0.toByte() }
+        for (at in frame + 5..frame + 8) huge[at] = 0xFF.toByte() // height, then width, two bytes each
+        assertNull(decoder.decode(huge))
+    }
+
+    @Test
     fun readsPastBlocksWithDetail() {
         // Detail that averages out over each block, coded with long and short codes alike.
         val frame = assertNotNullFrame(textured)

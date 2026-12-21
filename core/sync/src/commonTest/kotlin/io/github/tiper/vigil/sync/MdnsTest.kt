@@ -2,6 +2,7 @@ package io.github.tiper.vigil.sync
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class MdnsTest {
@@ -37,5 +38,16 @@ class MdnsTest {
             2, 't'.code.toByte(), 'v'.code.toByte(), 0xC0.toByte(), 12,
         )
         assertEquals(Mdns.Ptr("_vigil._tcp.local", 120, "tv._vigil._tcp.local"), Mdns.parse(bytes)!!.records.single())
+    }
+
+    @Test
+    fun aNameLongerThanDnsAllowsIsNotRead() {
+        // 31 pointers, each to a label just before the last, spell a name of 31 × 63 letters.
+        val label = listOf(63.toByte()) + List(63) { 'a'.code.toByte() }
+        fun pointer(offset: Int) = listOf((0xC0 or (offset shr 8)).toByte(), offset.toByte())
+        // After the 12-byte header, link n sits at 12 + 66n and points at the next one.
+        val chain = (1..31).flatMap { next -> label + pointer(12 + next * 66) }
+        val bytes = byteArrayOf(0, 0, 0x84.toByte(), 0, 0, 1, 0, 0, 0, 0, 0, 0) + chain + label + byteArrayOf(0, 0, 1, 0, 1)
+        assertNull(Mdns.parse(bytes))
     }
 }

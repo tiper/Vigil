@@ -94,7 +94,8 @@ internal fun interface Authenticator {
         /** A scheme's name: a word with another and an `=` after it, where its parameters start. */
         private val SCHEME = Regex("""(?:^|,)\s*([A-Za-z][A-Za-z0-9-]*)\s+(?=[A-Za-z0-9_-]+\s*=)""")
 
-        private val PARAMETER = Regex("""([A-Za-z0-9_-]+)\s*=\s*(?:"([^"]*)"|([^,\s]*))""")
+        // A key starts a word: tried from inside one too, a long word with no `=` takes quadratic time.
+        private val PARAMETER = Regex("""(?<![A-Za-z0-9_-])([A-Za-z0-9_-]+)\s*=\s*(?:"([^"]*)"|([^,\s]*))""")
 
         /** `key="value", key=value, …`, where quoted values may contain commas. */
         internal fun parameters(text: String): Map<String, String> {

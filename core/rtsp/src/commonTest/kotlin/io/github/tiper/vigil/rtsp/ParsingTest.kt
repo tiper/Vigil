@@ -71,4 +71,11 @@ class ParsingTest {
         assertEquals("JPEG", videoCodec("m=video 0 RTP/AVP 26\r\n"))
         assertEquals(null, videoCodec("m=audio 0 RTP/AVP 0\r\n"))
     }
+
+    @Test
+    fun aPayloadTypeThatIsNotANumberNamesNoCodec() {
+        // Taken as a pattern, "9." would match the 96 below, and "(" would not compile.
+        assertNull(videoCodec("m=video 0 RTP/AVP 9.\r\na=rtpmap:96 H265/90000\r\n"))
+        assertNull(videoCodec("m=video 0 RTP/AVP (\r\na=rtpmap:96 H265/90000\r\n"))
+    }
 }
