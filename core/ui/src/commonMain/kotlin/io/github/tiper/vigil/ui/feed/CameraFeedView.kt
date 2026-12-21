@@ -211,7 +211,7 @@ fun CameraFeedView(
                 if (shown != null) {
                     val failure = if (content.certificate == null) FeedFailure.NewCertificate else FeedFailure.ChangedCertificate
                     FeedProblem(failure, trying = false, onRetry = null, onEdit, shown, onTrust)
-                } else PlatformVideoPlayer(content.url, content.certificate, orientation, zoom, playerSound, pictureSource, onShowing = { showing = true }, onUntrusted = { refused = it }, Modifier.fillMaxSize())
+                } else PlatformVideoPlayer(content.url, content.certificate, orientation, zoom, playerSound?.silentWhileCovered(), pictureSource, onShowing = { showing = true }, onUntrusted = { refused = it }, Modifier.fillMaxSize())
             }
             FeedContent.Video -> if (onScreen) {
                 VideoFrameView(

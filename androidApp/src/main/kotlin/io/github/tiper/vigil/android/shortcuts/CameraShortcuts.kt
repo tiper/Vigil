@@ -31,6 +31,12 @@ object CameraShortcuts {
                     runCatching {
                         shortcuts.dynamicShortcuts = cameras.take(shortcuts.maxShortcutCountPerActivity.coerceAtMost(MAX_SHORTCUTS))
                             .mapIndexed { rank, camera -> camera.toShortcut(context, rank) }
+                        // Pinned ones stay on the home screen whatever the list says, so they lose their names instead.
+                        val names = cameras.associate { it.id.value to it.name }
+                        val hidden = context.getString(R.string.shortcut_hidden)
+                        shortcuts.updateShortcuts(
+                            shortcuts.pinnedShortcuts.map { ShortcutInfo.Builder(context, it.id).setShortLabel(names[it.id] ?: hidden).build() },
+                        )
                     }
                 }
         }

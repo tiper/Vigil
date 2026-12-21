@@ -13,7 +13,7 @@ import kotlinx.coroutines.withContext
 import javax.sound.sampled.AudioFormat as PlatformAudioFormat
 
 @Composable
-actual fun AudioPlayer(audio: Flow<AudioChunk>) {
+internal actual fun PlatformAudioPlayer(audio: Flow<AudioChunk>) {
     LaunchedEffect(audio) { withContext(Dispatchers.IO) { Speaker().use { speaker -> audio.collect(speaker::play) } } }
 }
 

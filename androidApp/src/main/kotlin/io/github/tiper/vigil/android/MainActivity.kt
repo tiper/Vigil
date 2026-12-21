@@ -3,6 +3,7 @@ package io.github.tiper.vigil.android
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -32,8 +33,16 @@ class MainActivity : ComponentActivity() {
 
     /** With the app lock on, the app switcher mustn't show what the lock is hiding. */
     private fun hidePreviewWhileLocked(graph: AppGraph) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
-        lifecycleScope.launch { graph.appLock.isEnabled.collect { setRecentsScreenshotEnabled(!it) } }
+        lifecycleScope.launch {
+            graph.appLock.isEnabled.collect { locked ->
+                when {
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> setRecentsScreenshotEnabled(!locked)
+                    // Older Android has only this, which stops screenshots of Vigil too.
+                    locked -> window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                    else -> window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                }
+            }
+        }
     }
 
     override fun onStart() {

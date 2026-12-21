@@ -7,6 +7,7 @@ import androidx.compose.ui.Modifier
 import io.github.tiper.vigil.core.ui.resources.Res
 import io.github.tiper.vigil.core.ui.resources.feed_rtsp_unsupported
 import io.github.tiper.vigil.domain.model.PictureOrientation
+import io.github.tiper.vigil.ui.window.LocalCovered
 import org.jetbrains.compose.resources.stringResource
 
 /**
@@ -38,6 +39,10 @@ internal expect fun PlatformVideoPlayer(
  * @param onAvailable called once the player finds a sound track; may be called from any thread.
  */
 data class PlayerSound(val on: Boolean, val onAvailable: () -> Unit)
+
+/** Off under the app lock's cover, as [AudioPlayer] is. */
+@Composable
+internal fun PlayerSound.silentWhileCovered(): PlayerSound = if (LocalCovered.current) copy(on = false) else this
 
 @Composable
 internal fun UnsupportedPlayback(modifier: Modifier = Modifier) {
