@@ -2,6 +2,9 @@
 # Checks a crash fix before anything is pushed: what it may touch, how big it is, and that it adds a test.
 # Usage: crash-guard.sh <base-ref>, from the repository, with the fix committed on HEAD.
 set -euo pipefail
+# Names are bytes. In a UTF-8 locale, grep takes a name that isn't valid UTF-8 for binary and says
+# "binary file matches" on stderr instead of printing it, so a denied file would pass.
+export LC_ALL=C
 base="$1"
 
 # Code that keeps cameras' passwords, talks to the network, syncs devices, locks the app or writes
