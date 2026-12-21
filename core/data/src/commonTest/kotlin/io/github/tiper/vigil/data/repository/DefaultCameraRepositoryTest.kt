@@ -81,18 +81,21 @@ class DefaultCameraRepositoryTest {
 
     @Test
     fun importingABackupWritesOnce() = runTest {
+        // Backups only take ids of the shape Vigil makes.
+        val front = "1d6b8f3a-52e4-4c07-b9a1-7e3f0d2c6b58"
+        val garage = "c4a92e17-0b6d-4f38-8e5c-93d1a7f2b046"
         val backup = DefaultCameraBackupRepository(repository, json)
-        repository.saveAll(listOf(camera("front"), camera("garage")))
+        repository.saveAll(listOf(camera(front), camera(garage, name = "Garage")))
         val exported = backup.export()
-        repository.delete(CameraId("front"))
-        repository.save(camera("garage", name = "Old name"))
+        repository.delete(CameraId(front))
+        repository.save(camera(garage, name = "Old name"))
         val before = files.writes.getValue("cameras.json")
 
         assertEquals(2, backup.import(exported))
 
         assertEquals(before + 1, files.writes["cameras.json"])
-        assertEquals(listOf("garage", "front"), repository.observeCameras().first().map { it.id.value })
-        assertEquals("garage", repository.observeCamera(CameraId("garage")).first()?.name)
+        assertEquals(listOf(garage, front), repository.observeCameras().first().map { it.id.value })
+        assertEquals("Garage", repository.observeCamera(CameraId(garage)).first()?.name)
     }
 
     @Test
