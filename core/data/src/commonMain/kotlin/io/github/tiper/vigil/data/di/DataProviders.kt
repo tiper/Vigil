@@ -11,7 +11,9 @@ import io.github.tiper.vigil.data.media.MediaLibrary
 import io.github.tiper.vigil.data.media.createMediaLibrary
 import io.github.tiper.vigil.data.network.NetworkChanges
 import io.github.tiper.vigil.data.network.networkChanges
+import io.github.tiper.vigil.data.onvif.MulticastLock
 import io.github.tiper.vigil.data.onvif.ServiceFinder
+import io.github.tiper.vigil.data.onvif.multicastLock
 import io.github.tiper.vigil.data.onvif.serviceFinder
 import io.github.tiper.vigil.data.platform.IoDispatcher
 import io.github.tiper.vigil.data.platform.KeyValueStore
@@ -77,6 +79,10 @@ object DataProviders {
     @Provides
     @SingleIn(AppScope::class)
     private fun provideServiceFinder(context: PlatformContext): ServiceFinder = serviceFinder(context)
+
+    @Provides
+    @SingleIn(AppScope::class)
+    private fun provideMulticastLock(context: PlatformContext): MulticastLock = multicastLock(context)
 
     @Provides
     @SingleIn(AppScope::class)
