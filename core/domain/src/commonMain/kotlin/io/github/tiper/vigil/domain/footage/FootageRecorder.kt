@@ -200,8 +200,12 @@ class FootageRecorder(
 
         /** Keeps the last [PRE_ROLL] or a little more, always from where playing can start. */
         private fun hold(entry: Held) {
-            // Without another keyframe it would only grow: start again from the next one.
-            if (held.firstOrNull()?.let { entry.time - it.time > KEYFRAME_GAP } == true) held.clear()
+            // Without another keyframe it would only grow: keep from a recent one, or start again from the next.
+            val recent = entry.time - KEYFRAME_GAP
+            if (held.firstOrNull()?.let { it.time < recent } == true) {
+                val keep = held.indexOfFirst { it.startsCleanly && it.time >= recent }
+                repeat(if (keep < 0) held.size else keep) { held.removeFirst() }
+            }
             if (held.isEmpty() && !entry.startsCleanly) return
             held.addLast(entry)
             if (!entry.startsCleanly) return

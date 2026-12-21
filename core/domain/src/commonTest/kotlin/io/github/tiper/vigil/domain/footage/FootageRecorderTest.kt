@@ -117,6 +117,15 @@ class FootageRecorderTest {
     }
 
     @Test
+    fun aCameraWithLongGapsBetweenKeyframesKeepsTheLatestOneHeld() = runTest {
+        recorder(RecordingMode.Motion)
+        (0..61).forEach { send(it, keyframe = it % 59 == 0) }
+        motion(62)
+        send(62, keyframe = false)
+        assertEquals(epoch + 59.seconds, footage.tapes.single().start, "the keyframe at 59 is still recent")
+    }
+
+    @Test
     fun onMotionNothingIsRecordedUntilSomethingMoves() = runTest {
         recorder(RecordingMode.Motion)
         (0..30).forEach { send(it) }
