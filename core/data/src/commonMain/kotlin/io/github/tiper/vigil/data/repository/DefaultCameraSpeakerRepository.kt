@@ -137,10 +137,11 @@ internal class DefaultCameraSpeakerRepository(
     internal companion object {
         /**
          * Where the camera's web interface could be: what it told us first, then the usual ports.
-         * Only over HTTPS for a camera on HTTPS or RTSPS, as each is asked with its password.
+         * Only over HTTPS for a camera on HTTPS or RTSPS, or found over ONVIF on HTTPS even where it
+         * then named a plain stream, as each is asked with its password.
          */
         fun webInterfaces(camera: Camera): List<String> {
-            val secure = isSecure(camera.source.url)
+            val secure = isSecure(camera.source.url) || camera.onvif?.deviceServiceUrl?.let(::isSecure) == true
             val known = listOfNotNull(camera.onvif?.deviceServiceUrl, camera.source.url.takeIf { it.startsWith("http", ignoreCase = true) })
                 .filter { !secure || isSecure(it) }
                 .mapNotNull { url -> runCatching { Url(url) }.getOrNull() }

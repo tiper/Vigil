@@ -181,4 +181,13 @@ class CameraSpeakerTest {
         val secure = camera.copy(source = StreamSource.Snapshot("https://192.0.2.5:8443/snap.jpg"))
         assertEquals(listOf("https://192.0.2.5:8443", "https://192.0.2.5"), DefaultCameraSpeakerRepository.webInterfaces(secure))
     }
+
+    @Test
+    fun aCameraFoundOverHttpsOnvifIsOnlyLookedForOverHttps() {
+        val found = camera.copy(
+            source = StreamSource.Rtsp("rtsp://192.0.2.5:554/stream1"),
+            onvif = OnvifBinding("https://192.0.2.5:8443/onvif/device_service", "main", false),
+        )
+        assertEquals(listOf("https://192.0.2.5:8443", "https://192.0.2.5"), DefaultCameraSpeakerRepository.webInterfaces(found))
+    }
 }
