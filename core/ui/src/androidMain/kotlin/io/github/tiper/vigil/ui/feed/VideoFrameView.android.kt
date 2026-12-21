@@ -163,7 +163,7 @@ private class DecoderOutput {
  * at the bottom, and the remembered picture shown while a camera loads kept them.
  */
 private suspend fun TextureView.bitmap(size: IntSize, output: DecoderOutput): Bitmap? {
-    // The size comes from the camera's parameter sets, which can claim anything.
+    // Parameter sets too broken to read here leave the size to the decoder, which isn't checked when it starts.
     if (!fitsPixelBudget(size.width, size.height)) return null
     val copied = output.copy(size)
     val path = if (copied != null) "PixelCopy" else "getBitmap"
@@ -294,6 +294,9 @@ private suspend fun decode(
                                 codec?.let { FeedJournal.shared.record(FeedEvent.DecoderReleased(it.name, pictured)); it.release() }
                                 codec = null
                                 val (width, height) = pictureSize(frame.codec, sets[sets.size - 2])
+                                // Refused before a decoder is set up: one that fails to start for it
+                                // would also leave every camera without low-latency decoding.
+                                checkPixelBudget(width, height)
                                 padded = runCatching { paddingBelow(frame.codec, sets[sets.size - 2]) > 0 }.getOrDefault(false)
                                 // Broken parameter sets give no size: the decoder may still find it, once it's running.
                                 if (width > 0 && height > 0) onSize(width, height)
