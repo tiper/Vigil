@@ -6,4 +6,4 @@ import kotlinx.coroutines.flow.Flow
 
 /** RTSP reaches this platform through a player (the relay), so no sound arrives here. */
 @Composable
-actual fun AudioPlayer(audio: Flow<AudioChunk>) = Unit
+internal actual fun PlatformAudioPlayer(audio: Flow<AudioChunk>) = Unit

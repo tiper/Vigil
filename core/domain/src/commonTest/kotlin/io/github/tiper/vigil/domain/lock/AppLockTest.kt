@@ -38,6 +38,29 @@ class AppLockTest {
     }
 
     @Test
+    fun turningTheLockOnIsTold() = runTest {
+        val turnedOn = mutableListOf<Unit>()
+        backgroundScope.launch { lock.turnedOn.collect(turnedOn::add) }
+        runCurrent()
+        assertEquals(0, turnedOn.size, "no PIN yet")
+
+        pins.pin.value = "1234"
+        runCurrent()
+        pins.pin.value = "5678"
+        runCurrent()
+        assertEquals(1, turnedOn.size, "a new PIN is no new lock")
+    }
+
+    @Test
+    fun aLockThatWasOnAtTheStartIsntTurnedOn() = runTest {
+        pins.pin.value = "1234"
+        val turnedOn = mutableListOf<Unit>()
+        backgroundScope.launch { lock.turnedOn.collect(turnedOn::add) }
+        runCurrent()
+        assertEquals(0, turnedOn.size)
+    }
+
+    @Test
     fun locksAgainAfterTimeAway() = runTest {
         pins.pin.value = "1234"
         lock.unlockedByDevice()

@@ -44,7 +44,7 @@ import platform.posix.memcpy
 
 @OptIn(ExperimentalForeignApi::class)
 @Composable
-actual fun AudioPlayer(audio: Flow<AudioChunk>) {
+internal actual fun PlatformAudioPlayer(audio: Flow<AudioChunk>) {
     LaunchedEffect(audio) {
         // Plays with the ringer switch on silent too, as a video app would.
         AVAudioSession.sharedInstance().setCategory(AVAudioSessionCategoryPlayback, null)

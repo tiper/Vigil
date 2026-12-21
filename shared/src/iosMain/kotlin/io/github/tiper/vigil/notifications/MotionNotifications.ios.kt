@@ -27,7 +27,14 @@ const val CAMERA_ID_KEY = "cameraId"
 
 /** Starts motion detection, notifying while Vigil is in the background (for as long as iOS lets it run). */
 fun AppGraph.startMotionNotifications() {
-    forEachMotionEvent { event ->
+    // Motion is all Vigil notifies of; one just added may not be delivered yet.
+    val removePictures = {
+        UNUserNotificationCenter.currentNotificationCenter().run {
+            removeAllPendingNotificationRequests()
+            removeAllDeliveredNotifications()
+        }
+    }
+    forEachMotionEvent(removePictures = removePictures) { event ->
         val active = withContext(Dispatchers.Main) {
             UIApplication.sharedApplication.applicationState == UIApplicationState.UIApplicationStateActive
         }

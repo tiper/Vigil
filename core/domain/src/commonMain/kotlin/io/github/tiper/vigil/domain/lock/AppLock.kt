@@ -13,7 +13,11 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -47,6 +51,9 @@ class AppLock internal constructor(private val repository: AppLockRepository, pr
     val state: StateFlow<State> = _state.asStateFlow()
 
     val isEnabled: Flow<Boolean> get() = repository.observeEnabled()
+
+    /** Each time the lock is turned on, so what was shown without it can be taken away; not for one already on at the start. */
+    val turnedOn: Flow<Unit> get() = isEnabled.distinctUntilChanged().drop(1).filter { it }.map { }
 
     private var hiddenAt: TimeMark? = null
     /** `null` until read. */

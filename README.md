@@ -65,7 +65,7 @@ Vigil aims to run on old hardware, so an old phone or tablet can become a camera
   - In the app: a banner with the picture that triggered it. Swipe it away, or tap it for the camera.
   - The Events tab counts what's new: filter by camera or by what was seen, grouped by day, with what keeps happening at one camera in one row that says how often and from when to when, swipe to delete with undo, and page through the pictures full screen to zoom in or save one. Up to 200 stay across launches; new ones take the place of the oldest from the camera with the most.
   - A video of each event, turned on per camera: about 20 seconds, starting just before the motion or sound, saved with your recordings. Play it from the event, which opens the timeline at that moment instead where it was being recorded; deleting the event deletes its video too. It keeps Vigil connected to the camera, and browsers can't record.
-  - Android and iOS: a system notification with the picture while Vigil is in the background. Tapping it opens the camera. With the app lock on, notifications leave the picture out.
+  - Android and iOS: a system notification with the picture while Vigil is in the background. Tapping it opens the camera. With the app lock on, notifications leave the picture out, and turning it on takes away the ones already posted.
   - Android: Android stops idle apps, so to keep alerts coming turn on *Watch with Vigil closed* in Settings. A foreground service keeps cameras with motion detection or recording on connected, with a notification that shows it, and comes back after a restart. It uses more battery, so it's off by default. iOS has no such thing, so alerts there stop soon after leaving Vigil.
   - Desktop: a tray notification while no Vigil window has focus.
   - Web: in-app only.
@@ -74,7 +74,7 @@ Vigil aims to run on old hardware, so an old phone or tablet can become a camera
 - Tapping an alert opens its camera full screen, on every platform. Turning alerts on for a camera also turns on *Watch with Vigil closed* on Android, so they still arrive with the app shut.
 - Areas to ignore: paint over the parts of a camera's picture that move by themselves, like trees or a busy road. For cameras Vigil watches itself; cameras that report their own detections set this in the camera.
 - Quiet hours: motion is still logged, without alerts.
-- Android: the launcher's menu on Vigil's icon opens the first cameras, and the app lock hides them.
+- Android: the launcher's menu on Vigil's icon opens the first cameras, and the app lock hides them; shortcuts pinned to the home screen stay, called Camera.
 - Home-screen widgets, with the latest picture from your cameras. Tap a picture to open that camera full screen:
   - Android: one widget shows up to four cameras, and a button on it takes new pictures now. Android also asks for new ones every half hour, and Vigil takes them every few minutes while it's on screen or watching with Vigil closed, and when you leave it.
   - iOS 17 and later: one camera per widget, chosen by editing the widget. iOS doesn't let a widget reach a camera, so the pictures are the ones Vigil took while it was running: every few minutes, and when you leave it.

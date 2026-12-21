@@ -39,6 +39,9 @@ const val EXTRA_CAMERA_ID = "io.github.tiper.vigil.CAMERA_ID"
 
 private const val CHANNEL_ID = "motion"
 
+/** The id of every motion notification; its tag says which camera it's about. */
+private const val MOTION_ID = 0
+
 /**
  * Starts motion detection, notifying while no Vigil screen is visible, or of other cameras than the one in
  * a small window. Tapping a notification
@@ -52,7 +55,9 @@ fun AppGraph.startMotionNotifications(context: Application, activity: Class<*>, 
     val manager = context.getSystemService(NotificationManager::class.java)
     val screens = context.screensInSight()
     val allowed = combine(screens, observeViewSettings().map { it.watchInBackground }) { inSight, watch -> inSight > 0 || watch }
-    forEachMotionEvent(allowed = allowed.lingering()) { event ->
+    // The cameras notified of by this process: Android may not list one just posted yet.
+    val posted = mutableSetOf<String>()
+    forEachMotionEvent(allowed = allowed.lingering(), removePictures = { manager.cancelMotionNotifications(posted) }) { event ->
         if (!smallPicture.worthNotifying(event, inFront = isInForeground(), onScreen = screens.value > 0) || !manager.areNotificationsEnabled()) return@forEachMotionEvent
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             manager.createNotificationChannel(
@@ -82,8 +87,15 @@ fun AppGraph.startMotionNotifications(context: Application, activity: Class<*>, 
             .apply { if (picture != null) setLargeIcon(picture).setStyle(Notification.BigPictureStyle().bigPicture(picture)) }
             .build()
         // One notification per camera; a newer event replaces the older one.
-        manager.notify(event.cameraId.value, 0, notification)
+        manager.notify(event.cameraId.value, MOTION_ID, notification)
+        posted += event.cameraId.value
     }
+}
+
+/** Those [posted] and any left from before, which Android lists; the background services' notifications have no tag. */
+private fun NotificationManager.cancelMotionNotifications(posted: MutableSet<String>) {
+    (posted + activeNotifications.filter { it.id == MOTION_ID && it.tag != null }.map { it.tag }).forEach { cancel(it, MOTION_ID) }
+    posted.clear()
 }
 
 @Suppress("DEPRECATION")

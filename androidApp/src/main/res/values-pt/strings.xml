@@ -8,6 +8,7 @@
         <item quantity="one">%d câmara</item>
         <item quantity="other">%d câmaras</item>
     </plurals>
+    <string name="shortcut_hidden">Câmara</string>
     <string name="widget_name">Câmaras</string>
     <string name="widget_description">A imagem mais recente de até quatro câmaras. Toque numa para a abrir.</string>
     <string name="widget_refresh">Atualizar</string>

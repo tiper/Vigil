@@ -9,6 +9,7 @@
         <item quantity="one">%d camera</item>
         <item quantity="other">%d cameras</item>
     </plurals>
+    <string name="shortcut_hidden">Camera</string>
     <string name="widget_name">Cameras</string>
     <string name="widget_description">The latest picture from up to four cameras. Tap one to open it.</string>
     <string name="widget_refresh">Refresh</string>
