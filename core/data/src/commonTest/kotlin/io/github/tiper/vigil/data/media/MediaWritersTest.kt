@@ -73,6 +73,13 @@ class MediaWritersTest {
     }
 
     @Test
+    fun keepsNoMoreFramesThanAMovieNeeds() {
+        val writer = MjpegMovWriter(Buffer(), PictureOrientation(), maxFrames = 3)
+        repeat(4) { writer.addFrame(jpeg(2, 2), it.milliseconds) }
+        assertEquals(3, writer.frameCount)
+    }
+
+    @Test
     fun tagsSnapshotsWithTheirOrientation() {
         val cameraExif = byteArrayOf(0xFF.toByte(), 0xE1.toByte(), 0, 8) + "Exif".encodeToByteArray() + byteArrayOf(0, 0)
         val original = jpeg(640, 360).let { it.copyOfRange(0, 2) + cameraExif + it.copyOfRange(2, it.size) }

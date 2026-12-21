@@ -94,6 +94,29 @@ class FootageRecorderTest {
     }
 
     @Test
+    fun aCameraThatStopsSendingKeyframesStillEndsItsSegment() = runTest {
+        recorder(RecordingMode.Always)
+        send(0)
+        (1..200).forEach { send(it, keyframe = false) }
+        assertTrue(footage.tapes.single().closed, "a minute past the couple of minutes")
+        assertEquals((0..179).toList(), footage.seconds(), "nothing plays from what follows, so it waits for a keyframe")
+        send(201, keyframe = true)
+        assertEquals(epoch + 201.seconds, footage.tapes.last().start)
+    }
+
+    @Test
+    fun whatIsHeldBeforeMotionStaysShortWithoutKeyframes() = runTest {
+        recorder(RecordingMode.Motion)
+        send(0)
+        (1..100).forEach { send(it, keyframe = false) }
+        motion(100)
+        send(101, keyframe = false)
+        assertEquals(emptyList(), footage.tapes, "a minute and a half from the last keyframe is nothing worth keeping")
+        send(102, keyframe = true)
+        assertEquals(epoch + 102.seconds, footage.tapes.single().start)
+    }
+
+    @Test
     fun onMotionNothingIsRecordedUntilSomethingMoves() = runTest {
         recorder(RecordingMode.Motion)
         (0..30).forEach { send(it) }

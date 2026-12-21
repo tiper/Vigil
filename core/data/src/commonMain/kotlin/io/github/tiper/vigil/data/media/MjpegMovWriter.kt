@@ -16,7 +16,11 @@ import kotlin.time.Duration
  * Frame data goes to [mdat] as it arrives. [finish] then writes the header, which needs every
  * frame's size and time, followed by that data.
  */
-internal class MjpegMovWriter(mdat: RawSink, private val orientation: PictureOrientation) {
+internal class MjpegMovWriter(
+    mdat: RawSink,
+    private val orientation: PictureOrientation,
+    private val maxFrames: Int = MAX_FRAMES,
+) {
     private val mdat: Sink = mdat.buffered()
     private val sizes = ArrayList<Int>()
     private val times = ArrayList<Long>()
@@ -29,7 +33,8 @@ internal class MjpegMovWriter(mdat: RawSink, private val orientation: PictureOri
     /** @param timestamp time since the recording started; frames out of order are dropped. */
     fun addFrame(jpeg: ByteArray, timestamp: Duration) {
         val time = timestamp.inWholeMilliseconds
-        if (mdatSize + jpeg.size > MAX_MDAT_BYTES || times.lastOrNull()?.let { time <= it } == true) return
+        if (mdatSize + jpeg.size > MAX_MDAT_BYTES || frameCount >= maxFrames) return
+        if (times.lastOrNull()?.let { time <= it } == true) return
         if (width == 0) Jpeg.dimensions(jpeg)?.let { (w, h) -> width = w; height = h }
         mdat.write(jpeg)
         mdatSize += jpeg.size
@@ -98,5 +103,8 @@ internal class MjpegMovWriter(mdat: RawSink, private val orientation: PictureOri
 
         /** Sizes and offsets are 32-bit; stop well before 4 GiB. */
         const val MAX_MDAT_BYTES = 3_900_000_000L
+
+        /** Over nine hours at 30 frames a second: every frame's size and time is kept until [finish]. */
+        const val MAX_FRAMES = 1_000_000
     }
 }
