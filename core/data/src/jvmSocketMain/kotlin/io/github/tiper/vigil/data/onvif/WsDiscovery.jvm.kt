@@ -14,6 +14,7 @@ import kotlin.time.TimeSource
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -29,9 +30,11 @@ internal actual suspend fun joinedMulticastProbe(probe: ByteArray, group: String
         runCatching { joined(address, port, networks) }.getOrNull()?.use { socket ->
             // UDP is lossy; the probe goes a few times, a moment apart, and out of every interface,
             // as a multicast goes out of only one. With none known, the system picks.
-            // Started even if the search is cancelled first, so its finally always closes the socket.
+            // Started even if the search is cancelled first, so its finally always closes the socket;
+            // it then sends nothing.
             val sending = launch(start = CoroutineStart.ATOMIC) {
                 try {
+                    ensureActive()
                     repeat(3) {
                         for (network in networks.ifEmpty { listOf(null) }) runCatching {
                             network?.let { socket.networkInterface = it }

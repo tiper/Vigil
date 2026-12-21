@@ -39,6 +39,7 @@ internal object Sadp {
         val parts = address.split('.')
         if (parts.size != 4 || parts.any { part -> part.isEmpty() || part.length > 3 || part.any { it !in '0'..'9' } }) return false
         val octets = parts.map(String::toInt)
-        return octets.all { it <= 255 } && octets.any { it != 0 }
+        // From 224 on, the first octet is a group, reserved or broadcast address, never a device's.
+        return octets.first() < 224 && octets.all { it <= 255 } && octets.any { it != 0 }
     }
 }
