@@ -21,6 +21,14 @@ class PageOriginsTest {
     }
 
     @Test
+    fun readsTheOriginsItWasStartedWithAsABrowserWritesThem() {
+        val written = PageOrigins(listOf("https://Vigil.Example:443", "http://192.0.2.10:80/vigil/"))
+        assertTrue("https://vigil.example" in written)
+        assertTrue("http://192.0.2.10" in written)
+        assertFalse("http://vigil.example" in written)
+    }
+
+    @Test
     fun refusesEveryOtherPage() {
         assertFalse(null in origins)
         assertFalse("null" in origins)

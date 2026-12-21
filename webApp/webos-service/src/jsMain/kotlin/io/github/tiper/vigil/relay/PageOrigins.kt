@@ -6,10 +6,11 @@ package io.github.tiper.vigil.relay
  * user's network, as a browser sends any page's plain-text POST without asking first.
  */
 internal class PageOrigins(others: Collection<String>) {
-    private val others = others.mapTo(HashSet()) { it.trimEnd('/').lowercase() }
+    // Read as the browser writes an Origin, so https://vigil.example:443/ still matches.
+    private val others = others.mapTo(HashSet()) { js("new (require('url').URL)(it)").origin as String }
 
     operator fun contains(origin: String?): Boolean =
-        origin != null && (LOOPBACK.matches(origin) || origin.lowercase() in others)
+        origin != null && (LOOPBACK.matches(origin) || origin in others)
 
     private companion object {
         val LOOPBACK = Regex("""https?://(localhost|127(\.\d{1,3}){3}|\[::1\])(:\d+)?""", RegexOption.IGNORE_CASE)
