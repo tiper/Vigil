@@ -95,7 +95,7 @@ private class TvOnvif(private val device: String, profile: String, private val u
         clockOffset = runCatching { deviceTime(post(device, envelope("", GET_TIME), null).body) - nowSeconds() }.getOrDefault(0)
         val address = XADDR.find(call(device, GET_CAPABILITIES))?.groupValues?.get(1) ?: throw OnvifFault("Camera has no PTZ service")
         // Cameras behind a changed address still give their old one.
-        return withHostOf(address, device).also { ptz = it }
+        return (withHostOf(address, device) ?: throw OnvifFault("Camera's PTZ service isn't a web address")).also { ptz = it }
     }
 
     private suspend fun call(url: String, body: String): String {
@@ -197,13 +197,16 @@ internal fun authorizationFor(url: String, challenges: List<String>, username: S
 
 /**
  * [address] on [base]'s host and port, as OnvifClient takes a service's: cameras behind a changed
- * address, or a forwarded port, still give their old one.
+ * address, or a forwarded port, still give their old one. `null` for an address that isn't a web
+ * one, such as `mailto:`, which has no host to replace and would keep the one the camera wrote.
  */
-internal fun withHostOf(address: String, base: String): String {
+internal fun withHostOf(address: String, base: String): String? {
     val url = require("url")
     val target: dynamic = js("new url.URL(address, base)")
     val device: dynamic = js("new url.URL(base)")
+    if (target.protocol != "http:" && target.protocol != "https:") return null
     target.hostname = device.hostname
-    target.port = device.port
+    // The URL leaves out a default port, which on the service's own scheme would mean another one.
+    target.port = (device.port as String).ifEmpty { if (device.protocol == "https:") "443" else "80" }
     return target.href as String
 }

@@ -1,6 +1,7 @@
 package io.github.tiper.vigil.relay
 
 import kotlin.test.Test
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -26,6 +27,11 @@ class PageOriginsTest {
         assertTrue("https://vigil.example" in written)
         assertTrue("http://192.0.2.10" in written)
         assertFalse("http://vigil.example" in written)
+    }
+
+    @Test
+    fun refusesToStartWithAnOriginEveryLocalFileShares() {
+        assertFailsWith<IllegalArgumentException> { PageOrigins(listOf("file:///home/vigil/index.html")) }
     }
 
     @Test

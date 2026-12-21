@@ -7,7 +7,12 @@ package io.github.tiper.vigil.relay
  */
 internal class PageOrigins(others: Collection<String>) {
     // Read as the browser writes an Origin, so https://vigil.example:443/ still matches.
-    private val others = others.mapTo(HashSet()) { js("new (require('url').URL)(it)").origin as String }
+    private val others = others.mapTo(HashSet()) { address ->
+        (js("new (require('url').URL)(address)").origin as String).also {
+            // A file's or a sandboxed page's origin, which every one of them sends.
+            require(it != "null") { "$address has no origin of its own to let in" }
+        }
+    }
 
     operator fun contains(origin: String?): Boolean =
         origin != null && (LOOPBACK.matches(origin) || origin in others)

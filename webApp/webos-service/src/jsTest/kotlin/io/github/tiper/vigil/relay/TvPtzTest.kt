@@ -43,5 +43,18 @@ class TvPtzTest {
         assertEquals("192.0.2.10", hostOf(withHostOf("//attacker.example/x", device)))
     }
 
-    private fun hostOf(url: String) = require("url").parse(url).hostname as String
+    @Test
+    fun takesTheDevicesPortEvenWhenItsTheDefault() {
+        assertEquals("http://192.0.2.10:443/onvif/ptz", withHostOf("http://198.51.100.5:443/onvif/ptz", "https://192.0.2.10/onvif/device_service"))
+        assertEquals("https://192.0.2.10:80/onvif/ptz", withHostOf("https://198.51.100.5/onvif/ptz", "http://192.0.2.10/onvif/device_service"))
+    }
+
+    @Test
+    fun refusesServicesThatArentWebAddresses() {
+        val device = "http://192.0.2.10/onvif/device_service"
+        assertNull(withHostOf("mailto:198.51.100.5/onvif/ptz", device))
+        assertNull(withHostOf("ftp://198.51.100.5/onvif/ptz", device))
+    }
+
+    private fun hostOf(url: String?) = require("url").parse(url).hostname as String
 }
