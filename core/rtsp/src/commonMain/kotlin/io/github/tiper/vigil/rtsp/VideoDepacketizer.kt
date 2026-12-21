@@ -15,7 +15,7 @@ import kotlinx.io.readByteArray
  * Rebuilds frames from RTP packets: H.264 (RFC 6184: single NAL units, STAP-A and FU-A) or H.265
  * (RFC 7798: single NAL units, aggregation and fragmentation units). Emits nothing until the
  * first keyframe with known parameter sets, and after a lost packet waits for the next keyframe
- * rather than handing a decoder a broken picture.
+ * rather than handing a decoder a broken picture. A picture too large to hold is dropped the same way.
  *
  * @param parameterSets any the session description already gave (VPS, SPS, PPS).
  */
@@ -24,6 +24,9 @@ internal class VideoDepacketizer(private val codec: VideoCodec = VideoCodec.H264
     private val known = parameterSets.groupBy(codec::typeOf).toMutableMap()
     private val nals = ArrayList<ByteArray>()
     private var fragment: Buffer? = null
+
+    /** The bytes collected for the picture so far, its unfinished fragment included. */
+    private var collected = 0
     private var frameTimestamp: Long? = null
     private var lastRtpTimestamp: Long? = null
     private var unwrapped = 0L
@@ -45,11 +48,8 @@ internal class VideoDepacketizer(private val codec: VideoCodec = VideoCodec.H264
             // slices has a NAL unit per slice: those still to come arrive whole and look like a
             // keyframe in their own right, which a decoder would draw as the slices it was given
             // over a green nothing. The whole picture goes, and the wait is for the next keyframe.
-            nals.clear()
-            fragment = null
             frameTimestamp = null
-            waitingForKeyframe = true
-            broken = timestamp
+            spoil(timestamp)
         }
         lastSequence = sequence
 
@@ -71,7 +71,7 @@ internal class VideoDepacketizer(private val codec: VideoCodec = VideoCodec.H264
 
     private fun unpackH264(packet: ByteArray, offset: Int, end: Int) {
         when (packet[offset].toInt() and 0x1F) {
-            in 1..23 -> nals += packet.copyOfRange(offset, end)
+            in 1..23 -> keep(packet, offset, end)
             NalType.STAP_A -> aggregated(packet, offset + 1, end)
             NalType.FU_A -> if (offset + 2 <= end) {
                 val header = packet[offset + 1].toInt()
@@ -94,7 +94,7 @@ internal class VideoDepacketizer(private val codec: VideoCodec = VideoCodec.H264
                     writeByte(packet[offset + 1])
                 }
             }
-            in 0..47 -> nals += packet.copyOfRange(offset, end)
+            in 0..47 -> keep(packet, offset, end)
         }
     }
 
@@ -104,7 +104,7 @@ internal class VideoDepacketizer(private val codec: VideoCodec = VideoCodec.H264
         while (i + 2 <= end) {
             val size = packet.u16(i)
             if (i + 2 + size > end) break
-            nals += packet.copyOfRange(i + 2, i + 2 + size)
+            if (size > 0) keep(packet, i + 2, i + 2 + size)
             i += 2 + size
         }
     }
@@ -112,16 +112,44 @@ internal class VideoDepacketizer(private val codec: VideoCodec = VideoCodec.H264
     /** A piece of one NAL unit; [header] has the start and end bits, [nalHeader] writes the unit's header. */
     private inline fun fragmented(packet: ByteArray, header: Int, from: Int, end: Int, nalHeader: Buffer.() -> Unit) {
         if (header and 0x80 != 0) fragment = Buffer().apply(nalHeader)
-        fragment?.write(packet, from, end)
+        val unit = fragment ?: return
+        if (!claim(end - from)) return
+        unit.write(packet, from, end)
         if (header and 0x40 != 0) {
-            fragment?.let { nals += it.readByteArray() }
+            nals += unit.readByteArray()
             fragment = null
         }
+    }
+
+    /** Keeps the NAL unit from [from] to [end], if the picture has room for it. */
+    private fun keep(packet: ByteArray, from: Int, end: Int) {
+        if (claim(end - from)) nals += packet.copyOfRange(from, end)
+    }
+
+    /**
+     * Counts [bytes] more towards the picture; false when that takes it past the limits, and the
+     * picture goes the way one with a lost packet does. A camera that never ends one would fill the memory.
+     */
+    private fun claim(bytes: Int): Boolean {
+        collected += bytes
+        if (collected <= MAX_PICTURE_BYTES && nals.size < MAX_PICTURE_NALS) return true
+        frameTimestamp?.let(::spoil)
+        return false
+    }
+
+    /** Throws away what's collected of the picture at [timestamp], and waits for the next keyframe. */
+    private fun spoil(timestamp: Long) {
+        nals.clear()
+        fragment = null
+        collected = 0
+        waitingForKeyframe = true
+        broken = timestamp
     }
 
     private fun finishFrame(): VideoFrame? {
         val timestamp = frameTimestamp
         fragment = null
+        collected = 0
         frameTimestamp = null
         if (timestamp == null || nals.isEmpty()) return null
         try {
@@ -175,6 +203,12 @@ internal class VideoDepacketizer(private val codec: VideoCodec = VideoCodec.H264
     private companion object {
         val H264_SETS = intArrayOf(NalType.SPS, NalType.PPS)
         val H265_SETS = intArrayOf(HevcNal.VPS, HevcNal.SPS, HevcNal.PPS)
+
+        /** Well past a 4K camera's largest keyframe. */
+        const val MAX_PICTURE_BYTES = 8 * 1024 * 1024
+
+        /** Room for an 8 MB picture cut into slices that each fit a packet; it stops tiny units piling up. */
+        const val MAX_PICTURE_NALS = 16 * 1024
     }
 }
 
