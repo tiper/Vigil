@@ -40,6 +40,7 @@ class MainFlowTest {
     @Test
     fun addsACameraAndPlaysIt() = uiAutomator {
         device.executeShellCommand("pm clear $VIGIL")
+        quietOtherApps()
         startApp(VIGIL)
 
         onElement(SLOW) { textAsString() == "Add camera" }.click()
@@ -64,6 +65,16 @@ class MainFlowTest {
 
         pressBack()
         waitForLivePicture(tile().visibleBounds)
+    }
+
+    /**
+     * Keeps "isn't responding" dialogs about other apps off the screen. A slow emulator that has
+     * just started often finds its own home screen too slow to answer, and the dialog saying so
+     * would cover Vigil. Android then stops showing them, and one already up is waited out.
+     */
+    private fun UiAutomatorTestScope.quietOtherApps() {
+        device.executeShellCommand("settings put global hide_error_dialogs 1")
+        if (device.hasObject(By.textEndsWith("isn't responding"))) onElement { textAsString() == "Wait" }.click()
     }
 
     /** The camera's place in the grid, which also says when it's reconnecting or failed. */
