@@ -30,16 +30,20 @@ internal class MjpegMovWriter(
 
     val frameCount: Int get() = sizes.size
 
-    /** @param timestamp time since the recording started; frames out of order are dropped. */
-    fun addFrame(jpeg: ByteArray, timestamp: Duration) {
+    /**
+     * @param timestamp time since the recording started; frames out of order are dropped.
+     * @return `false` once the movie can hold no more.
+     */
+    fun addFrame(jpeg: ByteArray, timestamp: Duration): Boolean {
         val time = timestamp.inWholeMilliseconds
-        if (mdatSize + jpeg.size > MAX_MDAT_BYTES || frameCount >= maxFrames) return
-        if (times.lastOrNull()?.let { time <= it } == true) return
+        if (mdatSize + jpeg.size > MAX_MDAT_BYTES || frameCount >= maxFrames) return false
+        if (times.lastOrNull()?.let { time <= it } == true) return true
         if (width == 0) Jpeg.dimensions(jpeg)?.let { (w, h) -> width = w; height = h }
         mdat.write(jpeg)
         mdatSize += jpeg.size
         sizes += jpeg.size
         times += time
+        return true
     }
 
     /** Flushes buffered frame data; call before reading the scratch back for [finish]. */

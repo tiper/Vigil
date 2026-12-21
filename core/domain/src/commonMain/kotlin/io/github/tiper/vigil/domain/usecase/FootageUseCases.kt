@@ -123,7 +123,7 @@ class ExportFootageUseCase(
                             }
                             // A movie is of one kind: a camera that changed from pictures to video ends it.
                             more = when (item) {
-                                is FootageItem.Picture -> video != true && true.also { open.addFrame(item.jpeg, time - first) }
+                                is FootageItem.Picture -> video != true && open.addFrame(item.jpeg, time - first)
                                 is FootageItem.Video -> video != false && open.addVideo(item.frame)
                                 is FootageItem.Sound -> true.also { open.addSound(item.chunk) }
                             } && !open.isFull

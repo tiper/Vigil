@@ -108,7 +108,7 @@ class RecordCameraUseCase(
                 merge(feeds.encodedFrames(camera), feeds.audio(camera))
                     .takeWhile { item ->
                         val more = when (item) {
-                            is CameraFeed.Frame -> recording.addFrame(item.jpeg, start.elapsedNow()).let { true }
+                            is CameraFeed.Frame -> recording.addFrame(item.jpeg, start.elapsedNow())
                             is CameraFeed.Video -> recording.addVideo(item.frame)
                             is AudioChunk -> recording.addSound(item).let { true }
                             else -> true

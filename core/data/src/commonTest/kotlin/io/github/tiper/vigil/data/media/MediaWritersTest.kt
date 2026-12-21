@@ -73,9 +73,10 @@ class MediaWritersTest {
     }
 
     @Test
-    fun keepsNoMoreFramesThanAMovieNeeds() {
+    fun saysWhenTheMovieHoldsNoMoreFrames() {
         val writer = MjpegMovWriter(Buffer(), PictureOrientation(), maxFrames = 3)
-        repeat(4) { writer.addFrame(jpeg(2, 2), it.milliseconds) }
+        val added = List(4) { writer.addFrame(jpeg(2, 2), it.milliseconds) }
+        assertEquals(listOf<Any>(true, true, true, false), added)
         assertEquals(3, writer.frameCount)
     }
 
