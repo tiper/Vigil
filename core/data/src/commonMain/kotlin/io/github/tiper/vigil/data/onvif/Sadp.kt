@@ -37,7 +37,8 @@ internal object Sadp {
 
     private fun isIpv4(address: String): Boolean {
         val parts = address.split('.')
-        if (parts.size != 4 || parts.any { part -> part.isEmpty() || part.length > 3 || part.any { it !in '0'..'9' } }) return false
+        // A padded part, as in 001, would name the same device as another reply without it.
+        if (parts.size != 4 || parts.any { part -> part.isEmpty() || part.length > 3 || part.length > 1 && part.first() == '0' || part.any { it !in '0'..'9' } }) return false
         val octets = parts.map(String::toInt)
         // From 224 on, the first octet is a group, reserved or broadcast address, never a device's.
         return octets.first() < 224 && octets.all { it <= 255 } && octets.any { it != 0 }

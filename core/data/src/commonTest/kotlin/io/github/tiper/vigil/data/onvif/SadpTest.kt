@@ -90,6 +90,11 @@ class SadpTest {
     }
 
     @Test
+    fun aPaddedAddressIsNotTakenSoTheCameraIsNotListedTwice() {
+        assertEquals("rtsp://192.168.1.64", Sadp.parse(probeMatch(address = "192.168.001.064"), from = "192.168.1.64")?.url)
+    }
+
+    @Test
     fun leavesOutIndoorStationsButKeepsTheDoorStation() {
         assertNull(Sadp.parse(probeMatch("192.0.2.103", description = "DS-KH6320-WTE1"), from = "192.0.2.103"))
         assertEquals("rtsp://192.0.2.104", Sadp.parse(probeMatch("192.0.2.104", description = "DS-KD8003-IME1(B)"), from = "192.0.2.104")?.url)
