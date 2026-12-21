@@ -125,4 +125,12 @@ class SaveCameraUseCaseTest {
         val result = saveCamera(params(source = StreamSource.Rtsp("rtsps://192.0.2.1:7441/AbCd1234?enableSrtp#view")))
         assertEquals(StreamSource.Rtsp("rtsp://192.0.2.1:7447/AbCd1234"), (result as SaveCameraUseCase.Result.Saved).camera.source)
     }
+
+    @Test
+    fun enableSrtpOnlyInTheFragmentKeepsItsTls() = runTest {
+        for (url in listOf("rtsps://192.0.2.1:7441/live?a=1#&enableSrtp", "rtsps://192.0.2.1:7441/live#x?enableSrtp")) {
+            val result = saveCamera(params(source = StreamSource.Rtsp(url)))
+            assertEquals(StreamSource.Rtsp(url), (result as SaveCameraUseCase.Result.Saved).camera.source)
+        }
+    }
 }
