@@ -9,6 +9,7 @@ import io.github.tiper.vigil.data.local.toEntity
 import io.github.tiper.vigil.domain.repository.CameraBackupRepository
 import io.github.tiper.vigil.domain.repository.CameraRepository
 import io.github.tiper.vigil.domain.repository.InvalidBackupException
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
@@ -35,7 +36,9 @@ internal class DefaultCameraBackupRepository(
         }
         if (parsed.format != FORMAT) throw InvalidBackupException("Not a Vigil camera list")
         if (parsed.version > VERSION) throw InvalidBackupException("Made by a newer Vigil")
-        val imported = parsed.cameras.filter { it.id.isNotBlank() && it.name.isNotBlank() && it.url.isNotBlank() }
+        val imported = parsed.cameras.filter { it.name.isNotBlank() && it.url.isNotBlank() }
+        // Ids name files and keys, so only the shape Vigil makes is taken; any other means the file was altered.
+        if (imported.any { Uuid.parseHexDashOrNull(it.id) == null }) throw InvalidBackupException("A camera's id isn't one Vigil made")
         cameras.saveAll(imported.map { it.toDomain() })
         return imported.size
     }
