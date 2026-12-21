@@ -1,6 +1,8 @@
 package io.github.tiper.vigil.ui.feed
 
+import io.github.tiper.vigil.video.VideoFrame
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -17,4 +19,21 @@ class PixelBudgetTest {
         // 65535² overflows an Int.
         assertFalse(fitsPixelBudget(65535, 65535))
     }
+
+    @Test
+    fun aKeyframeClaimsTheBiggestPictureOfAnyOfItsSps() {
+        // The decoder is given every one, and the PPS picks which it uses.
+        val frame = VideoFrame(listOf(sps720p, sps30000, pps, idr), timestamp = 0, isKeyframe = true)
+        assertEquals(30000 to 30000, frame.biggestPicture())
+        assertEquals(1280 to 720, VideoFrame(listOf(sps720p, pps, idr), timestamp = 0, isKeyframe = true).biggestPicture())
+    }
+
+    private val sps720p = hex("6742c01fd9005005bb011000000300100000030140f1832480")
+
+    /** The same SPS, its size changed to 30000 × 30000. */
+    private val sps30000 = hex("6742c01fd9000753003a9ec044000003000400000300503c60c920")
+    private val pps = hex("68ce3c80")
+    private val idr = hex("65888400")
+
+    private fun hex(text: String) = ByteArray(text.length / 2) { text.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
 }

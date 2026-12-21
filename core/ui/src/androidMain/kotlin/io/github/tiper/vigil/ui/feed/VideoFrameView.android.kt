@@ -297,8 +297,9 @@ private suspend fun decode(
                                 // Refused before a decoder is set up: one that fails to start for it would
                                 // also leave every camera without low-latency decoding. No decoder means
                                 // waiting, without retries, until a keyframe brings other parameter sets.
-                                if (!fitsPixelBudget(width, height)) {
-                                    Log.w(TAG, "Refusing a ${width}x$height ${frame.codec} stream: over 8K")
+                                val (claimedWidth, claimedHeight) = frame.biggestPicture()
+                                if (!fitsPixelBudget(claimedWidth, claimedHeight)) {
+                                    Log.w(TAG, "Refusing a ${claimedWidth}x$claimedHeight ${frame.codec} stream: over 8K")
                                     choice.stopped()
                                     return@let
                                 }

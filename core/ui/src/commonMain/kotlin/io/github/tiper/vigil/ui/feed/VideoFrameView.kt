@@ -10,6 +10,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.IntSize
 import io.github.tiper.vigil.domain.model.PictureOrientation
 import io.github.tiper.vigil.video.VideoFrame
+import io.github.tiper.vigil.video.pictureSize
+import io.github.tiper.vigil.video.sps
+import io.github.tiper.vigil.video.typeOf
 import kotlin.concurrent.Volatile
 import kotlinx.coroutines.flow.Flow
 
@@ -78,6 +81,10 @@ internal fun IntSize.fitting(longestSide: Int?): IntSize {
     if (longestSide == null || longest <= longestSide) return this
     return IntSize(maxOf(1, width * longestSide / longest), maxOf(1, height * longestSide / longest))
 }
+
+/** The biggest picture any of this keyframe's SPS codes, as a decoder is given them all; `0 to 0` for none. */
+internal fun VideoFrame.biggestPicture(): Pair<Int, Int> =
+    nals.filter { codec.typeOf(it) == codec.sps }.map { pictureSize(codec, it) }.maxByOrNull { (width, height) -> width.toLong() * height } ?: (0 to 0)
 
 /** Spots new stream parameters (the first keyframe, or the camera changing resolution or codec), which need a new decoder. */
 internal class ParameterSets {
