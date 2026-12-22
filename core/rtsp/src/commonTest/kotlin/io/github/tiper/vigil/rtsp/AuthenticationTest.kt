@@ -65,6 +65,15 @@ class AuthenticationTest {
     }
 
     @Test
+    fun leavesADigestThatOnlyTakesTheBodySignedForAnotherWayIn() {
+        val bodyOnly = """Digest realm="cam", nonce="n", qop="auth-int""""
+        assertNull(signed(bodyOnly))
+        assertFalse(isSupportedDigest(bodyOnly))
+        assertEquals("Basic TXVmYXNhOkNpcmNsZSBvZiBMaWZl", signed(bodyOnly, """Basic realm="cam""""))
+        assertNull(httpAuthorization(listOf(bodyOnly, """Basic realm="cam""""), "Mufasa", "Circle of Life", "POST", "/", basic = false))
+    }
+
+    @Test
     fun readsChallengesThatShareAHeader() {
         assertEquals(signed(rfc7616("MD5")), signed("""Basic realm="cam", """ + rfc7616("MD5")))
         assertEquals(signed(rfc7616("MD5")), signed(rfc7616("MD5") + """, Basic realm="cam""""))
