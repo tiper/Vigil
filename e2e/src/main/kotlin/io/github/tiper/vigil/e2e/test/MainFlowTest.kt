@@ -3,6 +3,7 @@ package io.github.tiper.vigil.e2e.test
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Rect
+import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.EditText
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
@@ -84,8 +85,12 @@ class MainFlowTest {
         onElement { textAsString() == "RTSP" }.click()
         field("Stream URL").text = FAKE_CAMERA
         field("Name").text = NAME
-        // The button, not the screen's title, which says the same.
-        onElement { isClickable && descendants().any { it.textAsString() == "Add camera" } }.click()
+        // The button sits just above the navigation bar, which on this emulator is a window of the
+        // home app. When a slow emulator's home app is restarted, the bar is gone until it's rebuilt
+        // and the button lies lower meanwhile: a tap aimed then lands below it once the bar is back.
+        // So it's tapped again if the camera hasn't reached the grid.
+        onElement { isAddButton() }.click()
+        if (onElementOrNull(5_000) { isTile() } == null) onElementOrNull(0) { isAddButton() }?.click()
 
         val tile = tile()
         waitForLivePicture(tile.visibleBounds)
@@ -99,7 +104,12 @@ class MainFlowTest {
     }
 
     /** The camera's place in the grid, which also says when it's reconnecting or failed. */
-    private fun UiAutomatorTestScope.tile(): UiObject2 = onElement(SLOW) { contentDescription?.startsWith(NAME) == true }
+    private fun UiAutomatorTestScope.tile(): UiObject2 = onElement(SLOW) { isTile() }
+
+    private fun AccessibilityNodeInfo.isTile() = contentDescription?.startsWith(NAME) == true
+
+    /** The button that adds the camera, not the screen's title, which says the same. */
+    private fun AccessibilityNodeInfo.isAddButton() = isClickable && descendants().any { it.textAsString() == "Add camera" }
 
     /** The text box labelled [label], scrolled to if it's below the screen's edge. */
     private fun UiAutomatorTestScope.field(label: String): UiObject2 {
