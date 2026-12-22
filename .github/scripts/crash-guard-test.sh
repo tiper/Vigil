@@ -5,7 +5,10 @@ set -euo pipefail
 guard=${1:-$(dirname "$0")/crash-guard.sh}
 guard=$(cd "$(dirname "$guard")" && pwd)/$(basename "$guard")
 
-# The guard's commits only, whoever runs this and however their git is set up.
+# The guard's commits only, whoever runs this and however their git is set up. A hook exports
+# GIT_DIR, and with it every repository below would be the caller's.
+# shellcheck disable=SC2046
+unset $(git rev-parse --local-env-vars)
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.invalid
 export GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.invalid
