@@ -171,7 +171,9 @@ class FootageRecorder(
                 return
             }
             var open = writer
-            if (open != null && entry.startsCleanly && time - start >= SEGMENT) {
+            val age = time - start
+            // A camera that stops sending keyframes is cut off too: nothing it sends after can play.
+            if (open != null && age >= SEGMENT && (entry.startsCleanly || age >= SEGMENT + KEYFRAME_GAP)) {
                 stop()
                 open = null
             }
@@ -198,6 +200,12 @@ class FootageRecorder(
 
         /** Keeps the last [PRE_ROLL] or a little more, always from where playing can start. */
         private fun hold(entry: Held) {
+            // Without another keyframe it would only grow: keep from a recent one, or start again from the next.
+            val recent = entry.time - KEYFRAME_GAP
+            if (held.firstOrNull()?.let { it.time < recent } == true) {
+                val keep = held.indexOfFirst { it.startsCleanly && it.time >= recent }
+                repeat(if (keep < 0) held.size else keep) { held.removeFirst() }
+            }
             if (held.isEmpty() && !entry.startsCleanly) return
             held.addLast(entry)
             if (!entry.startsCleanly) return
@@ -235,6 +243,9 @@ class FootageRecorder(
         val PRE_ROLL: Duration = 5.seconds
         val POST_ROLL: Duration = 15.seconds
         val RETRY: Duration = 1.minutes
+
+        /** Longer than any real camera goes between keyframes. */
+        val KEYFRAME_GAP: Duration = 1.minutes
 
         /** Left free on the device whatever the limits say: Vigil shouldn't be what fills it up. */
         const val MIN_FREE_BYTES = 500_000_000L

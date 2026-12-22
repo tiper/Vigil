@@ -54,7 +54,7 @@ class FakeMedia : MediaRepository {
     override suspend fun startRecording(cameraName: String, orientation: PictureOrientation, at: Instant?): Recording {
         started++
         return object : Recording {
-            override suspend fun addFrame(jpeg: ByteArray, timestamp: Duration) = Unit
+            override suspend fun addFrame(jpeg: ByteArray, timestamp: Duration) = true
             override suspend fun addVideo(frame: VideoFrame) = true
             override suspend fun addSound(chunk: AudioChunk) = Unit
             override val hasContent = false
