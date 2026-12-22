@@ -10,7 +10,7 @@ base="$1"
 # Code that keeps cameras' passwords, talks to the network, syncs devices, locks the app or writes
 # crash reports, everything that builds or runs Vigil, and the instructions and settings the agents
 # read (a hook in .claude/ would run in the review job), are only changed with a person looking.
-denied='^\.github/|(^|/)(AGENTS|CLAUDE|GEMINI)\.md$|(^|/)\.(claude|cursor|gemini|codex|vscode|devcontainer)/|(^|/)\.mcp\.json$|^\.cursorrules$|^\.gitmodules$|\.kts$|^gradle/|^gradle\.properties$|^gradlew|^build-logic/|^kotlin-js-store/|\.lock$|^webApp/|^tvApp/|^tools/|^iosApp/|^docs/|^desktopApp/native/|^core/sync/|^core/rtsp/|^feature/sync/|^feature/lock/|AndroidManifest\.xml$|\.plist$|\.entitlements$|\.pro$|/data/(remote|platform|local)/'
+denied='^\.github/|(^|/)(AGENTS|CLAUDE|GEMINI)\.md$|(^|/)\.(claude|cursor|gemini|codex|vscode|devcontainer)(/|$)|(^|/)\.mcp\.json$|^\.cursorrules$|^\.gitmodules$|\.kts$|^gradle/|^gradle\.properties$|^gradlew|^build-logic/|^kotlin-js-store/|\.lock$|^webApp/|^tvApp/|^tools/|^iosApp/|^docs/|^desktopApp/native/|^core/sync/|^core/rtsp/|^feature/sync/|^feature/lock/|AndroidManifest\.xml$|\.plist$|\.entitlements$|\.pro$|/data/(remote|platform|local)/'
 sensitive='(secret|keychain|keystore|keyring|credential|password|sync|onvif|rtsp|relay|http|tls|certificate|redact|crash|diagnostic|lock|auth)'
 
 # Unquoted, one name a line, and a rename as both its names: a quoted name slips past the anchors.
