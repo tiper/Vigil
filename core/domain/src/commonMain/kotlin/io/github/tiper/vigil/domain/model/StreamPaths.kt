@@ -27,13 +27,13 @@ fun modelKey(name: String): String = name.filter(Char::isLetterOrDigit).lowercas
  * @param port the RTSP port, when it isn't the usual one.
  */
 data class StreamPaths(val main: String, val sub: String? = null, val port: Int? = null) {
-    /** [main] at [host], signed in as [credentials] where it asks for that. */
-    fun mainUrl(host: String, port: Int, credentials: Credentials?): String = url(main, host, port, credentials)
+    /** [main] at [host], signed in as [credentials] where it asks for that, over RTSPS when [secure]. */
+    fun mainUrl(host: String, port: Int, credentials: Credentials?, secure: Boolean = false): String = url(main, host, port, credentials, secure)
 
-    fun subUrl(host: String, port: Int, credentials: Credentials?): String? = sub?.let { url(it, host, port, credentials) }
+    fun subUrl(host: String, port: Int, credentials: Credentials?, secure: Boolean = false): String? = sub?.let { url(it, host, port, credentials, secure) }
 
-    private fun url(path: String, host: String, port: Int, credentials: Credentials?): String =
-        "rtsp://${urlHost(host)}:$port" + path
+    private fun url(path: String, host: String, port: Int, credentials: Credentials?, secure: Boolean): String =
+        rtspBase(host, port, secure) + path
             .replace(USER, credentials?.username.orEmpty())
             .replace(PASSWORD, credentials?.password.orEmpty())
             .replace(HOST, host)

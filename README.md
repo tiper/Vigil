@@ -47,7 +47,7 @@ Vigil aims to run on old hardware, so an old phone or tablet can become a camera
 - ONVIF: find cameras on the network (WS-Discovery), sign in, pick a stream profile, and pan/tilt/zoom from the viewer. Both the Media and the newer Media2 service are understood
 - Hikvision cameras with ONVIF off, as they come, are found too (SADP), wherever the camera search works (see [Architecture](#architecture)), and their streams detected like a typed address's
 - On a camera that can pan and tilt, press and hold a point in the picture to bring it to the middle, then hold and drag to fine-tune where it points: see [Using the viewer](#using-the-viewer)
-- UniFi Protect: paste the `rtsps://…:7441/…` address it gives, and Vigil uses the unencrypted one on port 7447. Other `rtsps://` addresses are checked against what your device trusts. A camera with its own certificate, as most have, shows its fingerprint for you to trust once: Vigil remembers it, syncs it to your other devices and the TV, and warns you if it ever changes. Nothing is sent to a camera until its certificate is accepted.
+- UniFi Protect: paste the `rtsps://…:7441/…?enableSrtp` address it gives, and Vigil uses the unencrypted one on port 7447, which takes no password. Another camera's `rtsps://` address on port 7441 keeps its TLS. Other `rtsps://` addresses are checked against what your device trusts. A camera with its own certificate, as most have, shows its fingerprint for you to trust once: Vigil remembers it, syncs it to your other devices and the TV, and warns you if it ever changes. Nothing is sent to a camera until its certificate is accepted.
 - Snapshots and recording from the viewer, for every kind of camera:
 
   | | Snapshots | Recordings (QuickTime) |

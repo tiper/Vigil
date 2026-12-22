@@ -26,7 +26,8 @@ sealed interface StreamSource {
 
 /**
  * UniFi Protect hands out `rtsps://host:7441/token?enableSrtp`, whose SRTP Vigil can't play, and
- * serves the same stream unencrypted at `rtsp://host:7447/token`.
+ * serves the same stream unencrypted at `rtsp://host:7447/token`, which takes no password. Only an
+ * address with Protect's `enableSrtp` is changed: any other camera on port 7441 keeps its TLS.
  */
 fun StreamSource.withoutProtectTls(): StreamSource {
     if (this !is StreamSource.Rtsp) return this
@@ -34,4 +35,4 @@ fun StreamSource.withoutProtectTls(): StreamSource {
     return StreamSource.Rtsp("rtsp://${match.groupValues[1]}:7447/${match.groupValues[2]}")
 }
 
-private val PROTECT_URL = Regex("""rtsps://([^/:]+):7441/([^?]*)(\?.*)?""", RegexOption.IGNORE_CASE)
+private val PROTECT_URL = Regex("""rtsps://([^/:?#]+):7441/([^?#]*)\?(?:[^#]*&)?enableSrtp(?:[=&#].*)?""", RegexOption.IGNORE_CASE)

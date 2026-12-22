@@ -70,6 +70,20 @@ fun urlHost(host: String): String = if (':' in host && !host.startsWith('[')) "[
 
 const val HTTPS_PORT = 443
 
+/** RTSP over TLS's usual port. */
+const val RTSPS_PORT = 322
+
+/**
+ * Whether [address] is on HTTPS or RTSPS. Vigil guesses no plain address for a camera set up that
+ * way, since a guess sends its password, and over plain HTTP or RTSP anyone on the network can read it.
+ */
+fun isSecure(address: String): Boolean = address.trim().substringBefore("://", "").lowercase() in SECURE_SCHEMES
+
+private val SECURE_SCHEMES = setOf("https", "rtsps")
+
+/** The start of an RTSP address at [host] and [port], over RTSPS when [secure]. */
+fun rtspBase(host: String, port: Int, secure: Boolean = false): String = "${if (secure) "rtsps" else "rtsp"}://${urlHost(host)}:$port"
+
 /** A camera's web interface at [host] and [port], over HTTPS when [secure], leaving out the scheme's usual port. */
 fun webUrl(host: String, port: Int, secure: Boolean = false): String {
     val scheme = if (secure) "https" else "http"
