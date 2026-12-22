@@ -7,7 +7,7 @@ package io.github.tiper.vigil.data.remote
  *
  * Not thread-safe; use one instance per stream.
  */
-internal class MjpegFrameParser(private val maxFrameBytes: Int = 8 * 1024 * 1024) {
+internal class MjpegFrameParser(private val maxFrameBytes: Int = MAX_FRAME_BYTES) {
     private var buffer = ByteArray(64 * 1024)
     private var size = 0
     private var frameStart = -1
@@ -71,9 +71,11 @@ internal class MjpegFrameParser(private val maxFrameBytes: Int = 8 * 1024 * 1024
         scanFrom = 0
     }
 
-    private companion object {
-        const val MARKER_PREFIX = 0xFF.toByte()
-        const val SOI = 0xD8.toByte()
-        const val EOI = 0xD9.toByte()
+    companion object {
+        /** The largest JPEG kept, from a stream or a still: well past a 4K camera's best. */
+        const val MAX_FRAME_BYTES = 8 * 1024 * 1024
+        private const val MARKER_PREFIX = 0xFF.toByte()
+        private const val SOI = 0xD8.toByte()
+        private const val EOI = 0xD9.toByte()
     }
 }
