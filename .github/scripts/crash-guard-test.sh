@@ -9,6 +9,10 @@ guard=$(cd "$(dirname "$guard")" && pwd)/$(basename "$guard")
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.invalid
 export GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.invalid
+# The guard runs in a UTF-8 locale, as on CI's runner, whatever the caller's: in the C locale a guard
+# that stopped setting its own would still pass. macOS has en_US.UTF-8 but no C.UTF-8.
+utf8=$(locale -a | grep -ixm1 -e 'C.utf8' -e 'C.UTF-8' -e 'en_US.UTF-8' -e 'en_US.utf8' || true)
+[ -n "$utf8" ] || { echo "No UTF-8 locale to run the guard in."; exit 1; }
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 failed=0
@@ -30,7 +34,7 @@ check() {
     eval "$change"
     git commit -q -m fix
   )
-  if (cd "$repo" && bash "$guard" HEAD~1 > /dev/null); then actual=pass; else actual=refuse; fi
+  if (cd "$repo" && LC_ALL=$utf8 bash "$guard" HEAD~1 > /dev/null 2>&1); then actual=pass; else actual=refuse; fi
   if [ "$actual" = "$expected" ]; then
     echo "ok: $name"
   else
