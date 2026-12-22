@@ -75,8 +75,9 @@ class AuthenticationTest {
 
     @Test
     fun takesAnEmptyProtectionForNone() {
-        val blank = signed("""Digest realm="cam", nonce="n", qop=" """")!!
-        assertEquals(signed("""Digest realm="cam", nonce="n""""), blank)
+        val none = signed("""Digest realm="cam", nonce="n"""")!!
+        assertEquals(none, signed("""Digest realm="cam", nonce="n", qop=" """"))
+        assertEquals(none, signed("""Digest realm="cam", nonce="n", qop="""""))
         assertTrue(isSupportedDigest("""Digest realm="cam", nonce="n", qop="""""))
     }
 
