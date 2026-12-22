@@ -18,6 +18,9 @@ kotlin {
         implementation(projects.core.sync)
         implementation(libs.kotlinx.serialization.json)
     }
+    sourceSets.jsTest.dependencies {
+        implementation(libs.kotlin.test)
+    }
 }
 
 /** The service directory: the compiled modules plus webOS's manifests, for the TV app's package or for Node. */

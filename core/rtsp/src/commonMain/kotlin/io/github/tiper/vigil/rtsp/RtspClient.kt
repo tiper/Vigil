@@ -561,17 +561,18 @@ class RtspClient(
         private suspend fun send(method: String, uri: String, vararg headers: Pair<String, String>, body: String = "", numbered: (Int) -> Unit = {}) {
             val sequence = ++cseq
             numbered(sequence)
-            val text = buildString {
-                append("$method $uri RTSP/1.0\r\n")
-                append("CSeq: $sequence\r\n")
-                append("User-Agent: Vigil\r\n")
-                sessionId?.let { append("Session: $it\r\n") }
-                authenticator?.let { append("Authorization: ${it.authorization(method, uri)}\r\n") }
-                headers.forEach { (name, value) -> append("$name: $value\r\n") }
-                if (body.isNotEmpty()) append("Content-Length: ${body.encodeToByteArray().size}\r\n")
-                append("\r\n")
-                append(body)
+            val lines = buildList {
+                add("$method $uri RTSP/1.0")
+                add("CSeq: $sequence")
+                add("User-Agent: Vigil")
+                sessionId?.let { add("Session: $it") }
+                authenticator?.let { add("Authorization: ${it.authorization(method, uri)}") }
+                headers.forEach { (name, value) -> add("$name: $value") }
+                if (body.isNotEmpty()) add("Content-Length: ${body.encodeToByteArray().size}")
             }
+            // A line break from an address, a user name or the camera itself would start a header, or a request, of its own.
+            if (lines.any { '\r' in it || '\n' in it }) throw RtspException("A line break in an RTSP request")
+            val text = lines.joinToString("\r\n", postfix = "\r\n\r\n") + body
             writing.withLock { transport.write(text.encodeToByteArray()) }
         }
 

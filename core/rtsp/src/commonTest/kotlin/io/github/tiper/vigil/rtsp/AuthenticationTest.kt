@@ -31,6 +31,8 @@ class AuthenticationTest {
         assertTrue(Authenticator.forChallenges(both, "u", "p")!!.authorization("DESCRIBE", "rtsp://x/").startsWith("Digest"))
         assertEquals("Basic dTpw", Authenticator.forChallenges(listOf("""Basic realm="cam""""), "u", "p")!!.authorization("DESCRIBE", "rtsp://x/"))
         assertNull(Authenticator.forChallenges(listOf("Negotiate"), "u", "p"))
+        assertNull(httpAuthorization(listOf("""Basic realm="cam""""), "u", "p", "GET", "/", basic = false))
+        assertTrue(httpAuthorization(both, "u", "p", "GET", "/", basic = false)!!.startsWith("Digest"))
     }
 
     /** The example RFC 7616 gives for both algorithms, whose challenges differ in nothing else. */
@@ -60,6 +62,23 @@ class AuthenticationTest {
         assertTrue(isSupportedDigest("""Digest realm="cam", nonce="n""""))
         assertFalse(isSupportedDigest("""Basic realm="cam""""))
         assertEquals("Basic TXVmYXNhOkNpcmNsZSBvZiBMaWZl", signed(unknown, """Basic realm="cam""""))
+    }
+
+    @Test
+    fun leavesADigestThatOnlyTakesTheBodySignedForAnotherWayIn() {
+        val bodyOnly = """Digest realm="cam", nonce="n", qop="auth-int""""
+        assertNull(signed(bodyOnly))
+        assertFalse(isSupportedDigest(bodyOnly))
+        assertEquals("Basic TXVmYXNhOkNpcmNsZSBvZiBMaWZl", signed(bodyOnly, """Basic realm="cam""""))
+        assertNull(httpAuthorization(listOf(bodyOnly, """Basic realm="cam""""), "Mufasa", "Circle of Life", "POST", "/", basic = false))
+    }
+
+    @Test
+    fun takesAnEmptyProtectionForNone() {
+        val none = signed("""Digest realm="cam", nonce="n"""")!!
+        assertEquals(none, signed("""Digest realm="cam", nonce="n", qop=" """"))
+        assertEquals(none, signed("""Digest realm="cam", nonce="n", qop="""""))
+        assertTrue(isSupportedDigest("""Digest realm="cam", nonce="n", qop="""""))
     }
 
     @Test
