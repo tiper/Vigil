@@ -85,7 +85,10 @@ internal fun IntSize.fitting(longestSide: Int?): IntSize {
 
 /** The biggest picture any of this keyframe's SPS codes, as a decoder is given them all; `0 to 0` for none. */
 internal fun VideoFrame.biggestPicture(): Pair<Int, Int> =
-    nals.filter { codec.typeOf(it) == codec.sps }.map { pictureSize(codec, it) }.maxByOrNull { (width, height) -> width.toLong() * height } ?: (0 to 0)
+    everyParameterSet().filter { codec.typeOf(it) == codec.sps }.map { pictureSize(codec, it) }.maxByOrNull { (width, height) -> width.toLong() * height } ?: (0 to 0)
+
+/** Every parameter set the decoder is given, leaving out empty units: a recording keeps those, and they have no type to read. */
+private fun VideoFrame.everyParameterSet(): List<ByteArray> = nals.filter { it.isNotEmpty() && codec.isParameterSet(it) }
 
 /** Spots new stream parameters (the first keyframe, or the camera changing resolution or codec), which need a new decoder. */
 internal class ParameterSets {
@@ -96,7 +99,7 @@ internal class ParameterSets {
         if (!frame.isKeyframe) return null
         val sets = frame.parameterSets ?: return null
         // Not just the first of each: the decoder is given them all, and any SPS can be over 8K.
-        val all = frame.nals.filter(frame.codec::isParameterSet)
+        val all = frame.everyParameterSet()
         current?.let { old -> if (old.size == all.size && old.indices.all { old[it].contentEquals(all[it]) }) return null }
         current = all
         return sets

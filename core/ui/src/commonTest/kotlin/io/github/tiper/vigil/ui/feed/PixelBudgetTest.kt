@@ -45,6 +45,16 @@ class PixelBudgetTest {
         assertNull(sets.changed(keyframe(sps720p, sps720p)))
     }
 
+    @Test
+    fun anEmptyUnitInAKeyframeIsLeftOut() {
+        // A recording keeps whatever units it was given, empty ones too.
+        val frame = VideoFrame(listOf(sps720p, pps, ByteArray(0), idr), timestamp = 0, isKeyframe = true)
+        assertEquals(1280 to 720, frame.biggestPicture())
+        val sets = ParameterSets()
+        assertNotNull(sets.changed(frame))
+        assertNull(sets.changed(frame))
+    }
+
     private fun keyframe(vararg sps: ByteArray) = VideoFrame(sps.toList() + listOf(pps, idr), timestamp = 0, isKeyframe = true)
 
     private val sps720p = hex("6742c01fd9005005bb011000000300100000030140f1832480")
