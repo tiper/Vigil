@@ -74,6 +74,13 @@ class AuthenticationTest {
     }
 
     @Test
+    fun takesAnEmptyProtectionForNone() {
+        val blank = signed("""Digest realm="cam", nonce="n", qop=" """")!!
+        assertEquals(signed("""Digest realm="cam", nonce="n""""), blank)
+        assertTrue(isSupportedDigest("""Digest realm="cam", nonce="n", qop="""""))
+    }
+
+    @Test
     fun readsChallengesThatShareAHeader() {
         assertEquals(signed(rfc7616("MD5")), signed("""Basic realm="cam", """ + rfc7616("MD5")))
         assertEquals(signed(rfc7616("MD5")), signed(rfc7616("MD5") + """, Basic realm="cam""""))

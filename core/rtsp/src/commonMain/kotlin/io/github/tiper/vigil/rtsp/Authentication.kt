@@ -44,7 +44,7 @@ internal fun interface Authenticator {
             val realm = fields["realm"].orEmpty()
             val nonce = fields["nonce"].orEmpty()
             val opaque = fields["opaque"]
-            val qop = fields["qop"]?.let { AUTH }
+            val qop = protections(fields)?.let { AUTH }
             // The count tells requests apart, so one will do for them all, as "-sess" needs.
             val cnonce = newCnonce()
             val ha1 = hash("$username:$realm:$password").let { if (perSession) hash("$it:$nonce:$cnonce") else it }
@@ -81,7 +81,11 @@ internal fun interface Authenticator {
          */
         private fun signable(fields: Map<String, String>): Boolean =
             hashFor(fields["algorithm"].orEmpty().ifEmpty { MD5 }) != null &&
-                fields["qop"]?.split(',')?.any { it.trim() == AUTH } != false
+                protections(fields)?.contains(AUTH) != false
+
+        /** The protections a Digest challenge offers; `null` when it names none, as some write with `qop=""`. */
+        private fun protections(fields: Map<String, String>): List<String>? =
+            fields["qop"]?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }?.ifEmpty { null }
 
         /** The hash of a Digest algorithm, "-sess" or not; `null` for one Vigil doesn't have. */
         @OptIn(ExperimentalStdlibApi::class)
