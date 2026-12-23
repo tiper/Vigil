@@ -48,7 +48,7 @@ internal fun sdpControl(lines: List<String>): String? =
 /** The encoding of the first video track, e.g. "H265", or `null` without video. */
 internal fun videoCodec(sdp: String): String? {
     val media = sdp.lines().map { it.trim() }.firstOrNull { it.startsWith("m=video") } ?: return null
-    val payloadType = media.split(' ').getOrNull(3) ?: return null
-    if (payloadType == "26") return "JPEG" // static payload type, no rtpmap needed
+    val payloadType = media.split(' ').getOrNull(3)?.toIntOrNull() ?: return null
+    if (payloadType == 26) return "JPEG" // static payload type, no rtpmap needed
     return Regex("a=rtpmap:$payloadType ([^/\\s]+)", RegexOption.IGNORE_CASE).find(sdp)?.groupValues?.get(1)?.uppercase()
 }

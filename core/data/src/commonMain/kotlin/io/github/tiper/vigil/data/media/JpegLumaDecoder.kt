@@ -137,7 +137,9 @@ private class DcDecoder(private val data: ByteArray) {
     }
 
     private fun readScan(p: Int, dataStart: Int): LumaFrame? {
-        if (width == 0 || components.isEmpty()) return null
+        // Bigger than any camera's. One claiming 65535×65535 would take a grid of 270 MB and decode
+        // millions of blocks the file doesn't have.
+        if (width == 0 || width.toLong() * height > MAX_PIXELS || components.isEmpty()) return null
         val scan = List(u8(p)) { i ->
             val selector = p + 1 + i * 2
             components.first { it.id == u8(selector) }.apply {
@@ -147,6 +149,10 @@ private class DcDecoder(private val data: ByteArray) {
         }
         val luma = components.first()
         if (luma !in scan) return null
+        // The limits the standard sets: past them a picture under MAX_PIXELS could still take
+        // hundreds of millions of blocks, and no sampling at all divides by zero.
+        if (scan.size > 4 || components.any { it.h !in 1..4 || it.v !in 1..4 }) return null
+        if (scan.size > 1 && scan.sumOf { it.h * it.v } > 10) return null
         val maxH = components.maxOf { it.h }
         val maxV = components.maxOf { it.v }
 
@@ -286,5 +292,8 @@ private class DcDecoder(private val data: ByteArray) {
     private companion object {
         /** Bits looked at at once to find a Huffman code. */
         const val LOOKAHEAD = 9
+
+        /** 8K and then some: no camera sends more. */
+        const val MAX_PIXELS = 8192L * 8192
     }
 }

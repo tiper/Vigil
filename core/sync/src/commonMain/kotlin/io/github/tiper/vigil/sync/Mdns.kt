@@ -12,6 +12,9 @@ internal object Mdns {
     const val SRV = 33
     const val ANY = 255
 
+    /** The longest name DNS allows, in bytes as sent, its closing 0 included. */
+    private const val MAX_NAME = 255
+
     val SERVICE = "${SyncDiscovery.SERVICE_TYPE}.local"
 
     sealed interface Record {
@@ -153,6 +156,7 @@ internal object Mdns {
             var at = position
             var jumped = false
             var jumps = 0
+            var size = 0
             while (true) {
                 val length = packet[at].toInt() and 0xFF
                 when {
@@ -168,6 +172,9 @@ internal object Mdns {
                         at = ((length and 0x3F) shl 8) or (packet[at + 1].toInt() and 0xFF)
                     }
                     else -> {
+                        // Pointers could otherwise spell a name of megabytes.
+                        size += 1 + length
+                        check(size < MAX_NAME) // with room for the 0 that ends it
                         labels += packet.copyOfRange(at + 1, at + 1 + length).decodeToString()
                         at += 1 + length
                     }

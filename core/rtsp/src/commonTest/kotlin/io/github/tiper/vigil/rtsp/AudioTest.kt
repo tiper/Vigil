@@ -20,6 +20,27 @@ class AudioTest {
     }
 
     @Test
+    fun aacWithFieldsLongerThanItsHeadersIsLeftOut() {
+        // Each bit of an AU header is read one at a time: 2 billion of them would hang the stream,
+        // and a 32-bit size could read as negative.
+        fun sdp(sizeLength: Int, indexLength: Int) = "m=audio 0 RTP/AVP 97\r\na=rtpmap:97 MPEG4-GENERIC/16000/1\r\n" +
+            "a=fmtp:97 mode=AAC-hbr; config=1408; SizeLength=$sizeLength; IndexLength=$indexLength\r\n"
+        assertEquals(AudioTrack.Encoding.Aac, AudioTrack.fromSdp(sdp(13, 3))?.encoding)
+        assertEquals(AudioTrack.Encoding.Aac, AudioTrack.fromSdp(sdp(16, 0))?.encoding)
+        assertNull(AudioTrack.fromSdp(sdp(13, 2_000_000_000)))
+        assertNull(AudioTrack.fromSdp(sdp(32, 3)))
+    }
+
+    @Test
+    fun soundWithNoChannelsOrTooManyIsLeftOut() {
+        for (channels in listOf(0, 9, 100_000)) {
+            assertNull(AudioTrack.fromSdp("m=audio 0 RTP/AVP 96\r\na=rtpmap:96 L16/16000/$channels\r\n"), "$channels channels")
+            assertNull(AudioTrack.fromSdp("m=audio 0 RTP/AVP 111\r\na=rtpmap:111 opus/48000/$channels\r\n"), "$channels channels")
+        }
+        assertEquals(AudioFormat.Pcm16(16000, 8), AudioTrack.fromSdp("m=audio 0 RTP/AVP 96\r\na=rtpmap:96 L16/16000/8\r\n")?.format)
+    }
+
+    @Test
     fun staticPayloadTypesNeedNoRtpmap() {
         assertEquals(AudioTrack.Encoding.Pcma, AudioTrack.fromSdp("m=audio 0 RTP/AVP 8\r\na=control:a\r\n")?.encoding)
         assertNull(AudioTrack.fromSdp("m=audio 0 RTP/AVP 97\r\na=rtpmap:97 speex/8000\r\n"))

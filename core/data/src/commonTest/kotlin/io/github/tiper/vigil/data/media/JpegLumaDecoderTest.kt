@@ -135,6 +135,28 @@ class JpegLumaDecoderTest {
     fun cropsBlocksPastTheImageEdge() = assertBlocks(odd, 7, 4)
 
     @Test
+    fun aPictureTooBigForAnyCameraIsLeftOut() {
+        // 65535×65535 would take a grid of 270 MB, all of it over padding the file doesn't have.
+        val huge = c420.copyOf()
+        val frame = (0 until huge.size - 1).first { huge[it] == 0xFF.toByte() && huge[it + 1] == 0xC0.toByte() }
+        for (at in frame + 5..frame + 8) huge[at] = 0xFF.toByte() // height, then width, two bytes each
+        assertNull(decoder.decode(huge))
+    }
+
+    @Test
+    fun aPictureWithSamplingNoJpegUsesIsLeftOut() {
+        // Each component's sampling is 1 to 4 each way, and an MCU holds at most 10 blocks: more
+        // lets a big picture take hundreds of millions of blocks, and none at all divides by zero.
+        for (sampling in listOf(intArrayOf(0x55, 0x11, 0x11), intArrayOf(0x44, 0x11, 0x11), intArrayOf(0, 0, 0))) {
+            val bad = c420.copyOf()
+            val frame = (0 until bad.size - 1).first { bad[it] == 0xFF.toByte() && bad[it + 1] == 0xC0.toByte() }
+            // After the marker, length, precision, size and count: id, sampling and table for each.
+            sampling.forEachIndexed { i, value -> bad[frame + 11 + 3 * i] = value.toByte() }
+            assertNull(decoder.decode(bad), "sampling ${sampling.joinToString { it.toString(16) }}")
+        }
+    }
+
+    @Test
     fun readsPastBlocksWithDetail() {
         // Detail that averages out over each block, coded with long and short codes alike.
         val frame = assertNotNullFrame(textured)

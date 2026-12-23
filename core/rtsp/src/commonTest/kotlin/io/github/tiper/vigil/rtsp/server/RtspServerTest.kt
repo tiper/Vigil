@@ -484,6 +484,16 @@ class RtspServerTest {
     }
 
     @Test
+    fun aChannelThatIsNotAByteIsRefusedAndTheConnectionStaysUp() = runTest {
+        val transport = connect()
+        val client = RawClient(transport, RtspReader(transport, 10.seconds))
+        assertEquals(461, client.request("SETUP", "/camera/video", "Transport: RTP/AVP/TCP;unicast;interleaved=99999999999-0").status)
+        assertEquals(461, client.request("SETUP", "/camera/video", "Transport: RTP/AVP/TCP;unicast;interleaved=256-257").status)
+        assertEquals(461, client.request("SETUP", "/camera/video", "Transport: RTP/AVP/TCP;unicast;interleaved=0-1234").status)
+        assertEquals(200, client.request("SETUP", "/camera/video", "Transport: RTP/AVP/TCP;unicast;interleaved=254-255").status)
+    }
+
+    @Test
     fun eachTrackSaysWhatTimeItsClockShows() = runTest {
         val transport = connect()
         val reader = RtspReader(transport, 10.seconds)
