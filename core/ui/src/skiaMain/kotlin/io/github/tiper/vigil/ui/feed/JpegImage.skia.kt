@@ -3,11 +3,12 @@ package io.github.tiper.vigil.ui.feed
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asComposeImageBitmap
 import androidx.compose.ui.unit.IntSize
-import org.jetbrains.compose.resources.decodeToImageBitmap
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.Codec
 import org.jetbrains.skia.Data
 import org.jetbrains.skia.EncodedImageFormat
+import org.jetbrains.skia.Image
+import org.jetbrains.skia.ImageInfo
 
 /**
  * [picture] decoded by Skia, once its header shows it [fitsPixelBudget]: a JPEG at a fraction of its
@@ -17,7 +18,23 @@ internal fun decodeSkia(picture: ByteArray, longestSide: Int): ImageBitmap =
     picture.withCodec { codec ->
         checkPixelBudget(codec.width, codec.height)
         runCatching { codec.scaled(longestSide) }.getOrNull()
-    } ?: picture.decodeToImageBitmap()
+    } ?: decodeInFull(picture)
+
+/**
+ * All of [picture]. Throws where its data can't be decoded, which Compose's own `decodeToImageBitmap`
+ * makes an empty picture of; one cut short still comes out as far as it goes.
+ */
+internal fun decodeInFull(picture: ByteArray): ImageBitmap {
+    val image = Image.makeFromEncoded(picture)
+    try {
+        val bitmap = Bitmap()
+        check(bitmap.allocPixels(ImageInfo.makeN32Premul(image.width, image.height)) && image.readPixels(bitmap)) { "Not a picture" }
+        bitmap.setImmutable()
+        return bitmap.asComposeImageBitmap()
+    } finally {
+        image.close()
+    }
+}
 
 /** Throws [IllegalArgumentException] where [picture]'s header says it doesn't [fitsPixelBudget]. */
 internal fun checkPixelBudget(picture: ByteArray): Unit = picture.withCodec { checkPixelBudget(it.width, it.height) }

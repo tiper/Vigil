@@ -33,7 +33,7 @@ fun JpegImage(
     var longestSide by remember { mutableIntStateOf(0) }
     val bitmap by produceState<ImageBitmap?>(null, jpeg, longestSide > 0) {
         val side = longestSide
-        if (side > 0) value = withContext(Dispatchers.Default) { jpeg?.let { runCatching { decodeJpeg(it, side) }.getOrNull() } }
+        if (side > 0) value = jpeg?.let { decodeStill(it, side) }
     }
     val current = bitmap
     Box(modifier.onSizeChanged { longestSide = maxOf(it.width, it.height) }.background(Color.Black)) {
@@ -42,6 +42,13 @@ fun JpegImage(
         }
     }
 }
+
+/**
+ * [jpeg] decoded off the main thread, with its longest side at least [longestSide] or all of it;
+ * `null` if it can't be decoded, or is too big a picture to be ([pictureSize]).
+ */
+suspend fun decodeStill(jpeg: ByteArray, longestSide: Int): ImageBitmap? =
+    withContext(Dispatchers.Default) { runCatching { decodeFrame(jpeg, longestSide) }.getOrNull() }
 
 /** [jpeg] in full if [longestSide] is 0, not knowing yet what it's needed for. */
 internal fun decodeFrame(jpeg: ByteArray, longestSide: Int, ring: FrameRing<ImageBitmap>? = null): ImageBitmap =

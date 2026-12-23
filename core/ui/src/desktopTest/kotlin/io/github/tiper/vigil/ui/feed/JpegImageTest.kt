@@ -7,6 +7,7 @@ import java.io.ByteArrayOutputStream
 import javax.imageio.ImageIO
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFails
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
@@ -33,6 +34,21 @@ class JpegImageTest {
         val bomb = jpeg(64, 64).claiming(9000, 9000)
         assertFailsWith<IllegalArgumentException> { decodeJpeg(bomb, 0) }
         assertFailsWith<IllegalArgumentException> { decodeJpeg(bomb, 100) }
+    }
+
+    @Test
+    fun refusesAPictureWhoseDataCannotBeDecoded() {
+        val damaged = jpeg(640, 480).damaged()
+        assertEquals(IntSize(640, 480), pictureSize(damaged))
+        assertFails { decodeJpeg(damaged, 0) }
+        assertFails { decodeJpeg(damaged, 100) }
+    }
+
+    @Test
+    fun showsAPictureCutShortAsFarAsItGoes() {
+        val whole = jpeg(640, 480)
+        val picture = decodeJpeg(whole.copyOf(whole.size / 2), 0)
+        assertEquals(640 to 480, picture.width to picture.height)
     }
 
     @Test

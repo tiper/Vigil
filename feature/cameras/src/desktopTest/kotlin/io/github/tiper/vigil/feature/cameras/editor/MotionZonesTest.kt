@@ -48,5 +48,15 @@ class MotionZonesTest {
     }
 
     @Test
+    fun aPictureThatCannotBeDecodedIsNoPicture() {
+        // Its header is good, but its data asks for Huffman tables it doesn't have.
+        val damaged = jpeg(64, 36).also { bytes ->
+            val scan = (0 until bytes.size - 1).first { bytes[it] == 0xFF.toByte() && bytes[it + 1] == 0xDA.toByte() }
+            bytes[scan + 6] = 0x33
+        }
+        assertSays(Res.string.motion_zones_no_picture, damaged)
+    }
+
+    @Test
     fun aPictureBiggerThan8KIsNoPicture() = assertSays(Res.string.motion_zones_no_picture, jpeg(7680, 4321))
 }

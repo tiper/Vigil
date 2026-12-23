@@ -4,6 +4,7 @@ import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.unit.IntSize
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFails
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 import kotlinx.cinterop.ExperimentalForeignApi
@@ -45,6 +46,21 @@ class JpegImageTest {
         val bomb = jpeg(64.0, 64.0).claiming(9000, 9000)
         assertFailsWith<IllegalArgumentException> { decodeFrame(bomb, 0) }
         assertFailsWith<IllegalArgumentException> { decodeFrame(bomb, 100) }
+    }
+
+    @Test
+    fun refusesAPictureWhoseDataCannotBeDecoded() {
+        val damaged = jpeg(640.0, 480.0).damaged()
+        assertEquals(IntSize(640, 480), pictureSize(damaged))
+        assertFails { decodeFrame(damaged, 0) }
+        assertFails { decodeFrame(damaged, 100) }
+    }
+
+    @Test
+    fun showsAPictureCutShortAsFarAsItGoes() {
+        val whole = jpeg(640.0, 480.0)
+        val picture = decodeFrame(whole.copyOf(whole.size / 2), 0)
+        assertEquals(640 to 480, picture.width to picture.height)
     }
 
     @Test
