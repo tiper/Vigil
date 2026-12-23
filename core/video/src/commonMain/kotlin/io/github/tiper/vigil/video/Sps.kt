@@ -33,7 +33,10 @@ class SpsInfo(
                     r.bits(1)
                     r.se()
                     r.se()
-                    repeat(r.ue()) { r.se() }
+                    // Only while there's data: a count of billions would read on past the end until
+                    // the bit count overflows and the read throws.
+                    var offsets = r.ue()
+                    while (offsets-- > 0 && !r.exhausted) r.se()
                 }
             }
             r.ue() // max_num_ref_frames
@@ -91,6 +94,9 @@ class BitReader(source: ByteArray, from: Int) {
         out.readByteArray()
     }
     private var position = 0
+
+    /** Whether every bit has been read; past that, reads give zeros. */
+    val exhausted get() = position >= bytes.size * 8
 
     fun bits(count: Int): Int {
         var value = 0
