@@ -4,7 +4,9 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import io.github.tiper.vigil.data.onvif.OnvifClient
+import io.github.tiper.vigil.data.onvif.MulticastLock
 import io.github.tiper.vigil.data.onvif.Sadp
+import io.github.tiper.vigil.data.onvif.holding
 import io.github.tiper.vigil.data.onvif.WsDiscovery
 import io.github.tiper.vigil.data.network.deviceAddresses
 import io.github.tiper.vigil.data.network.interfaceAddresses
@@ -41,14 +43,19 @@ internal class DefaultOnvifRepository(
     private val client: OnvifClient,
     private val http: CameraHttpDataSource,
     private val finder: ServiceFinder,
+    private val multicast: MulticastLock,
 ) : OnvifRepository {
 
     override val isDiscoverySupported: Boolean get() = wsDiscoverySupported
 
     /** ONVIF devices, Hikvision's with ONVIF off, and cameras that only announce RTSP over mDNS, as Dafang Hacks does. */
-    override suspend fun discover(timeout: Duration): List<DiscoveredDevice> = coroutineScope {
+    override suspend fun discover(timeout: Duration): List<DiscoveredDevice> {
         // Saying nothing was found would send the user to look at a camera that may be fine.
         checkOnANetwork(deviceAddresses())
+        return multicast.holding { search(timeout) }
+    }
+
+    private suspend fun search(timeout: Duration): List<DiscoveredDevice> = coroutineScope {
         val onvif = async {
             multicastProbe(WsDiscovery.probe().encodeToByteArray(), WsDiscovery.GROUP, WsDiscovery.PORT, timeout)
                 .flatMap { (_, reply) -> WsDiscovery.parse(reply.decodeToString()) }

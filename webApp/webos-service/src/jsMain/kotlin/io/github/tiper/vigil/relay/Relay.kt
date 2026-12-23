@@ -19,9 +19,9 @@ import kotlinx.coroutines.launch
  * Extensions: `POST /stream` with the RTSP address as its body, and `?audio=1` for the camera's sound too. The
  * codecs for `addSourceBuffer` come in the `X-Codec` header, e.g. `avc1.42c01f,mp4a.40.2` when
  * there's sound. A camera that can't be played is a 502, or a 401 for a refused sign-in, with
- * the [RtspException.Reason] in `X-Failure` and the details as text.
+ * the [RtspException.Reason] in `X-Failure` and the details as text. A page not from [origins] is a 403.
  */
-internal class Relay(private val log: (String) -> Unit) {
+internal class Relay(private val origins: PageOrigins, private val log: (String) -> Unit) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val url = require("url")
 
@@ -31,7 +31,14 @@ internal class Relay(private val log: (String) -> Unit) {
     }
 
     private fun handle(request: dynamic, response: dynamic) {
-        response.setHeader("Access-Control-Allow-Origin", "*")
+        val origin = request.headers.origin as String?
+        // Readable by the page it turns away too, which then says how to let it in, rather than trying again and again.
+        response.setHeader("Access-Control-Allow-Origin", origin ?: "null")
+        response.setHeader("Vary", "Origin")
+        if (origin !in origins) {
+            response.writeHead(FORBIDDEN, jsObject("Content-Type" to "text/plain"))
+            return response.end("Start the RTSP relay with this page's address, $origin, after its port and address")
+        }
         response.setHeader("Access-Control-Expose-Headers", "X-Codec, $FAILURE")
         val query = url.parse(request.url as String, true)
         if (query.pathname != "/stream" || request.method != "POST") return refuse(response)
@@ -59,9 +66,9 @@ internal class Relay(private val log: (String) -> Unit) {
         var previous: VideoFrame? = null // Each frame waits for the next one, which gives its duration.
         var audio: AudioFormat? = null
         var audioTime = -1L // in samples; starts level with the video when the first sound arrives
-        val client = RtspClient(camera, connector = NodeRtspConnector, certificate = certificate)
         try {
-            client.media(audio = withAudio).collect { media ->
+            // Inside the try: an address it can't read would otherwise end the whole relay.
+            RtspClient(camera, connector = NodeRtspConnector, certificate = certificate).media(audio = withAudio).collect { media ->
                 when (media) {
                     is MediaTracks -> audio = media.audio
                     is AudioFrame -> {
@@ -125,6 +132,7 @@ internal class Relay(private val log: (String) -> Unit) {
         /** A refused certificate; the answer is the one the camera showed. */
         const val UNTRUSTED = 495
         const val REFUSED = 401
+        const val FORBIDDEN = 403
         const val FAILURE = "X-Failure"
         const val MAX_ADDRESS = 4096
     }

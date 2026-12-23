@@ -63,6 +63,17 @@ class FootageFileTest {
     }
 
     @Test
+    fun soundWithAnAbsurdConfigurationIsLeftOut() {
+        val huge = AudioFormat.Aac(16_000, 1, ByteArray(FootageFile.MAX_AAC_CONFIG_BYTES + 1))
+        val sound = FootageItem.Sound(1.milliseconds, AudioChunk(huge, byteArrayOf(1)))
+        assertFalse(FootageFile.write(Buffer(), sound))
+        val file = file(sound, video(2, keyframe = true))
+        FootageFile.readHeader(file)
+        assertIs<FootageItem.Video>(FootageFile.read(file))
+        assertNull(FootageFile.read(file))
+    }
+
+    @Test
     fun aFileCutShortPlaysToItsLastWholePiece() {
         val whole = file(video(0, keyframe = true), video(40, keyframe = false)).readByteArray()
         val cut = Buffer().apply { write(whole, 0, whole.size - 3) }

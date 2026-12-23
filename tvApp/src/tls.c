@@ -6,6 +6,7 @@
 #include <string.h>
 #include <openssl/ssl.h>
 #include <openssl/x509.h>
+#include <openssl/x509v3.h>
 #include "vigil.h"
 
 /* FFmpeg shakes hands on the thread that opens the stream */
@@ -24,16 +25,29 @@ static int check(X509_STORE_CTX *store, void *unused) {
         ok = ok && !strcmp(hex, allowed);
         if (!ok) X509_STORE_CTX_set_error(store, X509_V_ERR_CERT_REJECTED);
     } else {
-        ok = X509_verify_cert(store) == 1;
+        /* An authority's word only says the certificate is someone's; FFmpeg 9 names the camera's
+         * host for it to be checked against, and without that name any site's certificate passes. */
+        X509_VERIFY_PARAM *param = X509_STORE_CTX_get0_param(store);
+        char *ip = X509_VERIFY_PARAM_get1_ip_asc(param);
+        ok = (X509_VERIFY_PARAM_get0_host(param, 0) || ip) && X509_verify_cert(store) == 1;
+        OPENSSL_free(ip);
     }
     if (!ok) turned_down = 1;
     return ok;
 }
 
+/* Without SSL_VERIFY_PEER OpenSSL finishes the handshake whatever check says, and RTSP sends the
+ * camera's password next. FFmpeg 9 asks for it by default and FFmpeg 7 didn't, so it's asked for
+ * here, whichever FFmpeg the app is built with. FFmpeg 7 didn't load the system's authorities
+ * either, without which check turns down an unpinned camera whose authority the TV trusts. */
 SSL_CTX *__real_SSL_CTX_new(const SSL_METHOD *method);
 SSL_CTX *__wrap_SSL_CTX_new(const SSL_METHOD *method) {
     SSL_CTX *ctx = __real_SSL_CTX_new(method);
-    if (ctx) SSL_CTX_set_cert_verify_callback(ctx, check, NULL);
+    if (ctx) {
+        SSL_CTX_set_verify(ctx, SSL_VERIFY_PEER, NULL);
+        SSL_CTX_set_default_verify_paths(ctx);
+        SSL_CTX_set_cert_verify_callback(ctx, check, NULL);
+    }
     return ctx;
 }
 

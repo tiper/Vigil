@@ -83,6 +83,51 @@ class DetectCameraStreamsUseCaseTest {
     }
 
     @Test
+    fun aSecureAddressIsOnlyAskedOverOnvifOnHttps() = runTest {
+        val asked = mutableListOf<String>()
+        val onvif = FakeOnvif { url -> asked += url; throw Exception("No ONVIF") }
+
+        DetectCameraStreamsUseCase(onvif, FakeRtsp { RtspProbeResult.NotFound })(
+            "rtsps://192.0.2.5:7441/live", null, admin, deviceService = "http://192.0.2.5:8000/onvif/device_service",
+        )
+
+        assertEquals(listOf("https://192.0.2.5:7441/onvif/device_service", "https://192.0.2.5:443/onvif/device_service"), asked)
+    }
+
+    @Test
+    fun aSecureAddressIsOnlyGuessedOverRtsps() = runTest {
+        val probed = mutableListOf<String>()
+        val rtsp = FakeRtsp { url -> probed += url; if (url.endsWith("/stream1")) RtspProbeResult.Video("H264", 1280, 720) else RtspProbeResult.NotFound }
+
+        val detection = DetectCameraStreamsUseCase(FakeOnvif { throw Exception("No ONVIF") }, rtsp)("rtsps://192.0.2.5/live", null, admin)
+
+        assertEquals("rtsps://192.0.2.5:322/stream1", (detection as StreamDetection.Found).streams.first().source.url)
+        assertEquals(listOf("rtsps://"), probed.map { it.substringBefore("192.0.2.5") }.distinct())
+    }
+
+    @Test
+    fun aCertificateThisDeviceDoesNotTrustEndsTheSearch() = runTest {
+        var probes = 0
+        val rtsp = FakeRtsp { probes++; RtspProbeResult.Unreachable("untrusted", FeedFailure.Untrusted) }
+
+        val detection = DetectCameraStreamsUseCase(FakeOnvif { throw Exception("No ONVIF") }, rtsp)("rtsps://192.0.2.5:7441/live", null, admin)
+
+        assertEquals(StreamDetection.Unreachable("untrusted", FeedFailure.Untrusted), detection)
+        assertEquals(1, probes)
+    }
+
+    @Test
+    fun aSecureCameraOfAKnownModelIsTriedOverRtsps() = runTest {
+        val onvif = FakeOnvif { url -> if (url.startsWith("https://")) OnvifDevice(url, "Hikvision", "DS-2CD2043G2", emptyList()) else error("plain") }
+        val probed = mutableListOf<String>()
+        val rtsp = FakeRtsp { url -> probed += url; RtspProbeResult.NotFound }
+
+        DetectCameraStreamsUseCase(onvif, rtsp)("https://192.0.2.5", null, admin)
+
+        assertEquals(listOf("rtsps://"), probed.map { it.substringBefore("192.0.2.5") }.distinct())
+    }
+
+    @Test
     fun probesBrandPathsWhenOnvifIsMissing() = runTest {
         val probed = mutableListOf<String>()
         val rtsp = FakeRtsp { url ->

@@ -37,4 +37,15 @@ class PreRollTest {
         roll.add(frame(2, keyframe = true))
         assertEquals(listOf(2), roll.seconds)
     }
+
+    @Test
+    fun aCameraThatStopsSendingKeyframesStartsAgain() {
+        val roll = PreRoll(5.seconds)
+        roll.add(frame(0, keyframe = true))
+        // Frozen timestamps, so only counting the frames bounds it.
+        repeat(PreRoll.MAX_FRAMES) { roll.add(frame(0)) }
+        assertEquals(emptyList(), roll.seconds)
+        roll.add(frame(1, keyframe = true))
+        assertEquals(listOf(1), roll.seconds)
+    }
 }

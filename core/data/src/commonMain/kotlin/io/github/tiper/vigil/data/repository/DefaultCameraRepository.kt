@@ -57,13 +57,10 @@ internal class DefaultCameraRepository(
     override suspend fun save(camera: Camera) = saveAll(listOf(camera))
 
     override suspend fun saveAll(cameras: List<Camera>) = mutate { current ->
-        val result = current.toMutableList()
-        for (camera in cameras) {
-            val stored = camera.toEntity().toDomain()
-            val index = result.indexOfFirst { it.id == camera.id }
-            if (index < 0) result += stored else result[index] = stored
-        }
-        result
+        // A camera already here keeps its place; new ones go at the end.
+        val result = current.associateByTo(mutableMapOf()) { it.id }
+        for (camera in cameras) result[camera.id] = camera.toEntity().toDomain()
+        result.values.toList()
     }
 
     override suspend fun delete(id: CameraId) = mutate { cameras -> cameras.filterNot { it.id == id } }

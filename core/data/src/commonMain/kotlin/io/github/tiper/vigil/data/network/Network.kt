@@ -15,6 +15,7 @@ internal fun Throwable.connectFailure(): FeedFailure? =
             RtspException.Reason.Refused -> FeedFailure.Refused
             RtspException.Reason.UnknownHost -> FeedFailure.UnknownHost
             RtspException.Reason.Unreachable -> FeedFailure.Unreachable
+            RtspException.Reason.Untrusted -> FeedFailure.Untrusted
             else -> it.platformConnectFailure()
         }
     }

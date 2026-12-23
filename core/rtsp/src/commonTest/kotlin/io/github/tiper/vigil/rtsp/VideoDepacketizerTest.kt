@@ -90,6 +90,36 @@ class VideoDepacketizerTest {
     }
 
     @Test
+    fun dropsAPictureTooLargeToHold() {
+        // A camera that never ends a picture would otherwise fill the memory with it.
+        val depacketizer = VideoDepacketizer(parameterSets = listOf(SPS, PPS))
+        assertTrue(rtp.frame(0, listOf(idr(9 * 1024 * 1024)), maxPayload = 60_000).flatMap(depacketizer::push).isEmpty())
+        assertTrue(rtp.frame(3000, listOf(slice(30))).flatMap(depacketizer::push).isEmpty())
+        assertEquals(1, rtp.frame(6000, listOf(idr(30))).flatMap(depacketizer::push).size)
+    }
+
+    @Test
+    fun countsTheHeaderOfAUnitRebuiltFromFragments() {
+        val depacketizer = VideoDepacketizer(parameterSets = listOf(SPS, PPS))
+        assertEquals(1, rtp.frame(0, listOf(idr(8 * 1024 * 1024)), maxPayload = 60_000).flatMap(depacketizer::push).size)
+        assertTrue(rtp.frame(3000, listOf(idr(8 * 1024 * 1024 + 1)), maxPayload = 60_000).flatMap(depacketizer::push).isEmpty())
+    }
+
+    @Test
+    fun dropsAPictureOfTooManyPieces() {
+        // Tiny units cost few bytes, but each still takes room to keep.
+        val depacketizer = VideoDepacketizer(parameterSets = listOf(SPS, PPS))
+        assertTrue(depacketizer.push(rtp.stapA(0, List(20_000) { byteArrayOf(0x06) } + listOf(idr(30)), marker = true)).isEmpty())
+        assertEquals(1, rtp.frame(3000, listOf(idr(30))).flatMap(depacketizer::push).size)
+    }
+
+    @Test
+    fun skipsEmptyUnitsInAnAggregate() {
+        val frames = VideoDepacketizer(parameterSets = listOf(SPS, PPS)).push(rtp.stapA(0, listOf(ByteArray(0), idr(30)), marker = true))
+        assertEquals(listOf(NalType.SPS, NalType.PPS, NalType.IDR), frames.single().nals.map { it.nalType })
+    }
+
+    @Test
     fun unwrapsTimestamps() {
         val depacketizer = VideoDepacketizer(parameterSets = listOf(SPS, PPS))
         val frames = (rtp.frame(0xFFFFF000L, listOf(idr(10))) + rtp.frame(0x00000BB8L, listOf(slice(10))))

@@ -5,6 +5,7 @@ import io.github.tiper.vigil.rtsp.RtpPackets.Companion.slice
 import io.github.tiper.vigil.video.AudioFormat
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFails
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -141,6 +142,13 @@ class RtspClientTest {
         }
         assertEquals("Wrong user name or password", error.message)
         assertFalse(camera.requests.any { it.method == "PLAY" })
+    }
+
+    @Test
+    fun aLineBreakInTheSignInSendsNothingOfItsOwn() = runTest {
+        val camera = FakeCamera(password = "secret")
+        assertFails { RtspClient("rtsp://cam.local/live", "admin\r\nX-Injected: 1", "secret", connector = camera).pictures().toList() }
+        assertTrue(camera.requests.none { "x-injected" in it.headers }, camera.requests.toString())
     }
 
     @Test

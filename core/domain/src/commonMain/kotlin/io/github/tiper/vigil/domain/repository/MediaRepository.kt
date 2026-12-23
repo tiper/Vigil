@@ -32,8 +32,11 @@ interface MediaRepository {
 
 /** A recording in progress. Frames must arrive in order; [finish] or [discard] exactly once. */
 interface Recording {
-    /** @param timestamp time since the recording started. */
-    suspend fun addFrame(jpeg: ByteArray, timestamp: Duration)
+    /**
+     * @param timestamp time since the recording started.
+     * @return `false` once the recording can't go on: the movie can hold no more.
+     */
+    suspend fun addFrame(jpeg: ByteArray, timestamp: Duration): Boolean
 
     /**
      * Keeps video as the camera encoded it, starting at the first keyframe.

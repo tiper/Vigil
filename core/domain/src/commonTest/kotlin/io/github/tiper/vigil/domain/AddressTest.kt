@@ -3,6 +3,7 @@ package io.github.tiper.vigil.domain
 import io.github.tiper.vigil.domain.model.Credentials
 import io.github.tiper.vigil.domain.model.DiscoveredDevice
 import io.github.tiper.vigil.domain.model.hostAndPort
+import io.github.tiper.vigil.domain.model.isSecure
 import io.github.tiper.vigil.domain.model.nameWithoutSignIn
 import io.github.tiper.vigil.domain.model.signIn
 import io.github.tiper.vigil.domain.model.urlHost
@@ -30,6 +31,11 @@ class AddressTest {
         assertEquals("192.168.1.20", urlHost("192.168.1.20"))
         assertEquals("[fe80::1]", urlHost("fe80::1"))
         assertEquals("[fe80::1]", urlHost("[fe80::1]"))
+    }
+
+    @Test
+    fun onlyTlsSchemesAreSecure() {
+        assertEquals(listOf(true, true, false, false, false), listOf("HTTPS://192.0.2.5", " rtsps://192.0.2.5:7441/live", "http://192.0.2.5", "rtsp://192.0.2.5", "192.0.2.5").map(::isSecure))
     }
 
     @Test

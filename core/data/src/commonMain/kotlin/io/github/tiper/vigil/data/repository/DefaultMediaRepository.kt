@@ -66,8 +66,7 @@ internal class DefaultMediaRepository(
 
         override suspend fun addFrame(jpeg: ByteArray, timestamp: Duration) = withContext(io) {
             val writer = jpegs ?: MjpegMovWriter(scratch.sink(), orientation).also { jpegs = it }
-            writer.addFrame(jpeg, timestamp)
-            checkSpace()
+            writer.addFrame(jpeg, timestamp).also { checkSpace() }
         }
 
         override suspend fun addVideo(frame: VideoFrame): Boolean = withContext(io) {

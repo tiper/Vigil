@@ -38,7 +38,8 @@ internal class RtspUrl private constructor(
 
         /** @throws IllegalArgumentException if [url] isn't an RTSP address. */
         fun parse(url: String): RtspUrl {
-            require(isAddress(url)) { "Not an RTSP address" }
+            // Requests carry the address as it is, so a line break in it would start a request of its own.
+            require(isAddress(url) && url.none { it.isISOControl() }) { "Not an RTSP address" }
             val secure = url.startsWith(SECURE_SCHEME, ignoreCase = true)
             val rest = url.substring((if (secure) SECURE_SCHEME else SCHEME).length)
             val authorityEnd = rest.indexOfAny(charArrayOf('/', '?')).let { if (it < 0) rest.length else it }
