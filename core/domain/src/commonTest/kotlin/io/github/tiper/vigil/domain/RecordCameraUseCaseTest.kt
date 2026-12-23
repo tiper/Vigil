@@ -62,6 +62,14 @@ class RecordCameraUseCaseTest {
     }
 
     @Test
+    fun stopsByItselfWhenTheMovieHoldsNoMore() = runTest {
+        recording.holds = 2
+        record(frames())(camera)
+        assertEquals(2, recording.frames)
+        assertEquals(RecordingResult.Saved(saved), results.results.first())
+    }
+
+    @Test
     fun aFileThatCannotBeSavedIsReportedAsFailed() = runTest {
         recording.saves = false
         val job = launch { record(frames())(camera) }
@@ -87,11 +95,12 @@ class RecordCameraUseCaseTest {
     private inner class FakeRecording : Recording {
         var frames = 0
         var fullAfter = Int.MAX_VALUE
+        var holds = Int.MAX_VALUE
         var saves = true
         var discarded = false
         override val hasContent get() = frames > 0
         override val isFull get() = frames >= fullAfter
-        override suspend fun addFrame(jpeg: ByteArray, timestamp: Duration) { frames++ }
+        override suspend fun addFrame(jpeg: ByteArray, timestamp: Duration) = (frames < holds).also { if (it) frames++ }
         override suspend fun addVideo(frame: VideoFrame) = true
         override suspend fun addSound(chunk: AudioChunk) = Unit
         override suspend fun finish() = if (saves) saved else error("no room")

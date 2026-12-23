@@ -22,7 +22,7 @@ import kotlinx.coroutines.test.runTest
 
 class CameraBackupTest {
     private val front = Camera(
-        id = CameraId("front"),
+        id = CameraId("3f1c2a9e-7b4d-4e8a-9c61-2d5f0b8e4a17"),
         name = "Front door",
         source = StreamSource.Rtsp("rtsp://10.0.0.5/main"),
         preview = StreamSource.Rtsp("rtsp://10.0.0.5/sub"),
@@ -33,7 +33,7 @@ class CameraBackupTest {
         talkLoudness = TalkLoudness.Loud,
         certificate = "c189d51d",
     )
-    private val garage = Camera(CameraId("garage"), "Garage", StreamSource.Mjpeg("http://10.0.0.6/video"))
+    private val garage = Camera(CameraId(GARAGE), "Garage", StreamSource.Mjpeg("http://10.0.0.6/video"))
 
     private fun backups(cameras: CameraRepository) = DefaultCameraBackupRepository(cameras, DataProviders.provideJson())
 
@@ -46,7 +46,7 @@ class CameraBackupTest {
                 "version": 1,
                 "cameras": [
                     {
-                        "id": "garage",
+                        "id": "$GARAGE",
                         "name": "Garage",
                         "protocol": "mjpeg",
                         "url": "http://10.0.0.6/video",
@@ -72,7 +72,7 @@ class CameraBackupTest {
     @Test
     fun keepsLeavingPlainMotionOutAsOlderVersionsSaidIt() = runTest {
         val restored = Cameras()
-        val backup = """{"format": "vigil-cameras", "version": 1, "cameras": [{"id": "garage", "name": "Garage", "protocol": "mjpeg",
+        val backup = """{"format": "vigil-cameras", "version": 1, "cameras": [{"id": "$GARAGE", "name": "Garage", "protocol": "mjpeg",
             "url": "http://10.0.0.6/video", "motion": {"enabled": true, "namedOnly": true}}]}"""
 
         backups(restored).import(backup)
@@ -89,6 +89,19 @@ class CameraBackupTest {
         assertFailsWith<InvalidBackupException> { backups.import("""{"format": "vigil-cameras", "version": 99, "cameras": []}""") }
     }
 
+    @Test
+    fun refusesCamerasWithIdsVigilDoesntMake() = runTest {
+        val restored = Cameras(garage)
+        for (id in listOf("../evil", "garage", "$GARAGE/../x", "", GARAGE.uppercase())) {
+            val backup = """{"format": "vigil-cameras", "version": 1, "cameras": [
+                {"id": "$GARAGE", "name": "Garage", "protocol": "mjpeg", "url": "http://192.0.2.6/video"},
+                {"id": "$id", "name": "Evil", "protocol": "mjpeg", "url": "http://192.0.2.7/video"}]}"""
+
+            assertFailsWith<InvalidBackupException>(id) { backups(restored).import(backup) }
+        }
+        assertEquals(listOf(garage), restored.cameras.value)
+    }
+
     private class Cameras(vararg initial: Camera) : CameraRepository {
         val cameras = MutableStateFlow(initial.toList())
         override fun observeCameras(): Flow<List<Camera>> = cameras
@@ -100,3 +113,5 @@ class CameraBackupTest {
         override suspend fun reorder(ids: List<CameraId>) = Unit
     }
 }
+
+private const val GARAGE = "8b0e6f42-15c3-4d9a-a7e8-61f2c4b9d035"

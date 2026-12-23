@@ -214,7 +214,7 @@ internal class DefaultFootageRepository(
 
         override suspend fun add(item: FootageItem) = withContext(io) {
             val offset = bytes
-            FootageFile.write(piece, item)
+            if (!FootageFile.write(piece, item)) return@withContext
             bytes += piece.size
             sink.write(piece, piece.size)
             pieces++

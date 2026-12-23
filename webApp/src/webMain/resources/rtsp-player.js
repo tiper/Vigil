@@ -1,6 +1,6 @@
 // Plays RTSP cameras through Vigil's relay (webApp/webos-service, run with Node.js), which
 // repackages them as fragmented MP4 for Media Source Extensions. Browsers can't open RTSP
-// connections themselves, so the relay comes in the address: ?rtspRelay=http://host:8555
+// connections themselves, so the relay comes in the address: ?rtspRelay=http://127.0.0.1:8555
 (function () {
     'use strict';
 
@@ -8,17 +8,42 @@
     var KEEP = 10; // seconds of played video to keep buffered
     var UNTRUSTED = 495; // from the relay, with the certificate the camera showed
     var REFUSED = 401; // from the relay: each try would count towards locking the camera's account
+    var FORBIDDEN = 403; // from the relay, to a page it wasn't started for: trying again won't change that
     var RETRY_FIRST = 1000; // ms before connecting again, doubling after each failure
     var RETRY_MOST = 5000;
+
+    var LOOPBACK = /^https?:\/\/(localhost|127(\.\d{1,3}){3}|\[::1\])(:\d+)?$/i;
+    var TRUSTED_RELAY = 'vigil.rtspRelay'; // in localStorage: the one other relay the user said yes to
+    var trusted = {}; // this page's answers, so it asks once
 
     function relayParameter() {
         var match = /[?&]rtspRelay=([^&]+)/.exec(location.search);
         return match ? decodeURIComponent(match[1]).replace(/\/$/, '') : null;
     }
 
+    function remembered(relay) {
+        try { return localStorage.getItem(TRUSTED_RELAY) === relay; } catch (e) { return false; }
+    }
+
+    function confirmed(relay) {
+        var portuguese = /^pt\b/i.test(navigator.language || '');
+        var yes = window.confirm(portuguese
+            ? 'Enviar as passwords das câmaras para o relay RTSP em ' + relay + '? Só se fores tu a corrê-lo.'
+            : 'Send camera passwords to the RTSP relay at ' + relay + '? Only if you run it yourself.');
+        if (yes) try { localStorage.setItem(TRUSTED_RELAY, relay); } catch (e) { /* asked again next time */ }
+        return yes;
+    }
+
+    // Camera passwords go to the relay, so a link mustn't choose it: one on this machine is taken
+    // as given, any other only once the user has said yes to it.
     function relayUrl() {
         var relay = relayParameter();
-        return relay ? Promise.resolve(relay) : Promise.reject(new Error('No RTSP relay: add ?rtspRelay= to the address'));
+        if (!relay || !/^https?:\/\//i.test(relay)) return Promise.reject(new Error('No RTSP relay: add ?rtspRelay= to the address'));
+        if (!(relay in trusted)) trusted[relay] = LOOPBACK.test(relay) || remembered(relay) || confirmed(relay);
+        if (trusted[relay]) return Promise.resolve(relay);
+        var error = new Error('Not using the RTSP relay at ' + relay);
+        error.refused = true; // so a relay the user turned down isn't tried again
+        return Promise.reject(error);
     }
 
     // With withAudio, the relay adds the camera's sound when it has some, and onAudio is called;
@@ -71,7 +96,7 @@
                 if (!response.ok) {
                     return response.text().then(function (text) {
                         var error = new Error(text || ('HTTP ' + response.status));
-                        error.refused = response.status === REFUSED;
+                        error.refused = response.status === REFUSED || response.status === FORBIDDEN;
                         error.failure = response.headers.get('X-Failure');
                         throw error;
                     });

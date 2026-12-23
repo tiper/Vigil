@@ -109,7 +109,7 @@ class MotionClipsTest {
 
     private class FakeRecording : Recording {
         val seconds = mutableListOf<Int>()
-        override suspend fun addFrame(jpeg: ByteArray, timestamp: Duration) = Unit
+        override suspend fun addFrame(jpeg: ByteArray, timestamp: Duration) = true
         override suspend fun addVideo(frame: VideoFrame): Boolean {
             seconds += (frame.timestamp / 90_000).toInt()
             return true

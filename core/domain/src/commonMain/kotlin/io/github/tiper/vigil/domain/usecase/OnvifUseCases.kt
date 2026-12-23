@@ -30,7 +30,7 @@ import kotlin.time.Duration.Companion.seconds
 class DiscoverOnvifDevicesUseCase(private val repository: OnvifRepository) {
     val isSupported: Boolean get() = repository.isDiscoverySupported
 
-    /** A camera announcing both ONVIF and RTSP is listed once, as the ONVIF device. */
+    /** A camera found both over ONVIF and otherwise is listed once, as the ONVIF device. */
     suspend operator fun invoke(timeout: Duration = 3.seconds): List<DiscoveredDevice> {
         val found = repository.discover(timeout).distinctBy { it.url }
         val onvifHosts = found.filter { it.isOnvif }.map { it.host }.toSet()

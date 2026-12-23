@@ -12,6 +12,8 @@ import io.github.tiper.vigil.rtsp.RtspConnector
 import io.github.tiper.vigil.rtsp.RtspTransport
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.MockRequestHandler
+import io.ktor.client.engine.mock.respond
 import io.ktor.client.engine.mock.respondError
 import io.ktor.http.HttpStatusCode
 import kotlin.test.Test
@@ -26,9 +28,9 @@ import kotlinx.coroutines.test.runTest
 class RefusedStreamTest {
     private var connections = 0
 
-    /** A camera that answers every RTSP and HTTP request with [status]. */
-    private fun feeds(status: Int) = DefaultCameraFeedRepository(
-        CameraHttpDataSource(AuthenticatedHttpClients(HttpClient(MockEngine { respondError(HttpStatusCode.fromValue(status)) }))),
+    /** A camera that answers every RTSP request with [status], and HTTP ones with [http]. */
+    private fun feeds(status: Int, http: MockRequestHandler = { respondError(HttpStatusCode.fromValue(status)) }) = DefaultCameraFeedRepository(
+        CameraHttpDataSource(AuthenticatedHttpClients(HttpClient(MockEngine(http)))),
         RtspConnector { _, _, _, _ ->
             connections++
             object : RtspTransport {
@@ -69,6 +71,11 @@ class RefusedStreamTest {
         assertEquals(expected, expected.mapValues { (status, _) -> feeds(status).failure(rtsp) })
         assertEquals(expected, expected.mapValues { (status, _) -> feeds(status).failure(still) })
         assertEquals(FeedFailure.Busy, feeds(453).failure(rtsp))
+    }
+
+    @Test
+    fun aStillTooLargeToHoldIsACameraFault() = runTest {
+        assertEquals(FeedFailure.Dropped, feeds(200) { respond(ByteArray(9 * 1024 * 1024)) }.failure(still))
     }
 
     @Test

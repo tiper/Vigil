@@ -48,6 +48,11 @@ class ConnectFailureTest {
     }
 
     @Test
+    fun aCertificateNobodyVouchesForIsUntrusted() {
+        assertEquals(FeedFailure.Untrusted, RtspException.untrusted("ab12").connectFailure())
+    }
+
+    @Test
     fun aClosedPortRefusesRtspOverTls() = runBlocking {
         val failure = assertFailsWith<RtspException> { connector.connect("127.0.0.1", closedPort, secure = true, certificate = null) }
         assertEquals(RtspException.Reason.Refused, failure.reason)

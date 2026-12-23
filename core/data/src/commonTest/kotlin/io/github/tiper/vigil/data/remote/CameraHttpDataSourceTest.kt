@@ -11,6 +11,8 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
+import io.ktor.utils.io.writeFully
+import io.ktor.utils.io.writer
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -85,9 +87,34 @@ class CameraHttpDataSourceTest {
         assertTrue(signIn("""Basic realm="cam"""").startsWith("Basic"))
     }
 
+    @Test
+    fun stopsReadingAnAnswerThatWouldNeverEnd() = runTest {
+        // A camera that sends more than any picture or reply needs would otherwise fill the memory.
+        var sent = 0
+        val endless = http {
+            val body = backgroundScope.writer {
+                while (true) {
+                    channel.writeFully(ByteArray(CHUNK))
+                    sent += CHUNK
+                }
+            }
+            respond(body.channel)
+        }
+        assertFailsWith<CameraReplyTooLargeException> { endless.snapshot(STILL, null) }
+        assertTrue(sent < 16 * 1024 * 1024)
+        assertFailsWith<CameraReplyTooLargeException> { endless.request(HttpMethod.Post, URL, null) }
+    }
+
+    @Test
+    fun takesTheLargestPicturesCamerasSend() = runTest {
+        val picture = ByteArray(6 * 1024 * 1024)
+        assertEquals(picture.size, http { respond(picture) }.snapshot(STILL, null).size)
+    }
+
     private companion object {
         const val URL = "http://10.0.0.5/video"
         const val STILL = "http://10.0.0.5:8556/snapshot.jpg"
+        const val CHUNK = 64 * 1024
         val JPEG = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 1, 2, 3)
     }
 }

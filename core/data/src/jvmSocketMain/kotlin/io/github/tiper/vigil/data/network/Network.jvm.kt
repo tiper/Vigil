@@ -32,3 +32,10 @@ internal actual fun interfaceAddresses(): List<InterfaceAddress> = runCatching {
         }
         .toList()
 }.getOrDefault(emptyList())
+
+/** The interfaces a multicast can go out of and be joined on: up, not loopback or virtual, with an IPv4 address. */
+internal fun multicastInterfaces(): List<NetworkInterface> = runCatching {
+    NetworkInterface.getNetworkInterfaces().toList().filter {
+        it.isUp && !it.isLoopback && it.supportsMulticast() && !it.isVirtual && it.inetAddresses.toList().any { address -> address is Inet4Address }
+    }
+}.getOrDefault(emptyList())

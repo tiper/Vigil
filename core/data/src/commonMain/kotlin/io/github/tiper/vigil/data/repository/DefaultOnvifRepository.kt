@@ -4,10 +4,14 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import io.github.tiper.vigil.data.onvif.OnvifClient
+import io.github.tiper.vigil.data.onvif.MulticastLock
+import io.github.tiper.vigil.data.onvif.Sadp
+import io.github.tiper.vigil.data.onvif.holding
 import io.github.tiper.vigil.data.onvif.WsDiscovery
 import io.github.tiper.vigil.data.network.deviceAddresses
 import io.github.tiper.vigil.data.network.interfaceAddresses
 import io.github.tiper.vigil.data.network.onLocalNetworks
+import io.github.tiper.vigil.data.onvif.joinedMulticastProbe
 import io.github.tiper.vigil.data.onvif.multicastProbe
 import io.github.tiper.vigil.data.onvif.neighbours
 import io.github.tiper.vigil.data.onvif.unicastProbe
@@ -39,14 +43,19 @@ internal class DefaultOnvifRepository(
     private val client: OnvifClient,
     private val http: CameraHttpDataSource,
     private val finder: ServiceFinder,
+    private val multicast: MulticastLock,
 ) : OnvifRepository {
 
     override val isDiscoverySupported: Boolean get() = wsDiscoverySupported
 
-    /** ONVIF devices, and cameras that only announce RTSP over mDNS, as Dafang Hacks does. */
-    override suspend fun discover(timeout: Duration): List<DiscoveredDevice> = coroutineScope {
+    /** ONVIF devices, Hikvision's with ONVIF off, and cameras that only announce RTSP over mDNS, as Dafang Hacks does. */
+    override suspend fun discover(timeout: Duration): List<DiscoveredDevice> {
         // Saying nothing was found would send the user to look at a camera that may be fine.
         checkOnANetwork(deviceAddresses())
+        return multicast.holding { search(timeout) }
+    }
+
+    private suspend fun search(timeout: Duration): List<DiscoveredDevice> = coroutineScope {
         val onvif = async {
             multicastProbe(WsDiscovery.probe().encodeToByteArray(), WsDiscovery.GROUP, WsDiscovery.PORT, timeout)
                 .flatMap { (_, reply) -> WsDiscovery.parse(reply.decodeToString()) }
@@ -56,6 +65,11 @@ internal class DefaultOnvifRepository(
             catching { unicastProbe(WsDiscovery.probe().encodeToByteArray(), neighbours(interfaceAddresses().onLocalNetworks()), WsDiscovery.PORT, timeout) }.getOrDefault(emptyList())
                 .flatMap { (_, reply) -> WsDiscovery.parse(reply.decodeToString()) }
         }
+        // Hikvision's come with ONVIF turned off, but answer their maker's own discovery.
+        val hikvision = async {
+            catching { joinedMulticastProbe(Sadp.probe().encodeToByteArray(), Sadp.GROUP, Sadp.PORT, timeout) }.getOrDefault(emptyList())
+                .mapNotNull { (from, reply) -> Sadp.parse(reply.decodeToString(), from) }
+        }
         val rtsp = async {
             multicastProbe(DnsSd.query(RTSP_SERVICE), MdnsSocket.GROUP, MdnsSocket.PORT, timeout)
                 .flatMap { (from, reply) -> DnsSd.services(reply, from, RTSP_SERVICE) }
@@ -63,7 +77,7 @@ internal class DefaultOnvifRepository(
         // Phones running Vigil as a camera only answer the system's own browser.
         val system = async { catching { finder.find(RTSP_SERVICE, timeout) }.getOrDefault(emptyList()) }
         val announced = (rtsp.await() + system.await()).map { DiscoveredDevice("rtsp://${it.host}:${it.port}", name = it.instance) }
-        onvif.await() + asked.await() + announced
+        onvif.await() + asked.await() + hikvision.await() + announced
     }
 
     override suspend fun inspect(deviceServiceUrl: String, credentials: Credentials?): OnvifDevice =

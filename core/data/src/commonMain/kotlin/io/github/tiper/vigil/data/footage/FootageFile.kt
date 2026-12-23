@@ -38,6 +38,9 @@ internal object FootageFile {
     private const val AAC = 1
     private const val OPUS = 2
 
+    /** An AAC configuration is a few bytes; a longer one would be written again with every sound. */
+    const val MAX_AAC_CONFIG_BYTES = 64
+
     /** Kind, time and length. */
     private const val PIECE_HEADER_BYTES = 9L
 
@@ -59,7 +62,9 @@ internal object FootageFile {
     fun readHeader(source: Source): Boolean =
         source.request(HEADER_BYTES) && source.readInt() == MAGIC && source.readByte().toInt() == VERSION
 
-    fun write(sink: Sink, item: FootageItem) {
+    /** @return whether [item] was written: a sound with an absurd configuration isn't. */
+    fun write(sink: Sink, item: FootageItem): Boolean {
+        if (item is FootageItem.Sound && item.chunk.format.config.size > MAX_AAC_CONFIG_BYTES) return false
         sink.writeByte(
             when (item) {
                 is FootageItem.Video -> VIDEO
@@ -85,7 +90,7 @@ internal object FootageFile {
             }
             is FootageItem.Sound -> {
                 val format = item.chunk.format
-                val config = (format as? AudioFormat.Aac)?.config ?: ByteArray(0)
+                val config = format.config
                 sink.writeInt(1 + 4 + 1 + 2 + config.size + item.chunk.data.size)
                 sink.writeByte(
                     when (format) {
@@ -101,6 +106,7 @@ internal object FootageFile {
                 sink.write(item.chunk.data)
             }
         }
+        return true
     }
 
     /** The next piece; `null` at the end, which is also where a piece was cut short. */
@@ -148,6 +154,10 @@ internal object FootageFile {
             }
         }
     }
+
+    private val NO_CONFIG = ByteArray(0)
+
+    private val AudioFormat.config: ByteArray get() = (this as? AudioFormat.Aac)?.config ?: NO_CONFIG
 
     /** Goes over a whole file, after its header, noting where playing can start and how long it lasts. */
     fun scan(source: Source): Contents {

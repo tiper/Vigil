@@ -22,15 +22,17 @@ import kotlinx.serialization.json.Json
  * The first one the service hears holds until it stops, and the app's own first call is what
  * starts it.
  *
- * Outside webOS it's the RTSP relay for browsers ([Relay]): `node service.js [port] [address]`
+ * Outside webOS it's the RTSP relay for browsers ([Relay]): `node service.js [port] [address] [origin…]`
  * (default 8555, and only this machine: it passes the requests of anyone who can reach it to cameras).
+ * It answers Vigil pages served from this machine, and those from each origin given.
  */
 fun main() {
     val service = webOsService()
     if (service == null) {
         val port = (js("process.argv[2]") as String?)?.toIntOrNull() ?: 8555
         val address = js("process.argv[3]") as String? ?: "127.0.0.1"
-        Relay { println(it) }.listen(port, address) { println("RTSP relay on http://$address:$it/stream") }
+        val origins = PageOrigins((js("process.argv.slice(4)") as Array<String>).asList())
+        Relay(origins) { println(it) }.listen(port, address) { println("RTSP relay on http://$address:$it/stream") }
         return
     }
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)

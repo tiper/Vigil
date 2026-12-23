@@ -73,6 +73,7 @@
     <string name="detect_unreachable">Couldn't reach the camera. Check the IP address, and that this device is on the same network.</string>
     <string name="detect_other_network">This camera is on another network (%1$s). If you reach it through a VPN, make sure the VPN is on and routes that network.</string>
     <string name="detect_refused">The camera's address answered, but refused the connection. Check the port, and that RTSP is turned on in the camera.</string>
+    <string name="detect_untrusted">The camera answered, but this device doesn't trust its certificate, so it wasn't searched. Choose "Enter the full stream address instead" below, give its RTSPS address and save the camera: opening it then shows the certificate's fingerprint, for you to trust.</string>
     <string name="detect_unknown_host">There's no camera by that name on this network. Check for typos, or use its IP address.</string>
     <string name="detect_unsupported">This camera sends %1$s video, which Vigil can't play yet. In the camera's own app or settings, switch the stream to H.264.</string>
     <string name="detect_not_found">The camera answered, but Vigil couldn't find its stream on its own. What brand is it?</string>
@@ -158,6 +159,7 @@
     <string name="scanning">Looking for cameras on this network…</string>
     <string name="no_devices_title">No cameras found</string>
     <string name="already_added">Already added</string>
+    <string name="needs_activation">Not activated: give it a password on its web page first</string>
     <string name="no_devices_found">Check that the camera is on and on the same network as this device. If it is, turn on ONVIF in the camera's own app, or enter its address.</string>
     <string name="discovery_unsupported_title">Enter the address</string>
     <string name="discovery_unsupported">Browsers can't search the network. Enter the camera's address instead.</string>

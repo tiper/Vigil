@@ -7,6 +7,7 @@ import io.github.tiper.vigil.video.nalType
 import kotlin.io.encoding.Base64
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 
 class ParsingTest {
@@ -47,6 +48,12 @@ class ParsingTest {
         assertNull(RtspUrl.parse("rtsp://cam.local:8554/live?pwd=x").pathAfter(base))
         assertNull(RtspUrl.parse("rtsps://cam.local/live?pwd=x").pathAfter(base))
         assertNull(RtspUrl.parse("rtsp://198.51.100.7/live?pwd=x").pathAfter(base))
+    }
+
+    @Test
+    fun refusesAddressesThatWouldSplitARequest() {
+        assertFailsWith<IllegalArgumentException> { RtspUrl.parse("rtsp://192.0.2.10/live RTSP/1.0\r\nCSeq: 1\r\n\r\nGET /") }
+        assertFailsWith<IllegalArgumentException> { RtspUrl.parse("rtsp://192.0.2.10/live\n") }
     }
 
     @Test

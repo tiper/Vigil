@@ -1,5 +1,6 @@
 package io.github.tiper.vigil.data.repository
 
+import io.github.tiper.vigil.data.onvif.MulticastLock
 import io.github.tiper.vigil.data.onvif.OnvifClient
 import io.github.tiper.vigil.data.onvif.OnvifSoapClient
 import io.github.tiper.vigil.data.onvif.ServiceFinder
@@ -60,7 +61,7 @@ class DefaultOnvifRepositoryTest {
                 ),
             ),
         )
-        return DefaultOnvifRepository(OnvifClient(OnvifSoapClient(http)), http, ServiceFinder.None)
+        return DefaultOnvifRepository(OnvifClient(OnvifSoapClient(http)), http, ServiceFinder.None, MulticastLock.None)
     }
 
     @Test

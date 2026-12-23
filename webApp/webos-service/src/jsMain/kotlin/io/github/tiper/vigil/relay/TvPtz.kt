@@ -6,6 +6,7 @@ import io.github.tiper.vigil.domain.model.Rotation
 import io.github.tiper.vigil.domain.usecase.PictureShift
 import io.github.tiper.vigil.domain.usecase.PtzDrag
 import io.github.tiper.vigil.domain.usecase.toCamera
+import io.github.tiper.vigil.rtsp.httpAuthorization
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlin.math.abs
@@ -94,7 +95,7 @@ private class TvOnvif(private val device: String, profile: String, private val u
         clockOffset = runCatching { deviceTime(post(device, envelope("", GET_TIME), null).body) - nowSeconds() }.getOrDefault(0)
         val address = XADDR.find(call(device, GET_CAPABILITIES))?.groupValues?.get(1) ?: throw OnvifFault("Camera has no PTZ service")
         // Cameras behind a changed address still give their old one.
-        return withHostOf(address, device).also { ptz = it }
+        return (withHostOf(address, device) ?: throw OnvifFault("Camera's PTZ service isn't a web address")).also { ptz = it }
     }
 
     private suspend fun call(url: String, body: String): String {
@@ -103,8 +104,8 @@ private class TvOnvif(private val device: String, profile: String, private val u
         // Servers built without WS-Security refuse the whole request over it.
         if (reply.status != 200 && name != null && "MustUnderstand" in reply.body) reply = post(url, envelope("", body), null)
         if (reply.status == 401 && name != null) {
-            val basic = js("Buffer").from("$name:${password.orEmpty()}").toString("base64") as String
-            reply = post(url, envelope("", body), "Basic $basic")
+            val authorization = authorizationFor(url, reply.challenges, name, password.orEmpty())
+            if (authorization != null) reply = post(url, envelope("", body), authorization)
         }
         if (reply.status != 200) throw OnvifFault("Camera answered ${reply.status}")
         return reply.body
@@ -129,7 +130,7 @@ private class TvOnvif(private val device: String, profile: String, private val u
             """<Created xmlns="$WSU">$stamp</Created></UsernameToken></Security>"""
     }
 
-    private class Reply(val status: Int, val body: String)
+    private class Reply(val status: Int, val body: String, val challenges: List<String>)
 
     private suspend fun post(url: String, body: String, authorization: String?): Reply = suspendCancellableCoroutine { result ->
         val target = require("url").parse(url)
@@ -142,7 +143,11 @@ private class TvOnvif(private val device: String, profile: String, private val u
         val request = require(if (target.protocol == "https:") "https" else "http").request(options) { response: dynamic ->
             val chunks = js("[]")
             response.on("data") { chunk: dynamic -> chunks.push(chunk) }
-            response.on("end") { result.resume(Reply(response.statusCode as Int, js("Buffer").concat(chunks).toString("utf8") as String)) }
+            response.on("end") {
+                val body = js("Buffer").concat(chunks).toString("utf8") as String
+                // Node joins a header sent more than once into one, which splits again into each challenge.
+                result.resume(Reply(response.statusCode as Int, body, listOfNotNull(response.headers["www-authenticate"] as String?)))
+            }
         }
         request.setTimeout(TIMEOUT_MS) { request.abort() }
         request.on("error") { error: dynamic -> if (result.isActive) result.resumeWithException(OnvifFault(error.message as String)) }
@@ -158,12 +163,6 @@ private class TvOnvif(private val device: String, profile: String, private val u
     }
 
     private fun nowSeconds(): Long = (js("Date.now()") as Double).toLong() / 1000
-
-    private fun withHostOf(address: String, base: String): String {
-        val host = require("url").parse(base).hostname as String
-        val parsed = require("url").parse(address)
-        return "${parsed.protocol}//$host${(parsed.port as String?)?.let { ":$it" }.orEmpty()}${parsed.path}"
-    }
 
     private class OnvifFault(message: String) : Exception(message)
 
@@ -185,3 +184,29 @@ private class TvOnvif(private val device: String, profile: String, private val u
 
 private fun String.xmlEscaped(): String =
     replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&apos;")
+
+/**
+ * What answers a camera's [challenges] (its `WWW-Authenticate` values) to [url]: Digest when the
+ * camera takes it, and the password as it is (Basic) only over HTTPS, as over plain HTTP anyone on
+ * the way could ask for it by answering in the camera's place. `null` when it can't be answered.
+ */
+internal fun authorizationFor(url: String, challenges: List<String>, username: String, password: String): String? {
+    val path = require("url").parse(url).path as String
+    return httpAuthorization(challenges, username, password, "POST", path, basic = url.startsWith("https:", ignoreCase = true))
+}
+
+/**
+ * [address] on [base]'s host and port, as OnvifClient takes a service's: cameras behind a changed
+ * address, or a forwarded port, still give their old one. `null` for an address that isn't a web
+ * one, such as `mailto:`, which has no host to replace and would keep the one the camera wrote.
+ */
+internal fun withHostOf(address: String, base: String): String? {
+    val url = require("url")
+    val target: dynamic = js("new url.URL(address, base)")
+    val device: dynamic = js("new url.URL(base)")
+    if (target.protocol != "http:" && target.protocol != "https:") return null
+    target.hostname = device.hostname
+    // The URL leaves out a default port, which on the service's own scheme would mean another one.
+    target.port = (device.port as String).ifEmpty { if (device.protocol == "https:") "443" else "80" }
+    return target.href as String
+}
