@@ -70,16 +70,31 @@ class MotionClipsTest {
     }
 
     @Test
-    fun aClockThatStandsStillEndsTheClipOnceItsMovieIsFull() = runTest(UnconfinedTestDispatcher()) {
-        recording.room = 5
+    fun aFrozenClockStillEndsTheClip() = runTest(UnconfinedTestDispatcher()) {
         val wanted = Channel<String>(Channel.CONFLATED)
         val keeping = launch { clips().keep(camera, wanted) }
-        send(0)
         wanted.send("event")
-        repeat(4) { send(0) }
-        assertEquals(emptyList(), events.attached, "the movie has room")
+        send(0)
+        repeat(3_599) { send(0) }
+        assertEquals(emptyList(), events.attached, "a minute at 60 frames a second hasn't arrived")
         send(0)
         assertEquals(listOf("event" to "clip.mov"), events.attached)
+        assertEquals(3_601, recording.seconds.size)
+        keeping.cancelAndJoin()
+    }
+
+    @Test
+    fun aLongLeadUpLeavesTheClipItsFullLength() = runTest(UnconfinedTestDispatcher()) {
+        val wanted = Channel<String>(Channel.CONFLATED)
+        val keeping = launch { clips().keep(camera, wanted) }
+        repeat(PreRoll.MAX_FRAMES - 1) { send(0) }
+        wanted.send("event")
+        send(0)
+        (1..14).forEach { send(it) }
+        assertEquals(emptyList(), events.attached, "still within the 15 seconds after the event")
+        send(15)
+        assertEquals(listOf("event" to "clip.mov"), events.attached)
+        assertEquals(PreRoll.MAX_FRAMES + 15, recording.seconds.size)
         keeping.cancelAndJoin()
     }
 
@@ -123,10 +138,8 @@ class MotionClipsTest {
 
     private class FakeRecording : Recording {
         val seconds = mutableListOf<Int>()
-        var room = Int.MAX_VALUE
         override suspend fun addFrame(jpeg: ByteArray, timestamp: Duration) = true
         override suspend fun addVideo(frame: VideoFrame): Boolean {
-            if (seconds.size >= room) return false
             seconds += (frame.timestamp / 90_000).toInt()
             return true
         }
