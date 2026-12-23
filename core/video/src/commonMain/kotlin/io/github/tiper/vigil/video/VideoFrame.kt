@@ -75,9 +75,11 @@ object HevcNal {
     const val FRAGMENT = 49
 }
 
-val ByteArray.nalType: Int get() = this[0].toInt() and 0x1F
+/** The H.264 type of this NAL unit, or -1 if it's empty, as one in a damaged recording can be. */
+val ByteArray.nalType: Int get() = if (isEmpty()) -1 else this[0].toInt() and 0x1F
 
-val ByteArray.hevcNalType: Int get() = (this[0].toInt() shr 1) and 0x3F
+/** The H.265 type of this NAL unit, or -1 if it's empty. */
+val ByteArray.hevcNalType: Int get() = if (isEmpty()) -1 else (this[0].toInt() shr 1) and 0x3F
 
 fun VideoCodec.typeOf(nal: ByteArray): Int = if (this == VideoCodec.H264) nal.nalType else nal.hevcNalType
 
@@ -92,7 +94,7 @@ fun VideoCodec.isParameterSet(nal: ByteArray): Boolean = when (this) {
 
 fun VideoCodec.isPicture(nal: ByteArray): Boolean = when (this) {
     VideoCodec.H264 -> nal.nalType in NalType.SLICE..NalType.IDR
-    VideoCodec.H265 -> nal.hevcNalType <= HevcNal.LAST_PICTURE
+    VideoCodec.H265 -> nal.hevcNalType in 0..HevcNal.LAST_PICTURE
 }
 
 fun VideoCodec.isKeyframe(nal: ByteArray): Boolean = when (this) {
