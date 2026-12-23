@@ -27,10 +27,7 @@ internal fun decodeSkia(picture: ByteArray, longestSide: Int): ImageBitmap =
 internal fun decodeInFull(picture: ByteArray): ImageBitmap {
     val image = Image.makeFromEncoded(picture)
     try {
-        val bitmap = Bitmap()
-        check(bitmap.allocPixels(ImageInfo.makeN32Premul(image.width, image.height)) && image.readPixels(bitmap)) { "Not a picture" }
-        bitmap.setImmutable()
-        return bitmap.asComposeImageBitmap()
+        return newBitmap(ImageInfo.makeN32Premul(image.width, image.height)) { check(image.readPixels(it)) { "Not a picture" } }
     } finally {
         image.close()
     }
@@ -64,9 +61,19 @@ private inline fun <T> ByteArray.withCodec(block: (Codec) -> T): T {
 private fun Codec.scaled(longestSide: Int): ImageBitmap? {
     if (encodedImageFormat != EncodedImageFormat.JPEG) return null
     val eighths = jpegEighths(width, height, longestSide) ?: return null
+    return newBitmap(imageInfo.withWidthHeight(eighths(width, eighths), eighths(height, eighths))) { readPixels(it) }
+}
+
+/** A bitmap that [fill] drew; closed where it fails, rather than holding a damaged picture's memory until it's collected. */
+private inline fun newBitmap(info: ImageInfo, fill: (Bitmap) -> Unit): ImageBitmap {
     val bitmap = Bitmap()
-    if (!bitmap.allocPixels(imageInfo.withWidthHeight(eighths(width, eighths), eighths(height, eighths)))) return null
-    readPixels(bitmap)
+    try {
+        check(bitmap.allocPixels(info)) { "No memory for the picture" }
+        fill(bitmap)
+    } catch (failure: Throwable) {
+        bitmap.close()
+        throw failure
+    }
     bitmap.setImmutable()
     return bitmap.asComposeImageBitmap()
 }
