@@ -26,9 +26,9 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import io.github.tiper.vigil.android.R
 import io.github.tiper.vigil.android.VigilApplication
-import io.github.tiper.vigil.android.decodeSmall
 import io.github.tiper.vigil.domain.model.Camera
 import io.github.tiper.vigil.notifications.oriented
+import io.github.tiper.vigil.ui.feed.decodeSmall
 import kotlin.math.abs
 import kotlin.math.max
 import java.util.Date

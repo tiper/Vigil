@@ -1,6 +1,7 @@
 package io.github.tiper.vigil
 
 import io.github.tiper.vigil.domain.model.PictureOrientation
+import io.github.tiper.vigil.ui.feed.pictureSize
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.PI
 import kotlin.math.max
@@ -71,10 +72,11 @@ suspend fun updateWidgets(directory: String, shown: List<String>) = withContext(
 
 /**
  * This JPEG turned the way its camera is set to show it, and no larger than a widget gets: iOS
- * refuses to draw a widget whose pictures are too big.
+ * refuses to draw a widget whose pictures are too big. `null` if [pictureSize] is.
  */
 @OptIn(ExperimentalForeignApi::class, BetaInteropApi::class)
 private fun ByteArray.fitted(orientation: PictureOrientation): NSData? {
+    if (pictureSize(this) == null) return null
     val image = UIImage.imageWithData(usePinned { NSData.create(bytes = it.addressOf(0), length = size.toULong()) }) ?: return null
     val (width, height) = image.size.useContents { width to height }
     if (width <= 0 || height <= 0) return null

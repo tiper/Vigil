@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
 import io.github.tiper.vigil.domain.model.PictureOrientation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -54,6 +55,12 @@ internal fun decodeFrame(jpeg: ByteArray, longestSide: Int, ring: FrameRing<Imag
  * change each time it's drawn, so elsewhere a new one a picture costs less than reusing one.
  */
 internal expect fun decodeJpeg(jpeg: ByteArray, longestSide: Int, ring: FrameRing<ImageBitmap>? = null): ImageBitmap
+
+/**
+ * The size [picture]'s header gives, without decoding the rest; `null` if it isn't a picture or
+ * doesn't [fitsPixelBudget]. Ask before decoding a camera's picture anywhere but here.
+ */
+expect fun pictureSize(picture: ByteArray): IntSize?
 
 /**
  * Whether a [width] by [height] picture is no bigger than 8K, more than any camera sends. A camera

@@ -2,6 +2,7 @@ package io.github.tiper.vigil.ui.feed
 
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asComposeImageBitmap
+import androidx.compose.ui.unit.IntSize
 import org.jetbrains.compose.resources.decodeToImageBitmap
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.Codec
@@ -20,6 +21,9 @@ internal fun decodeSkia(picture: ByteArray, longestSide: Int): ImageBitmap =
 
 /** Throws [IllegalArgumentException] where [picture]'s header says it doesn't [fitsPixelBudget]. */
 internal fun checkPixelBudget(picture: ByteArray): Unit = picture.withCodec { checkPixelBudget(it.width, it.height) }
+
+actual fun pictureSize(picture: ByteArray): IntSize? =
+    runCatching { picture.withCodec { IntSize(it.width, it.height) } }.getOrNull()?.takeIf { fitsPixelBudget(it.width, it.height) }
 
 /**
  * [block] given this picture's codec, which reads only its header until asked for pixels. Closed by

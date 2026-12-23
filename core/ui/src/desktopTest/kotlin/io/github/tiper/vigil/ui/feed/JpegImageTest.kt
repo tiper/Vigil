@@ -1,6 +1,7 @@
 package io.github.tiper.vigil.ui.feed
 
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.unit.IntSize
 import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
 import javax.imageio.ImageIO
@@ -32,6 +33,14 @@ class JpegImageTest {
         val bomb = jpeg(64, 64).claiming(9000, 9000)
         assertFailsWith<IllegalArgumentException> { decodeJpeg(bomb, 0) }
         assertFailsWith<IllegalArgumentException> { decodeJpeg(bomb, 100) }
+    }
+
+    @Test
+    fun readsAPicturesSizeFromItsHeader() {
+        assertEquals(IntSize(642, 362), pictureSize(jpeg(642, 362)))
+        assertEquals(null, pictureSize(jpeg(64, 64).claiming(9000, 9000)))
+        assertEquals(null, pictureSize(byteArrayOf(1, 2, 3)))
+        assertEquals(null, pictureSize(ByteArray(0)))
     }
 
     @Test
