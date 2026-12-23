@@ -180,6 +180,19 @@ class FrameChoiceTest {
     }
 
     @Test
+    fun aGridTileWithNoDecoderTakesNoShare() {
+        val budget = DecodeBudget(capacity = fullHd * 120)
+        val tile = FrameChoice(smooth = false, budget)
+        tile.play(fps = 15, seconds = 3)
+        assertTrue(tile.everyFrame)
+        // Its stream turns into one no decoder is started for.
+        tile.stopped()
+        assertEquals(0, budget.used)
+        tile.play(fps = 15, seconds = 3, start = false)
+        assertEquals(0, budget.used)
+    }
+
+    @Test
     fun measuresTheFrameRateFromTimestamps() {
         val rate = FrameRate()
         assertNull(rate.add(0))

@@ -10,6 +10,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.IntSize
 import io.github.tiper.vigil.domain.model.PictureOrientation
 import io.github.tiper.vigil.video.VideoFrame
+import io.github.tiper.vigil.video.isParameterSet
+import io.github.tiper.vigil.video.pictureSize
+import io.github.tiper.vigil.video.sps
+import io.github.tiper.vigil.video.typeOf
 import kotlin.concurrent.Volatile
 import kotlinx.coroutines.flow.Flow
 
@@ -79,16 +83,26 @@ internal fun IntSize.fitting(longestSide: Int?): IntSize {
     return IntSize(maxOf(1, width * longestSide / longest), maxOf(1, height * longestSide / longest))
 }
 
+/** The biggest picture any of this keyframe's SPS codes, as a decoder is given them all; `0 to 0` for none. */
+internal fun VideoFrame.biggestPicture(): Pair<Int, Int> =
+    everyParameterSet().filter { codec.typeOf(it) == codec.sps }.map { pictureSize(codec, it) }.maxByOrNull { (width, height) -> width.toLong() * height } ?: (0 to 0)
+
+/** Every parameter set the decoder is given, leaving out empty units: a recording keeps those, and they have no type to read. */
+private fun VideoFrame.everyParameterSet(): List<ByteArray> = nals.filter { it.isNotEmpty() && codec.isParameterSet(it) }
+
 /** Spots new stream parameters (the first keyframe, or the camera changing resolution or codec), which need a new decoder. */
 internal class ParameterSets {
     private var current: List<ByteArray>? = null
 
-    /** The keyframe's parameter sets ([VideoFrame.parameterSets]) when they differ from the last ones, otherwise `null`. */
+    /** The keyframe's [VideoFrame.parameterSets] when any parameter set it carries differs from the last keyframe's, otherwise `null`. */
     fun changed(frame: VideoFrame): List<ByteArray>? {
         if (!frame.isKeyframe) return null
         val sets = frame.parameterSets ?: return null
-        current?.let { old -> if (old.size == sets.size && old.indices.all { old[it].contentEquals(sets[it]) }) return null }
-        return sets.also { current = it }
+        // Not just the first of each: the decoder is given them all, and any SPS can be over 8K.
+        val all = frame.everyParameterSet()
+        current?.let { old -> if (old.size == all.size && old.indices.all { old[it].contentEquals(all[it]) }) return null }
+        current = all
+        return sets
     }
 
     /** Forgets the last parameter sets, so the next keyframe starts a new decoder. */

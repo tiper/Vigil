@@ -6,6 +6,7 @@ import java.io.ByteArrayOutputStream
 import javax.imageio.ImageIO
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 class JpegImageTest {
@@ -23,6 +24,14 @@ class JpegImageTest {
         // Still the whole picture: red to the right, blue to the bottom.
         val pixels = picture.toPixelMap()
         assertTrue(pixels[159, 0].red > 0.9f && pixels[0, 119].blue > 0.9f && pixels[0, 0].red < 0.1f)
+    }
+
+    @Test
+    fun refusesAPictureThatClaimsMoreThan8K() {
+        // A few bytes claiming 9000 × 9000 would take 324 MB to decode.
+        val bomb = jpeg(64, 64).claiming(9000, 9000)
+        assertFailsWith<IllegalArgumentException> { decodeJpeg(bomb, 0) }
+        assertFailsWith<IllegalArgumentException> { decodeJpeg(bomb, 100) }
     }
 
     @Test

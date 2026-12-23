@@ -56,6 +56,15 @@ internal fun decodeFrame(jpeg: ByteArray, longestSide: Int, ring: FrameRing<Imag
 internal expect fun decodeJpeg(jpeg: ByteArray, longestSide: Int, ring: FrameRing<ImageBitmap>? = null): ImageBitmap
 
 /**
+ * Whether a [width] by [height] picture is no bigger than 8K, more than any camera sends. A camera
+ * can send a few bytes that claim to be far bigger, and decoding them would run out of memory.
+ */
+internal fun fitsPixelBudget(width: Int, height: Int): Boolean = width.toLong() * height <= MOST_PIXELS
+
+/** Throws [IllegalArgumentException] where a [width] by [height] picture doesn't [fitsPixelBudget]. */
+internal fun checkPixelBudget(width: Int, height: Int): Unit = require(fitsPixelBudget(width, height)) { "A ${width}×$height picture is too big" }
+
+/**
  * The fewest eighths of a [width] by [height] JPEG that still cover [longestSide], as Skia's decoder
  * can scale while decoding; `null` where all of it is needed, or for `0`.
  */
@@ -93,3 +102,5 @@ internal fun <T : Any> FrameRing<T>?.decodeReusing(fits: (T) -> Boolean, into: (
     }
     return new().also { this?.add(it) }
 }
+
+private const val MOST_PIXELS = 7680 * 4320

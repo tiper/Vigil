@@ -45,14 +45,16 @@ import platform.ImageIO.kCGImageSourceCreateThumbnailFromImageAlways
 import platform.ImageIO.kCGImageSourceThumbnailMaxPixelSize
 
 @OptIn(ExperimentalForeignApi::class)
-internal actual fun decodeJpeg(jpeg: ByteArray, longestSide: Int, ring: FrameRing<ImageBitmap>?): ImageBitmap =
-    jpeg.takeIf { longestSide > 0 }?.smallImage(longestSide)?.let { image ->
+internal actual fun decodeJpeg(jpeg: ByteArray, longestSide: Int, ring: FrameRing<ImageBitmap>?): ImageBitmap {
+    checkPixelBudget(jpeg)
+    return jpeg.takeIf { longestSide > 0 }?.smallImage(longestSide)?.let { image ->
         try {
             image.toBitmap()?.asComposeImageBitmap()
         } finally {
             CGImageRelease(image)
         }
     } ?: jpeg.decodeToImageBitmap()
+}
 
 /** ImageIO decodes a JPEG at a fraction of its size, rather than decoding all of it to shrink it after. */
 @OptIn(ExperimentalForeignApi::class)
