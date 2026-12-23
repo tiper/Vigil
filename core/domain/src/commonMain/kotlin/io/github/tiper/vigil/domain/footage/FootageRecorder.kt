@@ -13,7 +13,9 @@ import io.github.tiper.vigil.domain.model.RecordingMode
 import io.github.tiper.vigil.domain.model.alerting
 import io.github.tiper.vigil.domain.model.expired
 import io.github.tiper.vigil.domain.model.stream
+import io.github.tiper.vigil.domain.motion.Backlog
 import io.github.tiper.vigil.domain.motion.MotionActivity
+import io.github.tiper.vigil.domain.motion.footprint
 import io.github.tiper.vigil.domain.repository.CameraFeedRepository
 import io.github.tiper.vigil.domain.repository.CameraRepository
 import io.github.tiper.vigil.domain.repository.FootageRepository
@@ -146,7 +148,7 @@ class FootageRecorder(
 
     /** One camera's footage as it's recorded: the last few seconds held back while it isn't, then segment after segment. */
     private inner class Tape(private val cameraId: CameraId) {
-        private val held = ArrayDeque<Held>()
+        private val held = Backlog(Held::startsCleanly, Held::footprint)
         private var writer: FootageWriter? = null
         private var start = Instant.DISTANT_PAST
         private var lastVideo = Long.MIN_VALUE
@@ -182,12 +184,12 @@ class FootageRecorder(
                 return
             }
             hold(entry)
-            val first = held.firstOrNull() ?: return
+            val first = held.pieces.firstOrNull() ?: return
             makeRoom()
             start = first.time
             val opened = footage.record(cameraId, start)
             writer = opened
-            held.forEach { opened.add(it.item(start)) }
+            held.pieces.forEach { opened.add(it.item(start)) }
             held.clear()
         }
 
@@ -198,24 +200,30 @@ class FootageRecorder(
             prune()
         }
 
-        /** Keeps the last [PRE_ROLL] or a little more, always from where playing can start. */
+        /** Keeps the last [PRE_ROLL] or a little more, or what [Backlog] has room for, always from where playing can start. */
         private fun hold(entry: Held) {
             // Without another keyframe it would only grow: keep from a recent one, or start again from the next.
             val recent = entry.time - KEYFRAME_GAP
-            if (held.firstOrNull()?.let { it.time < recent } == true) {
-                val keep = held.indexOfFirst { it.startsCleanly && it.time >= recent }
-                repeat(if (keep < 0) held.size else keep) { held.removeFirst() }
+            if (held.pieces.firstOrNull()?.let { it.time < recent } == true) {
+                val keep = held.pieces.indexOfFirst { it.startsCleanly && it.time >= recent }
+                held.dropFirst(if (keep < 0) held.pieces.size else keep)
             }
-            if (held.isEmpty() && !entry.startsCleanly) return
-            held.addLast(entry)
+            held.add(entry)
             if (!entry.startsCleanly) return
             val from = entry.time - PRE_ROLL
-            repeat(held.indexOfLast { it.startsCleanly && it.time <= from }) { held.removeFirst() }
+            held.dropFirst(held.pieces.indexOfLast { it.startsCleanly && it.time <= from })
         }
     }
 
     private class Held(val time: Instant, val piece: Any) {
         val startsCleanly: Boolean get() = (piece as? CameraFeed.Video)?.frame?.isKeyframe ?: (piece is CameraFeed.Frame)
+
+        val footprint: Long
+            get() = when (piece) {
+                is CameraFeed.Video -> piece.frame.footprint
+                is CameraFeed.Frame -> Backlog.PIECE_BYTES + piece.jpeg.size
+                else -> Backlog.PIECE_BYTES + (piece as AudioChunk).data.size
+            }
 
         fun item(start: Instant): FootageItem = when (piece) {
             is CameraFeed.Video -> FootageItem.Video(time - start, piece.frame)

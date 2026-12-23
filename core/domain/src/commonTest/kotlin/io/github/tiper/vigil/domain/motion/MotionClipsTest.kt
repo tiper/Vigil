@@ -70,6 +70,20 @@ class MotionClipsTest {
     }
 
     @Test
+    fun aClockThatStandsStillEndsTheClipOnceItsMovieIsFull() = runTest(UnconfinedTestDispatcher()) {
+        recording.room = 5
+        val wanted = Channel<String>(Channel.CONFLATED)
+        val keeping = launch { clips().keep(camera, wanted) }
+        send(0)
+        wanted.send("event")
+        repeat(4) { send(0) }
+        assertEquals(emptyList(), events.attached, "the movie has room")
+        send(0)
+        assertEquals(listOf("event" to "clip.mov"), events.attached)
+        keeping.cancelAndJoin()
+    }
+
+    @Test
     fun aClipCutShortIsStillSaved() = runTest(UnconfinedTestDispatcher()) {
         val wanted = Channel<String>(Channel.CONFLATED)
         val keeping = launch { clips().keep(camera, wanted) }
@@ -109,8 +123,10 @@ class MotionClipsTest {
 
     private class FakeRecording : Recording {
         val seconds = mutableListOf<Int>()
+        var room = Int.MAX_VALUE
         override suspend fun addFrame(jpeg: ByteArray, timestamp: Duration) = true
         override suspend fun addVideo(frame: VideoFrame): Boolean {
+            if (seconds.size >= room) return false
             seconds += (frame.timestamp / 90_000).toInt()
             return true
         }

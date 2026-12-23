@@ -177,4 +177,39 @@ class MediaWritersTest {
         assertEquals(8_000, file.int(file.box("mdhd", after = stss) + 20))
         assertEquals(80, file.int(file.box("stsz", after = file.box("sowt")) + 16)) // 160 bytes of 16-bit samples
     }
+
+    @Test
+    fun aVideoMovieThatHoldsNoMoreFramesIsStillWhole() {
+        val scratch = Buffer()
+        val writer = VideoMovWriter(scratch, PictureOrientation(), maxFrames = 3)
+        // The camera's clock stands still, so only counting the frames ends it.
+        val added = List(4) { writer.addVideo(videoFrame(0, isKeyframe = it == 0)) }
+        assertEquals(listOf(true, true, true, false), added)
+        writer.flush()
+        val out = Buffer()
+        writer.finish(out, scratch)
+        val file = out.readByteArray()
+
+        val stsz = file.box("stsz")
+        assertEquals(listOf(3, 8, 7, 7), (0 until 4).map { file.int(stsz + 16 + it * 4) })
+        val stss = file.box("stss")
+        assertEquals(listOf(1, 1), (0 until 2).map { file.int(stss + 12 + it * 4) }) // one keyframe, the first
+        val mdat = file.box("mdat")
+        assertEquals(8 + 8 + 7 + 7, file.int(mdat))
+        assertEquals(file.size - mdat, file.int(mdat))
+    }
+
+    @Test
+    fun aVideoMovieEndsWhenItHoldsNoMoreSound() {
+        val scratch = Buffer()
+        val writer = VideoMovWriter(scratch, PictureOrientation(), maxFrames = 3)
+        writer.addVideo(videoFrame(0, isKeyframe = true))
+        repeat(5) { writer.addSound(AudioChunk(AudioFormat.Opus(2), byteArrayOf(0x78, 1))) }
+        assertEquals(false, writer.addVideo(videoFrame(3_600, isKeyframe = false)))
+        writer.flush()
+        val out = Buffer()
+        writer.finish(out, scratch)
+        val file = out.readByteArray()
+        assertEquals(3, file.int(file.box("stsz", after = file.box("Opus")) + 16))
+    }
 }

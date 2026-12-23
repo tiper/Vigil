@@ -126,6 +126,42 @@ class FootageRecorderTest {
     }
 
     @Test
+    fun whatIsHeldBeforeMotionStaysSmallWithoutKeyframes() = runTest {
+        recorder(RecordingMode.Motion)
+        val megabyte = listOf(ByteArray(1024 * 1024))
+        send(0)
+        repeat(64) { feed.emit(CameraFeed.Video(VideoFrame(megabyte, it.toLong(), isKeyframe = false))) }
+        motion(1)
+        send(1, keyframe = false)
+        assertEquals(emptyList(), footage.tapes, "64 MB on from the only keyframe, nothing is held")
+        send(2, keyframe = true)
+        assertEquals(epoch + 2.seconds, footage.tapes.single().start)
+    }
+
+    @Test
+    fun whatIsHeldBeforeMotionKeepsWhatFitsFromALaterKeyframe() = runTest {
+        recorder(RecordingMode.Motion)
+        val megabyte = listOf(ByteArray(1024 * 1024))
+        repeat(100) { feed.emit(CameraFeed.Video(VideoFrame(megabyte, it.toLong(), isKeyframe = it % 10 == 0))) }
+        motion(1)
+        send(1, keyframe = false)
+        val first = footage.tapes.single().items.first() as FootageItem.Video
+        assertEquals(40, first.frame.timestamp)
+        assertTrue(first.frame.isKeyframe)
+    }
+
+    @Test
+    fun manyTinyPiecesCountForMoreThanTheirData() = runTest {
+        recorder(RecordingMode.Motion)
+        val slices = List(10_000) { ByteArray(0) }
+        send(0)
+        repeat(300) { feed.emit(CameraFeed.Video(VideoFrame(slices, it.toLong(), isKeyframe = false))) }
+        motion(1)
+        send(1, keyframe = false)
+        assertEquals(emptyList(), footage.tapes)
+    }
+
+    @Test
     fun onMotionNothingIsRecordedUntilSomethingMoves() = runTest {
         recorder(RecordingMode.Motion)
         (0..30).forEach { send(it) }

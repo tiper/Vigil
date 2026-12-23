@@ -48,4 +48,27 @@ class PreRollTest {
         roll.add(frame(1, keyframe = true))
         assertEquals(listOf(1), roll.seconds)
     }
+
+    /** One big NAL unit, which every frame shares so that the test itself needs little memory. */
+    private val megabyte = ByteArray(1024 * 1024)
+
+    @Test
+    fun hugeFramesWithoutAKeyframeStartAgain() {
+        val roll = PreRoll(5.seconds)
+        roll.add(frame(0, keyframe = true))
+        repeat(64) { roll.add(VideoFrame(listOf(megabyte), it.toLong(), isKeyframe = false)) }
+        assertEquals(emptyList(), roll.seconds, "past 64 MB there's no later keyframe to keep from")
+        roll.add(frame(1))
+        assertEquals(emptyList(), roll.seconds, "nothing to play it from")
+        roll.add(frame(2, keyframe = true))
+        assertEquals(listOf(2), roll.seconds)
+    }
+
+    @Test
+    fun hugeFramesKeepWhatFitsFromALaterKeyframe() {
+        val roll = PreRoll(5.seconds)
+        // Every frame in the same second, so only their size drops any.
+        repeat(100) { roll.add(VideoFrame(listOf(megabyte), it.toLong(), isKeyframe = it % 10 == 0)) }
+        assertEquals((40L..99L).toList(), roll.frames.map { it.timestamp })
+    }
 }
