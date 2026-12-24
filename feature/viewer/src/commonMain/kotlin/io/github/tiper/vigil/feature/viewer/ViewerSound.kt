@@ -39,7 +39,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -62,6 +61,7 @@ import io.github.tiper.vigil.ui.window.LocalPictureInPicture
 import io.github.tiper.vigil.ui.window.seen
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.yield
 import org.jetbrains.compose.resources.stringResource
 
 /** Turns the camera's sound on and off; shown once the camera sends some. */
@@ -157,12 +157,16 @@ internal class Talking(
     }
 
     /**
-     * The finger has lifted, or its touch was [takenAway], as happens when the button goes or the app does.
-     * Decided once the change is done: by then a screen that's closing has been stopped by [rememberTalking],
-     * and [small] is set. A touch taken away from an app that isn't in front sends nothing.
+     * The finger has lifted, or its touch was [takenAway], which isn't letting go and sends nothing, unless
+     * it's because the button went: [buttonGone] decides that. Decided once the change is done: by then a
+     * screen that's closing has been stopped by [rememberTalking], and [small] is set.
      */
-    fun letGo(takenAway: Boolean, lifecycle: Lifecycle) {
-        scope.launch { stop(send = !takenAway || lifecycle.currentState == Lifecycle.State.RESUMED) }
+    fun letGo(takenAway: Boolean) {
+        scope.launch {
+            // Compose takes the touch away first, then says that the button has gone.
+            if (takenAway) yield()
+            stop(send = !takenAway)
+        }
     }
 
     fun toggle() {
@@ -238,7 +242,7 @@ internal fun TalkButton(talk: ViewerTalk, talking: Talking?, named: Boolean) {
                 },
             )
             .then(if (recording && !named) Modifier.border(3.dp, Color.White, CircleShape) else Modifier)
-            .holdToTalk(talking, LocalLifecycleOwner.current.lifecycle, description),
+            .holdToTalk(talking, description),
     ) {
         if (named) {
             NamedFace(VigilIcons.Mic, stringResource(Res.string.control_talk), on = recording, enabled = !sending)
@@ -258,14 +262,14 @@ internal fun TalkButton(talk: ViewerTalk, talking: Talking?, named: Boolean) {
 }
 
 /** Talks for as long as a finger is down. A key, or a screen reader's press, starts and the next one stops. */
-private fun Modifier.holdToTalk(talking: Talking, lifecycle: Lifecycle, description: String): Modifier = this
+private fun Modifier.holdToTalk(talking: Talking, description: String): Modifier = this
     .onKeyEvent { event ->
         val press = event.type == KeyEventType.KeyUp && (event.isOk || event.key == Key.Spacebar)
         if (press) talking.toggle()
         press
     }
     .focusable()
-    .pointerInput(talking, lifecycle) {
+    .pointerInput(talking) {
         awaitEachGesture {
             awaitFirstDown().consume()
             talking.start(held = true)
@@ -277,7 +281,7 @@ private fun Modifier.holdToTalk(talking: Talking, lifecycle: Lifecycle, descript
                 takenAway = event.changes.all { it.isConsumed }
                 event.changes.forEach { it.consume() }
             } while (event.changes.any { it.pressed })
-            talking.letGo(takenAway, lifecycle)
+            talking.letGo(takenAway)
         }
     }
     .clearAndSetSemantics {

@@ -160,15 +160,11 @@ class TalkButtonTest {
         assertEquals(0, speaker.played.size)
     }
 
-    /** Going home on Android: the app is paused, its touch taken away, and only then is it stopped. */
+    /** As when the system takes the touch for a gesture of its own: that isn't letting go. */
     @OptIn(InternalComposeUiApi::class)
     @Test
-    fun aTouchTakenAwayAsTheAppGoesSendsNothing() {
-        holding {
-            runOnUiThread { app.lifecycle.currentState = Lifecycle.State.STARTED }
-            waitForIdle()
-            runOnUiThread { (this as SkikoComposeUiTest).scene.cancelPointerInput() }
-        }
+    fun aTouchTakenAwaySendsNothing() {
+        holding { runOnUiThread { (this as SkikoComposeUiTest).scene.cancelPointerInput() } }
         assertEquals(0, speaker.played.size)
     }
 
