@@ -59,6 +59,7 @@ internal suspend fun serveOnvif(
     still: suspend () -> ByteArray? = { null },
     server: ServerSocket = listenForViewers(DEVICE_CAMERA_ONVIF_PORT),
 ) = coroutineScope {
+    val newcomers = Newcomers(this, REQUEST_TIMEOUT)
     try {
         while (true) {
             val socket = closingOnCancel(server::close) { server.accept() }
@@ -66,10 +67,12 @@ internal suspend fun serveOnvif(
                 socket.close()
                 continue
             }
-            // On the threads that block; one short request each, so they don't pile up.
+            newcomers.add(socket)
+            // On the threads that block. A request holds one only while it arrives, not while its
+            // recorder waits for the next event.
             launch(Dispatchers.IO) {
                 try {
-                    socket.use { answerOneCall(it, responder, stillSignIn, still) }
+                    socket.use { answerOneCall(it, responder, stillSignIn, still, arrived = { newcomers.remove(socket) }) }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: IOException) {
@@ -77,6 +80,8 @@ internal suspend fun serveOnvif(
                 } catch (e: Exception) {
                     // One odd request mustn't stop the service for every recorder after it.
                     warn("Couldn't answer an ONVIF request", e)
+                } finally {
+                    newcomers.remove(socket)
                 }
             }
         }
@@ -90,9 +95,16 @@ internal suspend fun serveOnvif(
 /**
  * One HTTP request in, one answer out: a SOAP reply to an ONVIF client's POST, or a JPEG to
  * anything that asks for [STILL_PATH] — which is most things that can show a camera at all.
+ *
+ * @param arrived called once the request is one to answer, which can take a while.
  */
-private suspend fun answerOneCall(socket: Socket, responder: OnvifResponder, stillSignIn: HttpDigest, still: suspend () -> ByteArray?) {
-    socket.soTimeout = REQUEST_TIMEOUT_MS
+private suspend fun answerOneCall(
+    socket: Socket,
+    responder: OnvifResponder,
+    stillSignIn: HttpDigest,
+    still: suspend () -> ByteArray?,
+    arrived: () -> Unit,
+) {
     // Buffered: unbuffered, reading the head costs one system call per byte.
     val input = BufferedInputStream(socket.getInputStream(), HEAD_BUFFER)
     val head = StringBuilder()
@@ -106,7 +118,10 @@ private suspend fun answerOneCall(socket: Socket, responder: OnvifResponder, sti
     if (path == STILL_PATH) {
         // Signed in before anything else: a still is the camera's picture, and asking for one wakes it.
         when (stillSignIn.check(request.firstOrNull().orEmpty(), AUTHORIZATION.find(head)?.groupValues?.get(1))) {
-            true -> sendStill(socket, still())
+            true -> {
+                arrived()
+                sendStill(socket, still())
+            }
             false -> {
                 // Guessing gets slow.
                 delay(REFUSAL_DELAY)
@@ -125,6 +140,7 @@ private suspend fun answerOneCall(socket: Socket, responder: OnvifResponder, sti
         if (got < 0) return
         read += got
     }
+    arrived()
     // The address the recorder reached us at is the one to put in what we hand back.
     val host = socket.localAddress.hostAddress ?: return
     val answer = responder.answer(body.decodeToString(), host, path ?: DEVICE_SERVICE_PATH)
@@ -379,4 +395,6 @@ internal const val STILL_PATH = "/snapshot.jpg"
 private const val MAX_HEAD = 8 * 1024
 private const val MAX_BODY = 64 * 1024
 private const val MAX_PROBE = 8 * 1024
-private const val REQUEST_TIMEOUT_MS = 10_000
+
+/** How long a whole request may take to arrive: recorders send theirs in one go. */
+private val REQUEST_TIMEOUT = 10.seconds

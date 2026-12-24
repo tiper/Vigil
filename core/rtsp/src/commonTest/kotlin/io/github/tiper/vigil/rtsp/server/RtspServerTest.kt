@@ -131,6 +131,22 @@ class RtspServerTest {
     }
 
     @Test
+    fun aViewerThereIsNoRoomForIsToldSoOnceItSignsIn() = runTest {
+        var asked = false
+        fun client(password: String) = RtspClient("rtsp://vigil:$password@phone.local:8554/camera", connector = { _, _, _, _ ->
+            Pipe(gate = null).also { pipe ->
+                backgroundScope.launch { server.serve(pipe.server) { asked = true; false } }
+            }.client
+        })
+        client(password = "guess").probe()
+        assertFalse(asked)
+
+        assertEquals(RtspException.Reason.Busy, assertFailsWith<RtspException> { client(password = "secret").pictures().first() }.reason)
+        assertTrue(asked)
+        assertEquals(0, server.wanted.value)
+    }
+
+    @Test
     fun viewersReadAndChangeParametersUntilTheLastOneLeaves() = runTest {
         val light = RtspParameter("light", setOf("on", "off"), "off", whenAlone = "off")
         val lens = RtspParameter("lens", setOf("back", "front"), "back")

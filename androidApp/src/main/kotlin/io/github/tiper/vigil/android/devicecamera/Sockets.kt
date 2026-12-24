@@ -8,11 +8,12 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
-import java.util.concurrent.atomic.AtomicInteger
+import kotlin.time.Duration.Companion.minutes
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.withContext
 
 /**
@@ -33,28 +34,43 @@ internal fun listenForViewers(port: Int = DEVICE_CAMERA_PORT): ServerSocket = Se
 }
 
 /**
- * Hands each viewer that connects to [serve], until cancelled; closes the socket.
+ * Hands each viewer that connects to [serve], until cancelled; closes the socket. Only those signed
+ * in take up one of the [MAX_VIEWERS] places: anything on the network can connect, so the others are
+ * [Newcomers], which make way for a viewer rather than keep it out.
  *
  * @param isLocal whether an address of this device is on the local network. A viewer that reached
  * the device any other way, over mobile data for one, is turned away.
+ * @param serve answers a viewer until it leaves, and asks for a place once it has signed in, until it's given one.
  */
-internal suspend fun ServerSocket.accept(isLocal: (InetAddress) -> Boolean, serve: suspend (RtspTransport) -> Unit) = coroutineScope {
-    val viewers = AtomicInteger()
+internal suspend fun ServerSocket.accept(
+    isLocal: (InetAddress) -> Boolean,
+    serve: suspend (RtspTransport, admit: () -> Boolean) -> Unit,
+) = coroutineScope {
+    val places = Semaphore(MAX_VIEWERS)
+    val newcomers = Newcomers(this, SIGN_IN_TIMEOUT)
     try {
         while (true) {
             val socket = closingOnCancel(::close) { accept() }
-            if (!isLocal(socket.localAddress) || viewers.get() >= MAX_VIEWERS) {
+            if (!isLocal(socket.localAddress)) {
                 socket.close()
                 continue
             }
             socket.tcpNoDelay = true
-            viewers.incrementAndGet()
+            // Made here, as it can't be once the socket is closed, which it may be from now on.
+            val transport = SocketTransport(socket)
+            newcomers.add(socket)
             // On the threads that block, so that each read and write needn't move there.
             launch(Dispatchers.IO) {
+                var admitted = false
                 try {
-                    serve(SocketTransport(socket))
+                    serve(transport) {
+                        admitted = places.tryAcquire()
+                        if (admitted) newcomers.remove(socket)
+                        admitted
+                    }
                 } finally {
-                    viewers.decrementAndGet()
+                    newcomers.remove(socket)
+                    if (admitted) places.release()
                 }
             }
         }
@@ -100,3 +116,6 @@ internal suspend fun <T> closingOnCancel(close: () -> Unit, block: () -> T): T =
 
 /** More than a home has screens for, few enough for an old phone. */
 private const val MAX_VIEWERS = 8
+
+/** Long enough to type a password in a player that asks for it with the connection open. */
+private val SIGN_IN_TIMEOUT = 1.minutes
