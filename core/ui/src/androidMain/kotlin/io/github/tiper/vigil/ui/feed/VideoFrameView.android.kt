@@ -176,6 +176,8 @@ private suspend fun TextureView.bitmap(size: IntSize, output: DecoderOutput): Bi
 
 /** The decoder's last picture, its crop alone, at [size]; null where the device can't copy it. */
 private suspend fun DecoderOutput.copy(size: IntSize): Bitmap? {
+    // Android 7 can only copy a whole surface, padding and all.
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return null
     val surface = surface ?: return null
     val area = picture?.picture() ?: return null
     if (size.width <= 0 || size.height <= 0) return null

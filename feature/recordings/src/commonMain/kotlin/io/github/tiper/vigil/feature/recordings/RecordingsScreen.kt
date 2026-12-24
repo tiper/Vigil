@@ -224,7 +224,9 @@ fun RecordingsScreen(
     }
 
     if (choosingDay && footage != null) {
-        DayDialog(footage, viewModel.position.value, onChoose = {
+        // The day it opens on, which playing on doesn't move.
+        val now = remember { viewModel.position.value }
+        DayDialog(footage, now, onChoose = {
             choosingDay = false
             viewModel.seek(it)
         }, onDismiss = { choosingDay = false })
