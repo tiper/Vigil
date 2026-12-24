@@ -42,6 +42,9 @@ class UnsavedRecordingsTest {
     private val videos = folder.resolve("videos").apply { mkdir() }
     private val library = Library()
 
+    /** Kept, as Vigil keeps its own: the lock goes with it. */
+    private val computer = createMediaLibrary(object : PlatformContext() {}) {}
+
     @AfterTest
     fun cleanUp() {
         folder.deleteRecursively()
@@ -264,14 +267,14 @@ class UnsavedRecordingsTest {
     @Test
     fun aSecondVigilIsNotAlone() {
         assertEquals("alone", askAnotherVigil())
-        assertTrue(AnotherVigil.isAlone(folder.path))
+        assertTrue(AnotherVigil.isAlone(computer, folder.path))
         assertEquals("not alone", askAnotherVigil())
     }
 
     @Test
     fun aSecondVigilIsNotAloneEvenIfTheFirstCouldNotLoad() {
         assertFailsWith<IOException> {
-            createMediaLibrary(object : PlatformContext() {}) {}.ifAlone(folder.path) { throw IOException("Can't list the folder") }
+            computer.ifAlone(folder.path) { throw IOException("Can't list the folder") }
         }
         assertEquals("not alone", askAnotherVigil())
     }
@@ -319,11 +322,11 @@ class UnsavedRecordingsTest {
 /** Says whether it's alone in a folder, from a process of its own. */
 internal object AnotherVigil {
     @JvmStatic
-    fun main(args: Array<String>) = println(if (isAlone(args.single())) "alone" else "not alone")
+    fun main(args: Array<String>) = println(if (isAlone(createMediaLibrary(object : PlatformContext() {}) {}, args.single())) "alone" else "not alone")
 
-    fun isAlone(folder: String): Boolean {
+    fun isAlone(library: MediaLibrary, folder: String): Boolean {
         var alone = false
-        createMediaLibrary(object : PlatformContext() {}) {}.ifAlone(folder) { alone = true }
+        library.ifAlone(folder) { alone = true }
         return alone
     }
 }
