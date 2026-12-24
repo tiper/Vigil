@@ -39,27 +39,38 @@ internal object NodeSyncNetwork : SyncNetwork {
         return FramedSocket(socket)
     }
 
-    private class FramedSocket(private val socket: dynamic) : SyncChannel {
+    internal class FramedSocket(private val socket: dynamic) : SyncChannel {
         private val frames = Channel<ByteArray>(Channel.UNLIMITED)
+
+        /** Its first [held] bytes are what came of a frame not whole yet; the rest is room to grow, so each chunk doesn't copy it all again. */
         private var pending = ByteArray(0)
+        private var held = 0
 
         init {
             socket.setNoDelay(true)
-            socket.on("data") { chunk: dynamic -> receive(bytesOf(chunk).copyOf()) }
+            socket.on("data") { chunk: dynamic -> receive(bytesOf(chunk)) }
             socket.on("error") { _: dynamic -> frames.close() }
             socket.on("close") { frames.close() }
         }
 
         private fun receive(chunk: ByteArray) {
-            pending += chunk
-            while (pending.size >= 4) {
-                val size = (pending[0].toInt() and 0xFF shl 24) or (pending[1].toInt() and 0xFF shl 16) or
-                    (pending[2].toInt() and 0xFF shl 8) or (pending[3].toInt() and 0xFF)
+            if (held + chunk.size > pending.size) pending = pending.copyOf(maxOf(held + chunk.size, held * 2))
+            chunk.copyInto(pending, held)
+            held += chunk.size
+            var start = 0
+            while (held - start >= 4) {
+                val size = (pending[start].toInt() and 0xFF shl 24) or (pending[start + 1].toInt() and 0xFF shl 16) or
+                    (pending[start + 2].toInt() and 0xFF shl 8) or (pending[start + 3].toInt() and 0xFF)
                 if (size !in 0..SyncChannel.MAX_FRAME) return close()
-                if (pending.size < 4 + size) return
-                frames.trySend(pending.copyOfRange(4, 4 + size))
-                pending = pending.copyOfRange(4 + size, pending.size)
+                val end = start + 4 + size
+                if (held < end) break
+                frames.trySend(pending.copyOfRange(start + 4, end))
+                start = end
             }
+            if (start == 0) return
+            // Once a chunk, not once a frame: a chunk can hold thousands.
+            pending = pending.copyOfRange(start, held)
+            held = pending.size
         }
 
         override suspend fun read(): ByteArray? = frames.receiveCatching().getOrNull()

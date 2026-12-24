@@ -88,11 +88,11 @@ class PairWithAppTest {
         val store = object : SyncStore {
             override val records = MutableStateFlow(
                 mapOf(
-                    "camera/from-desktop" to SyncRecord(
-                        "camera/from-desktop",
+                    "camera/5e0d7c31-9a26-4b8f-8d14-c7f3a1e90b62" to SyncRecord(
+                        "camera/5e0d7c31-9a26-4b8f-8d14-c7f3a1e90b62",
                         System.currentTimeMillis(),
                         "desktop-test",
-                        """{"id":"from-desktop","name":"From desktop","protocol":"mjpeg","url":"http://127.0.0.1:8081/video.mjpg"}""",
+                        """{"id":"5e0d7c31-9a26-4b8f-8d14-c7f3a1e90b62","name":"From desktop","protocol":"mjpeg","url":"http://127.0.0.1:8081/video.mjpg"}""",
                     ),
                 ),
             )

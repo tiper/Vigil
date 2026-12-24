@@ -45,14 +45,14 @@ class CameraSyncTest {
     fun theSameCameraFromTwoDevicesIsKeptOnce() = runTest {
         repository.apply(
             listOf(
-                record(camera("b", "rtsp://10.0.0.5/live"), "phone"),
-                record(camera("a", "rtsp://admin:secret@10.0.0.5/live/"), "desktop"),
+                record(camera(SECOND, "rtsp://10.0.0.5/live"), "phone"),
+                record(camera(FIRST, "rtsp://admin:secret@10.0.0.5/live/"), "desktop"),
             ),
         )
 
-        assertEquals(listOf("a"), repository.observeCameras().first().map { it.id.value })
+        assertEquals(listOf(FIRST), repository.observeCameras().first().map { it.id.value })
         // The other copy goes from every device, as this one's change.
-        val removal = repository.records.first().getValue("camera/b")
+        val removal = repository.records.first().getValue("camera/$SECOND")
         assertTrue(removal.removed)
         assertEquals(sync.identity().id, removal.deviceId)
         assertTrue(removal.updatedAt > 10)
@@ -71,12 +71,33 @@ class CameraSyncTest {
     fun differentStreamsOfOneCameraStay() = runTest {
         repository.apply(
             listOf(
-                record(camera("a", "rtsp://10.0.0.5/main"), "phone"),
-                record(camera("b", "rtsp://10.0.0.5/sub"), "phone"),
+                record(camera(FIRST, "rtsp://10.0.0.5/main"), "phone"),
+                record(camera(SECOND, "rtsp://10.0.0.5/sub"), "phone"),
             ),
         )
 
-        assertEquals(listOf("a", "b"), repository.observeCameras().first().map { it.id.value }.sorted())
+        assertEquals(listOf(FIRST, SECOND), repository.observeCameras().first().map { it.id.value }.sorted())
+    }
+
+    @Test
+    fun ignoresCamerasWithIdsVigilDoesntMake() = runTest {
+        // One is a copy of the good camera, and sorts before it: it mustn't take its place.
+        val others = listOf("../evil", "garage", "$FIRST/../x", "", SECOND.uppercase())
+            .mapIndexed { index, id -> camera(id, "rtsp://192.0.2.${index + 5}/live").copy(password = "secret") }
+
+        repository.apply(others.map { record(it, "phone") } + record(camera(FIRST, "rtsp://192.0.2.5/live"), "phone"))
+
+        assertEquals(listOf(FIRST), repository.observeCameras().first().map { it.id.value })
+        assertEquals(setOf("camera/$FIRST", "order"), repository.records.first().keys)
+    }
+
+    @Test
+    fun aRemovalStillTakesACameraWithAnotherId() = runTest {
+        cameras.write(listOf(camera("garage", "rtsp://192.0.2.5/live")), emptyMap())
+
+        repository.apply(listOf(SyncRecord("camera/garage", 10, "phone", null)))
+
+        assertEquals(emptyList(), repository.observeCameras().first())
     }
 
     @Test
@@ -122,3 +143,6 @@ class CameraSyncTest {
         assertEquals(emptyList(), paired.observeCameras().first())
     }
 }
+
+private const val FIRST = "3f1c2a9e-7b4d-4e8a-9c61-2d5f0b8e4a17"
+private const val SECOND = "8b0e6f42-15c3-4d9a-a7e8-61f2c4b9d035"
