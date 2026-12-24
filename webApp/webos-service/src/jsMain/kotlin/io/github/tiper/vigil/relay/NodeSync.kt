@@ -46,6 +46,7 @@ internal object NodeSyncNetwork : SyncNetwork {
         /** Its first [held] bytes are what came of a frame not whole yet; the rest is room to grow, so each chunk doesn't copy it all again. */
         private var pending = ByteArray(0)
         private var held = 0
+        private var maxFrame = SyncChannel.MAX_FIRST_FRAME
 
         init {
             socket.setNoDelay(true)
@@ -62,10 +63,11 @@ internal object NodeSyncNetwork : SyncNetwork {
             while (held - start >= 4) {
                 val size = (pending[start].toInt() and 0xFF shl 24) or (pending[start + 1].toInt() and 0xFF shl 16) or
                     (pending[start + 2].toInt() and 0xFF shl 8) or (pending[start + 3].toInt() and 0xFF)
-                if (size !in 0..SyncChannel.MAX_FRAME) return close()
+                if (size !in 0..maxFrame) return close()
                 val end = start + 4 + size
                 if (held < end) break
                 frames.trySend(pending.copyOfRange(start + 4, end))
+                maxFrame = SyncChannel.MAX_FRAME
                 start = end
             }
             if (start == 0) return

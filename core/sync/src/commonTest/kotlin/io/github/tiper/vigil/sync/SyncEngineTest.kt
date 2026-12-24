@@ -1,5 +1,6 @@
 package io.github.tiper.vigil.sync
 
+import kotlin.io.encoding.Base64
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -206,6 +207,74 @@ class SyncEngineTest {
         val waiting = phone.engine.status.first { it.waiting.isNotEmpty() }.waiting.single()
         repeat(5) { phone.engine.pair(waiting, PairingCode.parse("22222222")!!) }
         tv.engine.status.first { it.code != first && it.code != null }
+    }
+
+    @Test
+    fun theOldestIdleConnectionMakesWayForAnother() = runTest {
+        val lan = Lan()
+        val group = SyncGroup.create(lan.random)
+        val desktop = lan.device("z-desktop", this, group)
+        runCurrent()
+        val idle = List(MAX_NEWCOMERS) { lan.network.connect("lan", 1) }
+        runCurrent()
+
+        lan.join(group, "a-phone")
+
+        assertNull(idle.first().read())
+        // Before the time any of them has is up.
+        assertEquals(0, testScheduler.currentTime)
+        assertEquals(listOf("a-phone"), desktop.engine.status.first { it.connected.isNotEmpty() }.connected.map { it.id })
+    }
+
+    @Test
+    fun idleConnectionsDontPushOutDevicesThatAreSyncing() = runTest {
+        val lan = Lan()
+        val group = SyncGroup.create(lan.random)
+        val desktop = lan.device("z-desktop", this, group)
+        runCurrent()
+        val phones = List(MAX_NEWCOMERS + 1) { "phone-$it" }
+        val channels = phones.map { lan.join(group, it) }
+
+        repeat(MAX_NEWCOMERS * 2) { lan.network.connect("lan", 1) }
+        runCurrent()
+
+        assertEquals(phones, desktop.engine.status.value.connected.map { it.id })
+        desktop.store.put("camera/1", "Hall")
+        for (channel in channels) assertEquals(listOf("camera/1"), channel.nextState(group)?.map { it.key })
+    }
+
+    @Test
+    fun onlySoManyPairingAttemptsWaitTheirTurn() = runTest {
+        val lan = Lan()
+        val tv = lan.device("b-tv", this)
+        runCurrent()
+        tv.engine.startPairing()
+
+        val attempts = List(MAX_NEWCOMERS * 2) {
+            lan.network.connect("lan", 1).also { it.write(byteArrayOf(SyncMessage.PAIR) + ByteArray(64)) }
+        }
+
+        // The one being answered, and those there's room for behind it.
+        assertEquals(MAX_NEWCOMERS + 1, attempts.count { it.read() != null })
+    }
+
+    @Test
+    fun aPairingUnderWayIsFinishedHoweverManyConnect() = runTest {
+        val lan = Lan()
+        val group = SyncGroup.create(lan.random)
+        val tv = lan.device("b-tv", this)
+        runCurrent()
+        tv.engine.startPairing()
+        val join = SyncMessage.Join(Base64.encode(group.key), "a-phone", "a-phone", fresh = false)
+        val sealed = SyncGroup.seal(tv.engine.status.first { it.code != null }.code!!.key("b-tv"), SyncMessage.encode(join), lan.random)
+        val phone = lan.network.connect("lan", 1)
+        phone.write(byteArrayOf(SyncMessage.PAIR) + sealed)
+
+        // These come in while the TV works out the code's key.
+        repeat(MAX_NEWCOMERS * 2) { lan.network.connect("lan", 1) }
+
+        assertEquals(SyncMessage.PAIR, phone.read()?.first())
+        assertEquals(group, tv.group)
     }
 
     @Test
