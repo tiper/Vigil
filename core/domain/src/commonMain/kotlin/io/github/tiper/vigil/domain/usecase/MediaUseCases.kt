@@ -129,7 +129,7 @@ class RecordCameraUseCase(
                         },
                     )
                     else -> {
-                        recording.discard()
+                        catching { recording.discard() }
                         if (failed) results.report(RecordingResult.Failed)
                     }
                 }

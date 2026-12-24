@@ -27,6 +27,9 @@ internal interface MediaLibrary {
     /** Bytes free where recordings are kept. */
     fun freeSpace(): Long
 
+    /** Bytes free where a recording in progress is, which can be another disk. */
+    fun scratchSpace(): Long = freeSpace()
+
     /** When cameras can go on being recorded by themselves. */
     val backgroundRecording: BackgroundRecording get() = BackgroundRecording.Never
 
