@@ -59,6 +59,15 @@ class MdnsDiscoveryTest {
     }
 
     @Test
+    fun aDevicesNameIsTheSameInCapitals() = test {
+        val instance = tv.srv.name.uppercase()
+        hear(tv.ptr, tv.srv.copy(name = instance), tv.txt, tv.address)
+        assertEquals(listOf(tv.service), found)
+        hear(tv.ptr.copy(ttl = 0, target = instance))
+        assertEquals(emptyList(), found)
+    }
+
+    @Test
     fun aDeviceStaysWhileItAnnouncesItself() = test {
         repeat(10) {
             hear(*tv.all.toTypedArray())

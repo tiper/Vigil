@@ -96,6 +96,8 @@ class MdnsDiscovery(
     /** What's been heard so far: the service's instances and the hosts' addresses, until their time to live runs out. */
     private class Seen(private val time: TimeSource.WithComparableMarks) {
         private val lock = Mutex()
+
+        /** By name in lowercase, as DNS doesn't tell capitals apart; so are the [addresses]. */
         private val instances = LinkedHashMap<String, Instance>()
         private val addresses = LinkedHashMap<String, Address>()
 
@@ -119,12 +121,12 @@ class MdnsDiscovery(
                 when (record) {
                     is Mdns.Ptr -> when {
                         !record.name.equals(Mdns.SERVICE, ignoreCase = true) || !Mdns.isInstance(record.target) -> Unit
-                        record.ttl == 0L -> instances -= record.target
+                        record.ttl == 0L -> instances -= record.target.lowercase()
                         else -> instances.keep(record.target, instance(record.target, record).copy(expires = expiry(record), source = source))
                     }
                     is Mdns.Srv -> describe(record) { it.copy(port = record.port, host = record.target.lowercase()) }
                     is Mdns.Txt -> describe(record) { it.copy(advert = SyncAdvert.fromTxt(record.entries, port = 0)) }
-                    is Mdns.Address -> if (record.ttl > 0) addresses.keep(record.name.lowercase(), Address(record.ip, expiry(record)))
+                    is Mdns.Address -> if (record.ttl > 0) addresses.keep(record.name, Address(record.ip, expiry(record)))
                 }
             }
         }
@@ -137,12 +139,12 @@ class MdnsDiscovery(
             instances.keep(record.name, if (new == known) known else new.copy(changed = time.markNow()))
         }
 
-        private fun instance(name: String, record: Mdns.Record) = instances[name] ?: Instance(expiry(record), time.markNow())
+        private fun instance(name: String, record: Mdns.Record) = instances[name.lowercase()] ?: Instance(expiry(record), time.markNow())
 
         /** Puts [value] last. Over the limit, the one heard longest ago goes; if it's still there, it's back when next heard. */
         private fun <V> LinkedHashMap<String, V>.keep(name: String, value: V) {
-            remove(name)
-            put(name, value)
+            remove(name.lowercase())
+            put(name.lowercase(), value)
             if (size > MAX_KEPT) remove(keys.first())
         }
 
