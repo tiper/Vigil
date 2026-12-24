@@ -127,11 +127,16 @@ internal class VideoMovWriter(
 
     private fun chunkOffsets(offsets: Buffer, dataOffset: Long): Box {
         val count = (offsets.size / Long.SIZE_BYTES).toInt()
-        val rest = offsets.copy()
         return if (mdatSize >= LARGE_MDAT) {
-            table("co64", count, entrySize = 8) { repeat(count) { writeLong(rest.readLong() + dataOffset) } }
+            table("co64", count, entrySize = 8) {
+                val rest = offsets.copy()
+                repeat(count) { writeLong(rest.readLong() + dataOffset) }
+            }
         } else {
-            table("stco", count, entrySize = 4) { repeat(count) { writeInt((rest.readLong() + dataOffset).toInt()) } }
+            table("stco", count, entrySize = 4) {
+                val rest = offsets.copy()
+                repeat(count) { writeInt((rest.readLong() + dataOffset).toInt()) }
+            }
         }
     }
 
@@ -173,14 +178,12 @@ internal class VideoMovWriter(
         val offsets = chunkOffsets(soundOffsets, dataOffset)
         val stbl = if (format is AudioFormat.Pcm16) {
             // Each sample a tick long; one chunk per piece received.
-            var chunk = 1
             box(
                 "stbl",
                 stsd,
                 fullBox("stts") { writeInt(1); writeInt(soundTicks.toInt()); writeInt(1) },
-                runTable("stsc", soundSamples, entrySize = 12) { chunks, samples ->
-                    writeInt(chunk); writeInt(samples); writeInt(1)
-                    chunk += chunks
+                runTable("stsc", soundSamples, entrySize = 12) { first, _, samples ->
+                    writeInt(first); writeInt(samples); writeInt(1)
                 },
                 fullBox("stsz") { writeInt(2 * format.channels); writeInt(soundTicks.toInt()) },
                 offsets,

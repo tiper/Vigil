@@ -113,7 +113,7 @@ internal class MjpegMovWriter(
         /** Sizes and offsets are 32-bit; stop well before 4 GiB. */
         const val MAX_MDAT_BYTES = 3_900_000_000L
 
-        /** Over nine hours at 30 frames a second: every frame's size and time is kept until [finish]. */
+        /** Over nine hours at 30 frames a second: every frame's size and length is kept until [finish]. */
         const val MAX_FRAMES = 1_000_000
     }
 }

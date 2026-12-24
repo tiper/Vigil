@@ -112,7 +112,6 @@ internal fun pascalString(text: String, size: Int) = ByteArray(size).also {
 /**
  * One box of the file, [size] bytes with its header. A box starts with its size, so that's known
  * before [writeTo] runs, and a long recording's tables never have to be in memory to be measured.
- * Written only once: some read what they list as they go.
  */
 internal class Box(val size: Long, val writeTo: Sink.() -> Unit)
 
@@ -157,33 +156,33 @@ internal fun stsz(sizes: Buffer) = box("stsz", 12 + sizes.size) {
 }
 
 /** How long each sample lasts, from a buffer of `Int`s. */
-internal fun stts(durations: Buffer) = runTable("stts", durations, entrySize = 8) { count, duration ->
+internal fun stts(durations: Buffer) = runTable("stts", durations, entrySize = 8) { _, count, duration ->
     writeInt(count)
     writeInt(duration)
 }
 
 /** A table with one entry for each run of equal neighbours among the `Int`s in [values]. */
-internal fun runTable(type: String, values: Buffer, entrySize: Int, entry: Sink.(count: Int, value: Int) -> Unit): Box {
+internal fun runTable(type: String, values: Buffer, entrySize: Int, entry: Sink.(first: Int, count: Int, value: Int) -> Unit): Box {
     var runs = 0
-    values.forEachRun { _, _ -> runs++ }
-    return table(type, runs, entrySize) { values.forEachRun { count, value -> entry(count, value) } }
+    values.forEachRun { _, _, _ -> runs++ }
+    return table(type, runs, entrySize) { values.forEachRun { first, count, value -> entry(first, count, value) } }
 }
 
-/** Goes through equal neighbours among this buffer's `Int`s as a count and a value, leaving them there. */
-private inline fun Buffer.forEachRun(action: (count: Int, value: Int) -> Unit) {
+/** Goes through runs of equal neighbours among this buffer's `Int`s, leaving them there. The first is number 1, as in the file. */
+private inline fun Buffer.forEachRun(action: (first: Int, count: Int, value: Int) -> Unit) {
     val rest = copy()
-    if (rest.exhausted()) return
-    var value = rest.readInt()
-    var count = 1
+    var first = 1
+    var count = 0
+    var value = 0
     while (!rest.exhausted()) {
         val next = rest.readInt()
-        if (next == value) {
-            count++
-        } else {
-            action(count, value)
-            value = next
-            count = 1
+        if (count > 0 && next != value) {
+            action(first, count, value)
+            first += count
+            count = 0
         }
+        value = next
+        count++
     }
-    action(count, value)
+    if (count > 0) action(first, count, value)
 }

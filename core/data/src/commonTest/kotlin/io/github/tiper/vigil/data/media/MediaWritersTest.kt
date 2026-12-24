@@ -202,6 +202,22 @@ class MediaWritersTest {
     }
 
     @Test
+    fun aVideoMovieSaysHowMuchSoundEachPieceHolds() {
+        val scratch = Buffer()
+        val writer = VideoMovWriter(scratch, PictureOrientation())
+        writer.addVideo(videoFrame(0, isKeyframe = true))
+        listOf(160, 160, 320, 160).forEach { writer.addSound(AudioChunk(AudioFormat.Pcm16(8000, 1), ByteArray(it))) }
+        writer.flush()
+        val out = Buffer()
+        writer.finish(out, scratch)
+        val file = out.readByteArray()
+
+        // The first two hold 80 samples each, the third 160 and the fourth 80.
+        val stsc = file.box("stsc", after = file.box("sowt"))
+        assertEquals(listOf(3, 1, 80, 1, 3, 160, 1, 4, 80, 1), List(10) { file.int(stsc + 12 + it * 4) })
+    }
+
+    @Test
     fun aVideoMovieEndsWhenItHoldsNoMoreSound() {
         val scratch = Buffer()
         val writer = VideoMovWriter(scratch, PictureOrientation(), maxFrames = 3)
