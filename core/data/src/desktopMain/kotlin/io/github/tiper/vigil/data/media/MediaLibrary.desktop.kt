@@ -5,10 +5,12 @@ import io.github.tiper.vigil.domain.model.BackgroundRecording
 import io.github.tiper.vigil.domain.model.MediaLocation
 import java.awt.Desktop
 import java.io.File
+import java.nio.channels.FileChannel
+import java.nio.channels.FileLock
+import java.nio.file.StandardOpenOption
 import kotlinx.io.Buffer
 import kotlinx.io.RawSink
 import kotlinx.io.files.Path
-import kotlinx.io.files.SystemTemporaryDirectory
 
 internal actual fun createMediaLibrary(context: PlatformContext, onVideoClosed: () -> Unit): MediaLibrary = DesktopMediaLibrary()
 
@@ -42,9 +44,17 @@ private class DesktopMediaLibrary : MediaLibrary {
         File(videos.toString(), fileName).delete()
     }
 
-    override fun createScratch(): Scratch = FileScratch()
-
     override fun freeSpace(): Long = File(home).usableSpace
 
-    override fun scratchSpace(): Long = File(SystemTemporaryDirectory.toString()).usableSpace
+    override fun freeSpace(directory: String): Long = File(directory).usableSpace
+
+    /** Held until this Vigil ends, however it does: the system lets go of it. */
+    private var using: FileLock? = null
+
+    override fun ifAlone(directory: String, action: () -> Unit) {
+        val file = FileChannel.open(File("$directory.lock").toPath(), StandardOpenOption.CREATE, StandardOpenOption.READ, StandardOpenOption.WRITE)
+        // Only one Vigil can have it to itself, and only while no other shares it.
+        file.tryLock()?.use { action() }
+        using = file.lock(0, Long.MAX_VALUE, true)
+    }
 }

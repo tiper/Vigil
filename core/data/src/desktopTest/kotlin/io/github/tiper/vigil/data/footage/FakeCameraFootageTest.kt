@@ -4,8 +4,7 @@ import io.github.tiper.vigil.data.network.NetworkChanges
 import io.github.tiper.vigil.data.PlatformContext
 import io.github.tiper.vigil.data.StorageLocation
 import io.github.tiper.vigil.data.media.MediaLibrary
-import io.github.tiper.vigil.data.media.Scratch
-import io.github.tiper.vigil.data.media.FileScratch
+import io.github.tiper.vigil.data.media.UnsavedRecordings
 import io.github.tiper.vigil.data.remote.AuthenticatedHttpClients
 import io.github.tiper.vigil.data.remote.CameraHttpDataSource
 import io.github.tiper.vigil.data.repository.DefaultCameraFeedRepository
@@ -99,7 +98,7 @@ class FakeCameraFootageTest {
         }
 
         val results = RecordingResults()
-        ExportFootageUseCase(footage, DefaultMediaRepository(library, Dispatchers.IO), results)(camera, FootageTimeline(listOf(segment)), segment.start + 1.seconds, 4.seconds)
+        ExportFootageUseCase(footage, DefaultMediaRepository(library, UnsavedRecordings(StorageLocation(out.path), library, Dispatchers.IO), Dispatchers.IO), results)(camera, FootageTimeline(listOf(segment)), segment.start + 1.seconds, 4.seconds)
         val saved = assertIs<RecordingResult.Saved>(results.results.first())
         val clip = File(out, saved.media.fileName)
         assertTrue(clip.length() > 10_000, "a clip of ${clip.length()} bytes")
@@ -138,7 +137,6 @@ class FakeCameraFootageTest {
 
         override fun playVideo(fileName: String) = false
         override fun deleteVideo(fileName: String) = Unit
-        override fun createScratch(): Scratch = FileScratch()
         override fun freeSpace() = folder.usableSpace
     }
 }

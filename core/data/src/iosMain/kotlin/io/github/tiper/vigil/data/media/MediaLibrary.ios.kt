@@ -85,8 +85,6 @@ private class IosMediaLibrary(private val onVideoClosed: () -> Unit) : MediaLibr
         NSFileManager.defaultManager.removeItemAtPath(Path(documents(), RECORDINGS, fileName).toString(), null)
     }
 
-    override fun createScratch(): Scratch = FileScratch()
-
     @OptIn(ExperimentalForeignApi::class)
     override fun freeSpace(): Long {
         val attributes = NSFileManager.defaultManager.attributesOfFileSystemForPath(NSTemporaryDirectory(), null)

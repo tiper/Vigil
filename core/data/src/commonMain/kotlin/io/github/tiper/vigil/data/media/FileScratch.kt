@@ -4,11 +4,9 @@ import kotlinx.io.RawSink
 import kotlinx.io.RawSource
 import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
-import kotlinx.io.files.SystemTemporaryDirectory
-import kotlin.random.Random
 
 /** Not used in browsers, which have no file system. */
-internal class FileScratch(private val path: Path = Path(SystemTemporaryDirectory, "vigil-${Random.nextLong().toULong()}.tmp")) : Scratch {
+internal class FileScratch(private val path: Path) : Scratch {
     private var sink: RawSink? = null
 
     override fun sink(): RawSink = SystemFileSystem.sink(path).also { sink = it }

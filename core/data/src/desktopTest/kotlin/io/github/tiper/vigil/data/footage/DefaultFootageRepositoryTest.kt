@@ -2,7 +2,6 @@ package io.github.tiper.vigil.data.footage
 
 import io.github.tiper.vigil.data.StorageLocation
 import io.github.tiper.vigil.data.media.MediaLibrary
-import io.github.tiper.vigil.data.media.Scratch
 import io.github.tiper.vigil.data.repository.DefaultFootageRepository
 import io.github.tiper.vigil.domain.model.CameraId
 import io.github.tiper.vigil.domain.model.FootageItem
@@ -181,7 +180,6 @@ class DefaultFootageRepositoryTest {
         override suspend fun saveVideo(fileName: String, mimeType: String, write: (RawSink) -> Unit): MediaLocation = error("unused")
         override fun playVideo(fileName: String) = false
         override fun deleteVideo(fileName: String) = Unit
-        override fun createScratch(): Scratch = error("unused")
         override fun freeSpace() = Long.MAX_VALUE
     }
 }

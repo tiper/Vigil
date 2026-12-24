@@ -16,6 +16,7 @@ import io.github.tiper.vigil.domain.repository.FootageRepository
 import io.github.tiper.vigil.domain.repository.FootageWriter
 import io.github.tiper.vigil.domain.repository.MediaRepository
 import io.github.tiper.vigil.domain.repository.Recording
+import io.github.tiper.vigil.domain.repository.UnsavedRecordingRepository
 import io.github.tiper.vigil.video.VideoFrame
 import kotlin.time.Duration
 import kotlin.time.ExperimentalTime
@@ -59,7 +60,7 @@ class FakeMedia : MediaRepository {
             override suspend fun addSound(chunk: AudioChunk) = true
             override val hasContent = false
             override val isFull = false
-            override suspend fun finish() = SavedMedia("clip.mp4", MediaLocation.Folder("Movies"))
+            override suspend fun finish(keepUnsaved: Boolean) = SavedMedia("clip.mp4", MediaLocation.Folder("Movies"))
             override suspend fun discard() {
                 finished++
             }
@@ -100,4 +101,14 @@ class FakeFootage(
     }
 
     override suspend fun freeSpace() = 0L
+}
+
+/** Recordings that couldn't be saved, [bytes] of them, until they're [retried] or deleted. */
+class FakeUnsavedRecordings(var retried: UnsavedRecordingRepository.Retried = UnsavedRecordingRepository.Retried(), bytes: Long = 0) : UnsavedRecordingRepository {
+    val bytes = MutableStateFlow(bytes)
+    override fun observeSize(): Flow<Long> = bytes
+    override suspend fun retry() = retried
+    override suspend fun deleteAll() {
+        bytes.value = 0
+    }
 }

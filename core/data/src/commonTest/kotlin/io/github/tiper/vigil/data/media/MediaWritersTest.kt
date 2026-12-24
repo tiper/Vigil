@@ -55,7 +55,8 @@ class MediaWritersTest {
         writer.flush()
         assertEquals(3, writer.frameCount)
         val out = Buffer()
-        writer.finish(out, scratch)
+        writer.finish(out)
+        scratch.transferTo(out)
         val file = out.readByteArray()
 
         assertEquals("ftyp", file.decodeToString(4, 8))
@@ -134,7 +135,8 @@ class MediaWritersTest {
         writer.addVideo(videoFrame(3_600, isKeyframe = false))
         writer.flush()
         val out = Buffer()
-        writer.finish(out, scratch)
+        writer.finish(out)
+        scratch.transferTo(out)
         val file = out.readByteArray()
 
         val opus = file.box("Opus")
@@ -161,7 +163,8 @@ class MediaWritersTest {
         assertEquals(4, writer.frameCount)
         writer.flush()
         val out = Buffer()
-        writer.finish(out, scratch)
+        writer.finish(out)
+        scratch.transferTo(out)
         val file = out.readByteArray()
 
         val stts = file.box("stts")
@@ -189,7 +192,8 @@ class MediaWritersTest {
         assertEquals(listOf(true, true, true, false), added)
         writer.flush()
         val out = Buffer()
-        writer.finish(out, scratch)
+        writer.finish(out)
+        scratch.transferTo(out)
         val file = out.readByteArray()
 
         val stsz = file.box("stsz")
@@ -209,7 +213,8 @@ class MediaWritersTest {
         listOf(160, 160, 320, 160).forEach { writer.addSound(AudioChunk(AudioFormat.Pcm16(8000, 1), ByteArray(it))) }
         writer.flush()
         val out = Buffer()
-        writer.finish(out, scratch)
+        writer.finish(out)
+        scratch.transferTo(out)
         val file = out.readByteArray()
 
         // The first two hold 80 samples each, the third 160 and the fourth 80.
@@ -227,7 +232,8 @@ class MediaWritersTest {
         assertEquals(false, writer.addVideo(videoFrame(3_600, isKeyframe = false)))
         writer.flush()
         val out = Buffer()
-        writer.finish(out, scratch)
+        writer.finish(out)
+        scratch.transferTo(out)
         val file = out.readByteArray()
         assertEquals(3, file.int(file.box("stsz", after = file.box("Opus")) + 16))
     }
@@ -259,14 +265,14 @@ class MediaWritersTest {
         }
         video.flush()
         val videoOut = LargestWrite()
-        video.finish(videoOut, scratch)
+        video.finish(videoOut)
 
         val jpegScratch = Buffer()
         val jpegs = MjpegMovWriter(jpegScratch, PictureOrientation())
         repeat(frames) { jpegs.addFrame(jpeg(2, 2), (it * 40 + it % 2).milliseconds) }
         jpegs.flush()
         val jpegsOut = LargestWrite()
-        jpegs.finish(jpegsOut, jpegScratch)
+        jpegs.finish(jpegsOut)
 
         assertTrue(videoOut.bytes < limit, "${videoOut.bytes} bytes at once")
         assertTrue(jpegsOut.bytes < limit, "${jpegsOut.bytes} bytes at once")

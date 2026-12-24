@@ -14,6 +14,7 @@ import io.github.tiper.vigil.domain.usecase.RecordingResults
 import io.github.tiper.vigil.testing.FakeCameras
 import io.github.tiper.vigil.testing.FakeFootage
 import io.github.tiper.vigil.testing.FakeMedia
+import io.github.tiper.vigil.testing.FakeUnsavedRecordings
 import io.github.tiper.vigil.testing.FakeMotionEvents
 import io.github.tiper.vigil.testing.camera
 import kotlin.test.AfterTest
@@ -70,7 +71,7 @@ class RecordingsViewModelTest {
             observeEvents = ObserveMotionEventsUseCase(events),
             readFootage = ReadFootageUseCase(footage),
             exportFootage = ExportFootageUseCase(footage, FakeMedia(), RecordingResults()),
-            deleteFootage = DeleteFootageUseCase(footage),
+            deleteFootage = DeleteFootageUseCase(footage, FakeUnsavedRecordings()),
         )
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
         return viewModel

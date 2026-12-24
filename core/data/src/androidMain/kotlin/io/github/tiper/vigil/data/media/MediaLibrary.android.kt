@@ -1,5 +1,6 @@
 package io.github.tiper.vigil.data.media
 
+import android.annotation.TargetApi
 import android.content.ActivityNotFoundException
 import android.content.ContentUris
 import android.content.ContentValues
@@ -62,11 +63,21 @@ private class AndroidMediaLibrary(private val context: Context) : MediaLibrary {
         videoUri(fileName)?.let { runCatching { context.contentResolver.delete(it, null, null) } }
     }
 
-    private fun videoUri(fileName: String): Uri? {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return ownVideo(fileName).takeIf(File::exists)?.let(Uri::fromFile)
+    /** The gallery gives a second video of the same name another; before Android 10 it takes the first one's place. */
+    override fun findVideo(fileName: String, bytes: Long): MediaLocation? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
+        val whole = "${MediaStore.MediaColumns.SIZE} = ? AND ${MediaStore.MediaColumns.IS_PENDING} = 0"
+        return galleryVideo(fileName, " AND $whole", bytes.toString())?.let { MediaLocation.Folder(GALLERY_VIDEOS) }
+    }
+
+    private fun videoUri(fileName: String): Uri? =
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) ownVideo(fileName).takeIf(File::exists)?.let(Uri::fromFile) else galleryVideo(fileName)
+
+    @TargetApi(Build.VERSION_CODES.Q)
+    private fun galleryVideo(fileName: String, and: String = "", vararg values: String): Uri? {
         val videos = MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-        val query = "${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND ${MediaStore.MediaColumns.RELATIVE_PATH} = ?"
-        val where = arrayOf(fileName, "${Environment.DIRECTORY_MOVIES}/Vigil/")
+        val query = "${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND ${MediaStore.MediaColumns.RELATIVE_PATH} = ?$and"
+        val where = arrayOf(fileName, "$GALLERY_VIDEOS/", *values)
         return context.contentResolver.query(videos, arrayOf(MediaStore.MediaColumns._ID), query, where, null)?.use {
             if (it.moveToFirst()) ContentUris.withAppendedId(videos, it.getLong(0)) else null
         }
@@ -75,20 +86,13 @@ private class AndroidMediaLibrary(private val context: Context) : MediaLibrary {
     /** Where a video goes before Android 10. */
     private fun ownVideo(fileName: String) = File(File(context.getExternalFilesDir(Environment.DIRECTORY_MOVIES), "Vigil"), fileName)
 
-    override fun createScratch(): Scratch {
-        // Whatever a process that died mid-recording left behind. A live recording is still being written.
-        val abandoned = System.currentTimeMillis() - ABANDONED_AFTER_MS
-        context.cacheDir.listFiles { file -> file.name.startsWith("recording") && file.lastModified() < abandoned }?.forEach(File::delete)
-        return FileScratch(Path(File.createTempFile("recording", ".tmp", context.cacheDir).path))
-    }
-
     override fun freeSpace(): Long = context.cacheDir.usableSpace
 
     private enum class Collection { Images, Video }
 
     private companion object {
+        val GALLERY_VIDEOS = "${Environment.DIRECTORY_MOVIES}/Vigil"
         const val VIDEO_ACTIVITY = "io.github.tiper.vigil.android.VideoActivity"
-        const val ABANDONED_AFTER_MS = 60 * 60 * 1000L
     }
 
     private fun save(fileName: String, mimeType: String, directory: String, collection: Collection, write: (RawSink) -> Unit): MediaLocation {
