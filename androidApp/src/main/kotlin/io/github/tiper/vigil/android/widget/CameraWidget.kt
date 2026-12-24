@@ -16,11 +16,11 @@ import android.widget.RemoteViews
 import io.github.tiper.vigil.android.MainActivity
 import io.github.tiper.vigil.android.R
 import io.github.tiper.vigil.android.VigilApplication
-import io.github.tiper.vigil.android.decodeSmall
 import io.github.tiper.vigil.di.AppGraph
 import io.github.tiper.vigil.domain.model.Camera
 import io.github.tiper.vigil.notifications.EXTRA_CAMERA_ID
 import io.github.tiper.vigil.notifications.oriented
+import io.github.tiper.vigil.ui.feed.decodeSmall
 import java.io.File
 import java.util.Date
 import kotlin.math.max

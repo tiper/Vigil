@@ -10,7 +10,6 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.os.Build
 import android.os.Bundle
@@ -20,6 +19,7 @@ import io.github.tiper.vigil.feature.motion.title
 import io.github.tiper.vigil.shared.resources.Res
 import io.github.tiper.vigil.shared.resources.notification_channel
 import io.github.tiper.vigil.shared.resources.notification_channel_description
+import io.github.tiper.vigil.ui.feed.decodeSmall
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
@@ -41,6 +41,9 @@ private const val CHANNEL_ID = "motion"
 
 /** The id of every motion notification; its tag says which camera it's about. */
 private const val MOTION_ID = 0
+
+/** The longer side a notification's picture is decoded for, in pixels: about a phone's width. */
+private const val PICTURE_SIDE = 1080
 
 /**
  * Starts motion detection, notifying while no Vigil screen is visible, or of other cameras than the one in
@@ -68,7 +71,7 @@ fun AppGraph.startMotionNotifications(context: Application, activity: Class<*>, 
         val open = Intent(context, activity)
             .putExtra(EXTRA_CAMERA_ID, event.cameraId.value)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        val picture = event.jpeg?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }?.oriented(event.orientation)
+        val picture = event.jpeg?.let { decodeSmall(it, PICTURE_SIDE) }?.oriented(event.orientation)
         val notification = notificationBuilder(context)
             .setSmallIcon(icon)
             .setContentTitle(event.title())
