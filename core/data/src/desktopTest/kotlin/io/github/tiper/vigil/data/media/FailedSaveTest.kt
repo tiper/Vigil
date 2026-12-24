@@ -67,6 +67,14 @@ class FailedSaveTest {
     }
 
     @Test
+    fun aMovieThatCannotBeOpenedIsLeftAsItWas() {
+        val movie = folder.resolve("Door.mov").apply { writeText("saved before") }
+        movie.setWritable(false)
+        assertFailsWith<IOException> { writeFile(Path(folder.path), movie.name) {} }
+        assertEquals("saved before", movie.readText())
+    }
+
+    @Test
     fun runningOutOfMemoryLeavesNoPartialMovie() {
         assertFailsWith<OutOfMemoryError> {
             writeFile(Path(folder.path), "Door.mov") { throw OutOfMemoryError() }

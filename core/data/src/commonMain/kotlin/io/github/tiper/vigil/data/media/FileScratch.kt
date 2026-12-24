@@ -31,8 +31,10 @@ internal class FileScratch(private val path: Path = Path(SystemTemporaryDirector
 internal fun writeFile(directory: Path, fileName: String, write: (RawSink) -> Unit): Path {
     SystemFileSystem.createDirectories(directory)
     val path = Path(directory, fileName)
+    // Outside the try: if it can't be opened, what's there is from an earlier save.
+    val sink = SystemFileSystem.sink(path)
     try {
-        SystemFileSystem.sink(path).use(write)
+        sink.use(write)
     } catch (e: Throwable) {
         runCatching { SystemFileSystem.delete(path, mustExist = false) }.onFailure(e::addSuppressed)
         throw e
