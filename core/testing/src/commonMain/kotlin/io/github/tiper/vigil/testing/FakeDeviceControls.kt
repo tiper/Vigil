@@ -8,6 +8,8 @@ import io.github.tiper.vigil.domain.model.DeviceCameraMode
 import io.github.tiper.vigil.domain.model.LightLevel
 import io.github.tiper.vigil.domain.repository.CameraControlsRepository
 import io.github.tiper.vigil.domain.repository.CameraSpeakerRepository
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 
 /** A phone camera with a light and two lenses, which turns down whatever [failing] is set to. */
 class FakeControls : CameraControlsRepository {
@@ -42,13 +44,27 @@ class FakeControls : CameraControlsRepository {
     }
 }
 
-/** A speaker on every camera, keeping what it [played]; playing fails while [failing]. */
+/** A speaker on every camera, at its address, keeping what it [played]; playing fails while [failing]. */
 class FakeSpeaker : CameraSpeakerRepository {
     var failing = false
     val played = mutableListOf<ByteArray>()
-    override suspend fun find(camera: Camera): CameraSpeaker? = CameraSpeaker.Backchannel("rtsp://${camera.id.value}")
+
+    /** The camera each clip was sent as, and the speaker it was sent to. */
+    val playedOn = mutableListOf<Pair<Camera, CameraSpeaker>>()
+
+    /** Cameras take their time to answer while `false`. */
+    val answering = MutableStateFlow(true)
+    var asked = 0
+
+    override suspend fun find(camera: Camera): CameraSpeaker? {
+        asked++
+        answering.first { it }
+        return CameraSpeaker.Backchannel(camera.source.url)
+    }
+
     override suspend fun play(camera: Camera, speaker: CameraSpeaker, clip: ByteArray) {
         if (failing) error("Refused")
         played += clip
+        playedOn += camera to speaker
     }
 }

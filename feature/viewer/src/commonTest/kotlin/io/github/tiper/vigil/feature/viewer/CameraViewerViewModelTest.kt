@@ -3,14 +3,18 @@ package io.github.tiper.vigil.feature.viewer
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import io.github.tiper.vigil.domain.model.BackgroundRecording
+import io.github.tiper.vigil.domain.model.Camera
 import io.github.tiper.vigil.domain.model.CameraFeed
 import io.github.tiper.vigil.domain.model.CameraId
+import io.github.tiper.vigil.domain.model.CameraSpeaker
+import io.github.tiper.vigil.domain.model.Credentials
 import io.github.tiper.vigil.domain.model.DeviceCameraLens
 import io.github.tiper.vigil.domain.model.LightLevel
 import io.github.tiper.vigil.domain.model.MotionEvent
 import io.github.tiper.vigil.domain.model.OnvifBinding
 import io.github.tiper.vigil.domain.model.SoundSensitivity
 import io.github.tiper.vigil.domain.model.StreamSource
+import io.github.tiper.vigil.domain.model.TalkLoudness
 import io.github.tiper.vigil.domain.model.WebPtz
 import io.github.tiper.vigil.domain.model.WebPtzBrand
 import io.github.tiper.vigil.domain.usecase.CameraControlsUseCase
@@ -66,6 +70,7 @@ import kotlin.time.ExperimentalTime
 import kotlin.time.Instant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
@@ -380,15 +385,95 @@ class CameraViewerViewModelTest {
         assertTrue(talking.recording)
     }
 
+    /** Holds Talk, says [clip] and lets go. */
+    private fun ViewerTalk.say(clip: ByteArray) {
+        setSpeaking(true)
+        setSpeaking(false)
+        send(clip)
+    }
+
     @Test
     fun aClipTheSpeakerRefusesIsTold() = runTest {
         val viewer = viewer()
         val messages = messagesOf(viewer)
         speaker.failing = true
-        viewer.talk.send(ByteArray(8_000))
+        viewer.talk.say(ByteArray(8_000))
         runCurrent()
         assertEquals(listOf<ViewerMessage>(ViewerMessage.SpeakerFailed), messages)
         assertFalse(viewer.talk.sending.value)
+    }
+
+    /** Its address and password edited, here or on a synced device, before the speaker there has been found. */
+    @Test
+    fun aCameraMovedToAnotherAddressIsntSentItsPasswordAtTheOldOne() = runTest {
+        val viewer = viewer()
+        val messages = messagesOf(viewer)
+        assertNotNull(viewer.talk.speaker.value)
+
+        speaker.answering.value = false
+        val moved = camera("a").copy(source = StreamSource.Mjpeg("http://192.0.2.9"), credentials = Credentials("viewer", "new"))
+        cameras.cameras.value = listOf(moved)
+        runCurrent()
+        assertNull(viewer.talk.speaker.value)
+        viewer.talk.say(ByteArray(8_000))
+        runCurrent()
+        assertEquals(emptyList(), speaker.playedOn)
+        assertEquals(listOf<ViewerMessage>(ViewerMessage.SpeakerFailed), messages)
+
+        speaker.answering.value = true
+        runCurrent()
+        viewer.talk.say(ByteArray(8_000))
+        runCurrent()
+        assertEquals(listOf<Pair<Camera, CameraSpeaker>>(moved to CameraSpeaker.Backchannel("http://192.0.2.9")), speaker.playedOn)
+    }
+
+    /** The clip going out in the moment between the camera changing and its old speaker being let go. */
+    @Test
+    fun aSpeakerIsOnlyUsedWithTheCameraItWasFoundFor() = runTest {
+        var shown = camera("a")
+        val messages = Channel<ViewerMessage>(Channel.BUFFERED)
+        val talk = ViewerTalk(backgroundScope, CameraSpeakerUseCase(speaker), flowOf(shown), messages) { shown }
+        backgroundScope.launch { talk.speaker.collect {} }
+        runCurrent()
+        assertNotNull(talk.speaker.value)
+
+        shown = shown.copy(source = StreamSource.Mjpeg("http://192.0.2.9"))
+        talk.say(ByteArray(8_000))
+        runCurrent()
+        assertEquals(emptyList(), speaker.playedOn)
+        assertEquals(ViewerMessage.SpeakerFailed, messages.tryReceive().getOrNull())
+    }
+
+    /** Its new speaker can be known already, from the last time it was there. */
+    @Test
+    fun aClipIsntSentToACameraThatMovedWhileItWasRecorded() = runTest {
+        val viewer = viewer()
+        val messages = messagesOf(viewer)
+        viewer.talk.setSpeaking(true)
+        cameras.cameras.value = listOf(camera("a").copy(source = StreamSource.Mjpeg("http://192.0.2.9")))
+        runCurrent()
+        assertNotNull(viewer.talk.speaker.value)
+        viewer.talk.setSpeaking(false)
+        viewer.talk.send(ByteArray(8_000))
+        runCurrent()
+        assertEquals(emptyList(), speaker.playedOn)
+        assertEquals(listOf<ViewerMessage>(ViewerMessage.SpeakerFailed), messages)
+
+        viewer.talk.say(ByteArray(8_000))
+        runCurrent()
+        assertEquals(1, speaker.playedOn.size)
+    }
+
+    @Test
+    fun anEditThatLeavesTheCameraWhereItIsKeepsItsSpeaker() = runTest {
+        val viewer = viewer()
+        val louder = camera("a").copy(name = "Porch", talkLoudness = TalkLoudness.entries.last { it != TalkLoudness.Normal })
+        cameras.cameras.value = listOf(louder)
+        runCurrent()
+        assertEquals(1, speaker.asked)
+        viewer.talk.say(ByteArray(8_000))
+        runCurrent()
+        assertEquals(louder, speaker.playedOn.single().first)
     }
 
     @Test
