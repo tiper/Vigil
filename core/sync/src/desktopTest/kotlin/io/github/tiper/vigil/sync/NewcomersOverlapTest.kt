@@ -3,6 +3,7 @@ package io.github.tiper.vigil.sync
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -51,6 +52,7 @@ class NewcomersOverlapTest {
             }
         }
 
+        assertTrue(answered > 0, "No hello was opened before the last connection came")
         assertEquals(0, pushedOut, "of $answered answered")
         coroutineContext.cancelChildren()
     }
