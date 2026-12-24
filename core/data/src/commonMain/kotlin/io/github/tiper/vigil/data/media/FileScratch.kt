@@ -34,7 +34,7 @@ internal fun writeFile(directory: Path, fileName: String, write: (RawSink) -> Un
     try {
         SystemFileSystem.sink(path).use(write)
     } catch (e: Throwable) {
-        SystemFileSystem.delete(path, mustExist = false)
+        runCatching { SystemFileSystem.delete(path, mustExist = false) }.onFailure(e::addSuppressed)
         throw e
     }
     return path

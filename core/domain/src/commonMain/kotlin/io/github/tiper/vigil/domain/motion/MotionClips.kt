@@ -59,13 +59,18 @@ class MotionClips(
                 }
             }
         } finally {
-            withContext(NonCancellable) { clip?.save() }
+            clip?.save()
         }
     }
 
     private suspend fun start(camera: Camera, event: String, preRoll: PreRoll, now: VideoFrame): Clip {
         val recording = media.startRecording(camera.name, camera.orientation)
-        preRoll.frames.forEach { recording.addVideo(it) }
+        try {
+            preRoll.frames.forEach { recording.addVideo(it) }
+        } catch (e: Throwable) {
+            withContext(NonCancellable) { catching { recording.discard() } }
+            throw e
+        }
         return Clip(event, recording, now.timestamp..now.timestamp + POST_ROLL.inWholeMilliseconds * RTP_TICKS_PER_MS)
     }
 
@@ -79,8 +84,9 @@ class MotionClips(
         suspend fun add(frame: VideoFrame): Boolean =
             recording.addVideo(frame) && !recording.isFull && ++added < PreRoll.MAX_FRAMES && frame.timestamp in span.first..<span.last
 
-        suspend fun save() {
-            if (!recording.hasContent) return recording.discard()
+        /** Goes through even if this is cancelled: nothing else would save the clip or delete what's left of it. */
+        suspend fun save() = withContext(NonCancellable) {
+            if (!recording.hasContent) return@withContext recording.discard()
             val fileName = recording.finish().fileName
             // The event was removed while this was recording: nothing would ever delete the video.
             if (!events.attachClip(event, fileName)) media.deleteVideo(fileName)

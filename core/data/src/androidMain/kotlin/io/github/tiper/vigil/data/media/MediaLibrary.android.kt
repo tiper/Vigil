@@ -113,7 +113,7 @@ private class AndroidMediaLibrary(private val context: Context) : MediaLibrary {
             (resolver.openOutputStream(item) ?: throw IOException("Can't write $fileName")).asSink().use(write)
             resolver.update(item, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
         } catch (e: Throwable) {
-            resolver.delete(item, null, null)
+            runCatching { resolver.delete(item, null, null) }.onFailure(e::addSuppressed)
             throw e
         }
         return MediaLocation.Folder("$directory/Vigil")

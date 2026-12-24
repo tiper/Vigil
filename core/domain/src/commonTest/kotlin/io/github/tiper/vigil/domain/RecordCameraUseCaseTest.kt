@@ -105,6 +105,13 @@ class RecordCameraUseCaseTest {
     }
 
     @Test
+    fun aFailureIsReportedEvenIfWhatIsLeftCannotBeDeleted() = runTest {
+        recording.discards = false
+        record(flow { error("gone") })(camera)
+        assertEquals(RecordingResult.Failed, results.results.first())
+    }
+
+    @Test
     fun aFeedFailingLaterKeepsWhatWasRecorded() = runTest {
         record(flow { emit(CameraFeed.Frame(ByteArray(1))); delay(1); error("gone") })(camera)
         assertFalse(recording.discarded)
@@ -118,6 +125,7 @@ class RecordCameraUseCaseTest {
         var sounds = 0
         var holdsSounds = Int.MAX_VALUE
         var saves = true
+        var discards = true
         var discarded = false
         override val hasContent get() = frames > 0
         override val isFull get() = frames >= fullAfter
@@ -125,7 +133,7 @@ class RecordCameraUseCaseTest {
         override suspend fun addVideo(frame: VideoFrame) = true
         override suspend fun addSound(chunk: AudioChunk) = (sounds < holdsSounds).also { if (it) sounds++ }
         override suspend fun finish() = if (saves) saved else error("no room")
-        override suspend fun discard() { discarded = true }
+        override suspend fun discard() { if (discards) discarded = true else error("in use") }
     }
 
     private class FakeMedia(private val recording: Recording) : MediaRepository {

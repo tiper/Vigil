@@ -7,6 +7,7 @@ import kotlin.io.path.createTempDirectory
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -34,15 +35,35 @@ class FailedSaveTest {
     @Test
     fun discardingClosesTheScratchFile() = runTest {
         recording().discard()
-        library.assertScratchClosed()
+        library.assertScratchGone()
     }
 
     @Test
     fun aScratchFileThatCannotBeFlushedIsClosed() = runTest {
         library.scratchFull = true
         val recording = recording()
-        assertFailsWith<IOException> { recording.finish() }
-        library.assertScratchClosed()
+        assertEquals(NO_SPACE, assertFailsWith<IOException> { recording.finish() }.message)
+        library.assertScratchGone()
+    }
+
+    @Test
+    fun aMovieThatCannotBeCreatedLeavesNoScratchFile() = runTest {
+        val recording = recording()
+        assertEquals(NOT_CREATED, assertFailsWith<IOException> { recording.finish() }.message)
+        library.assertScratchGone()
+    }
+
+    @Test
+    fun aPartialMovieThatCannotBeDeletedStillSaysWhatWentWrong() {
+        val movie = folder.resolve("Door.mov")
+        assertFailsWith<OutOfMemoryError> {
+            writeFile(Path(folder.path), movie.name) {
+                // A folder with something in it can't be deleted.
+                movie.delete()
+                movie.resolve("something").mkdirs()
+                throw OutOfMemoryError()
+            }
+        }
     }
 
     @Test
@@ -65,14 +86,15 @@ class FailedSaveTest {
         var scratchSpace = Long.MAX_VALUE
         private lateinit var file: RawSink
 
-        /** Writing to a file that's only deleted still works. */
-        fun assertScratchClosed() {
+        /** Closed as well as deleted: writing to a file that's only deleted still works. */
+        fun assertScratchGone() {
+            assertContentEquals(emptyArray(), folder.list())
             assertFailsWith<IllegalStateException> { file.write(Buffer().apply { writeByte(0) }, 1) }
         }
 
         override val supportsRecording = true
         override suspend fun savePicture(fileName: String, jpeg: ByteArray): MediaLocation = error("unused")
-        override suspend fun saveVideo(fileName: String, mimeType: String, write: (RawSink) -> Unit): MediaLocation = error("unused")
+        override suspend fun saveVideo(fileName: String, mimeType: String, write: (RawSink) -> Unit): MediaLocation = throw IOException(NOT_CREATED)
         override fun playVideo(fileName: String) = false
         override fun deleteVideo(fileName: String) = Unit
         override fun freeSpace() = Long.MAX_VALUE
@@ -90,6 +112,11 @@ class FailedSaveTest {
     }
 
     private class FullSink(sink: RawSink) : RawSink by sink {
-        override fun write(source: Buffer, byteCount: Long) = throw IOException("No space left on device")
+        override fun write(source: Buffer, byteCount: Long) = throw IOException(NO_SPACE)
+    }
+
+    private companion object {
+        const val NO_SPACE = "No space left on device"
+        const val NOT_CREATED = "Can't create the movie"
     }
 }
