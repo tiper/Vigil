@@ -160,9 +160,13 @@ class RtspServer(
         for (viewer in viewers) if (viewer.audioChannel != null && !viewer.needsKeyframe) viewer.offer(media)
     }
 
-    /** Answers the viewer on [transport] until it leaves, stops answering or is cancelled; closes [transport]. */
-    suspend fun serve(transport: RtspTransport) {
-        val connection = Connection(transport)
+    /**
+     * Answers the viewer on [transport] until it leaves, stops answering or is cancelled; closes [transport].
+     *
+     * @param admit whether there's room for the viewer: asked with each request signed in, until there is.
+     */
+    suspend fun serve(transport: RtspTransport, admit: () -> Boolean = { true }) {
+        val connection = Connection(transport, admit)
         try {
             connection.run()
         } catch (_: RtspException) {
@@ -208,7 +212,7 @@ class RtspServer(
         }
     }
 
-    private inner class Connection(private val transport: RtspTransport) {
+    private inner class Connection(private val transport: RtspTransport, private val admit: () -> Boolean) {
         private val reader = RtspReader(transport, IDLE_TIMEOUT, clock)
         // Replies and the stream share the connection: one write at a time, each whole.
         private val writing = Mutex()
@@ -304,6 +308,10 @@ class RtspServer(
                 return true
             }
             if (!counted) {
+                if (!admit()) {
+                    respond(cseq, 453)
+                    return true
+                }
                 counted = true
                 signedInConnections.update { it + 1 }
             }
@@ -549,6 +557,7 @@ class RtspServer(
             404 to "Not Found",
             405 to "Method Not Allowed",
             451 to "Parameter Not Understood",
+            453 to "Not Enough Bandwidth",
             455 to "Method Not Valid in This State",
             551 to "Option not supported",
             461 to "Unsupported Transport",

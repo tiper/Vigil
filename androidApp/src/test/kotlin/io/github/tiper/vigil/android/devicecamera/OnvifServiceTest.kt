@@ -9,11 +9,17 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.security.MessageDigest
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.io.encoding.Base64
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
@@ -28,6 +34,7 @@ class OnvifServiceTest {
     private var still: ByteArray? = JPEG
     private var stillsTaken = 0
     private var failing = false
+    private var beforeStill: suspend () -> Unit = {}
 
     private val responder = OnvifResponder(
         username = "viewer",
@@ -80,6 +87,7 @@ class OnvifServiceTest {
                 stillSignIn = HttpDigest("viewer", "secret"),
                 still = {
                     stillsTaken++
+                    beforeStill()
                     check(!failing) { "The camera broke" }
                     still
                 },
@@ -157,6 +165,78 @@ class OnvifServiceTest {
     }
 
     @Test
+    fun slowConnectionsDoNotKeepARecorderWaiting() = served { reply ->
+        // More than there are threads for blocking calls, each a request that never ends.
+        val slow = List(80) { halfARequest() }
+        try {
+            val asked = TimeSource.Monotonic.markNow()
+            assertTrue(reply(call("GetSystemDateAndTime")).startsWith("HTTP/1.1 200 OK"))
+            assertTrue(asked.elapsedNow() < 5.seconds, "Answered after ${asked.elapsedNow()}")
+        } finally {
+            slow.forEach(Socket::close)
+        }
+    }
+
+    @Test
+    fun aRecorderWaitingForItsAnswerIsNotPutOutByOthers() {
+        val asked = CountDownLatch(1)
+        val answer = CompletableDeferred<Unit>()
+        beforeStill = {
+            asked.countDown()
+            answer.await()
+        }
+        served { reply ->
+            val waiting = CompletableFuture.supplyAsync { signedGet(STILL_PATH) }
+            assertTrue(asked.await(TIMEOUT, TimeUnit.MILLISECONDS))
+            val slow = List(20) { halfARequest() }
+            try {
+                // Answered after those connected, so by now they've all been taken in.
+                assertTrue(reply(call("GetSystemDateAndTime")).startsWith("HTTP/1.1 200 OK"))
+                answer.complete(Unit)
+                assertTrue(waiting.get(TIMEOUT, TimeUnit.MILLISECONDS).startsWith("HTTP/1.1 200 OK"))
+            } finally {
+                slow.forEach(Socket::close)
+            }
+        }
+    }
+
+    @Test
+    fun stopsWithARequestHalfArrived() = stopsWith { reply ->
+        halfARequest().also {
+            // Answered after that one connected, so by now it's been taken in.
+            assertTrue(reply(call("GetSystemDateAndTime")).startsWith("HTTP/1.1 200 OK"))
+        }
+    }
+
+    @Test
+    fun stopsWithAPictureNobodyReads() {
+        // More than the connection holds by itself, so sending it waits on whoever asked.
+        still = ByteArray(64 * 1024 * 1024)
+        stopsWith {
+            val request = getRequest(STILL_PATH, digest(get(STILL_PATH), "GET", STILL_PATH))
+            Socket("127.0.0.1", port).apply {
+                getOutputStream().write(request.encodeToByteArray())
+                // The answer has begun, and the rest stays unread.
+                assertEquals('H'.code, getInputStream().read())
+            }
+        }
+    }
+
+    /** Stops the service with what [open] returns still connected: well before a request's own time is up. */
+    private fun stopsWith(open: (reply: (String) -> String) -> Socket) {
+        val connected = CompletableFuture<Socket>()
+        val stopped = CompletableFuture.runAsync { served { reply -> connected.complete(open(reply)) } }
+        val socket = connected.get(TIMEOUT, TimeUnit.MILLISECONDS)
+        try {
+            stopped.get(3, TimeUnit.SECONDS)
+        } finally {
+            socket.close()
+        }
+    }
+
+    private fun halfARequest() = Socket("127.0.0.1", port).apply { getOutputStream().write("POST /onvif".encodeToByteArray()) }
+
+    @Test
     fun tellsOnvifClientsWhereTheSnapshotIs(): Unit = runBlocking {
         val answer = responder.answer(signedIn("GetSnapshotUri"), "10.0.0.9")
         assertEquals(200, answer.status)
@@ -219,7 +299,10 @@ class OnvifServiceTest {
 
     /** A plain GET, as a recorder polling a snapshot address sends. */
     private fun get(path: String, authorization: String? = null): String =
-        send("GET $path HTTP/1.1\r\nHost: 127.0.0.1\r\n${authorization?.let { "Authorization: $it\r\n" }.orEmpty()}\r\n")
+        send(getRequest(path, authorization))
+
+    private fun getRequest(path: String, authorization: String?) =
+        "GET $path HTTP/1.1\r\nHost: 127.0.0.1\r\n${authorization?.let { "Authorization: $it\r\n" }.orEmpty()}\r\n"
 
     /** A GET signed in with Digest, as a recorder does: asked once, then signed with the nonce it was given. */
     private fun signedGet(path: String, password: String = "secret"): String =
