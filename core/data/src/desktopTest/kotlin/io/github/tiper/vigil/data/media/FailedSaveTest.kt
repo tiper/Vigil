@@ -76,9 +76,14 @@ class FailedSaveTest {
 
     @Test
     fun stopsWhenTheScratchFilesDiskIsAlmostFull() = runTest {
-        assertFalse(recording().isFull)
+        val roomy = recording()
+        assertFalse(roomy.isFull)
+        roomy.discard()
+
         library.scratchSpace = 1_000_000
-        assertTrue(recording().isFull)
+        val cramped = recording()
+        assertTrue(cramped.isFull)
+        cramped.discard()
     }
 
     private inner class Library : MediaLibrary {
