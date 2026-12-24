@@ -70,6 +70,21 @@ class ViewerPtzTest {
         assertEquals(after.credentials, onvif.turns.last().credentials)
     }
 
+    /** It waits for the turn before it, and the camera can be edited or rotated in that time. */
+    @Test
+    fun centringAPointPickedBeforeAnEditTurnsTheCameraAsItIsNow() = runTest {
+        onvif.steps = false
+        val ptz = ptz()
+        dragRight(ptz)
+        ptz.centre(Offset(1200f, 450f), box)
+        runCurrent()
+        onvif.steps = true
+        shown.value = after.copy(orientation = PictureOrientation(Rotation.Half))
+        advanceTimeBy(5_000)
+        // The way it was in the picture it was picked in.
+        assertEquals(after.told(PtzVelocity(pan = 0.0875f)), onvif.turns.last())
+    }
+
     @Test
     fun draggingAPictureTurnedMeanwhileGoesTheWayItShows() = runTest {
         val ptz = ptz()

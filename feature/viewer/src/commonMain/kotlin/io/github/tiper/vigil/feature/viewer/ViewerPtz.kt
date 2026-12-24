@@ -84,8 +84,8 @@ class ViewerPtz internal constructor(
 
     private val presetsSaved = MutableStateFlow(0)
 
-    /** The camera [presets] were last asked of. */
-    private var presetsOf: Camera? = null
+    /** The positions listed last, and the camera they're of. */
+    private var listed: Pair<Camera, List<PtzPreset>>? = null
 
     /**
      * The positions saved on the camera; none without PTZ, or when the camera can't list them. They
@@ -96,9 +96,10 @@ class ViewerPtz internal constructor(
         .distinctUntilChanged { a, b -> a.isTurnedAs(b) }
         .combine(presetsSaved) { camera, _ -> camera }
         .transformLatest { camera ->
-            if (presetsOf?.isTurnedAs(camera) != true) emit(emptyList())
-            presetsOf = camera
-            emit(catching { useCase.presets(camera) }.getOrDefault(emptyList()))
+            emit(listed?.takeIf { (of, _) -> of.isTurnedAs(camera) }?.second.orEmpty())
+            val presets = catching { useCase.presets(camera) }.getOrDefault(emptyList())
+            listed = camera to presets
+            emit(presets)
         }
         .stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
@@ -189,7 +190,8 @@ class ViewerPtz internal constructor(
             previous?.join()
             _aiming.value = true
             try {
-                picturePtz(camera).turn(-point)
+                // Where the camera is by now, in the picture the point was picked in.
+                picturePtz((shown() ?: camera).copy(orientation = camera.orientation)).turn(-point)
             } finally {
                 _aiming.value = false
             }
