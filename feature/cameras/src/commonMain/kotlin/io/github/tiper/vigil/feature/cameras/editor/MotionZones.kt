@@ -52,14 +52,15 @@ import io.github.tiper.vigil.feature.cameras.resources.motion_zones_hint
 import io.github.tiper.vigil.feature.cameras.resources.motion_zones_no_picture
 import io.github.tiper.vigil.ui.components.BackTopBar
 import io.github.tiper.vigil.ui.feed.JpegImage
+import io.github.tiper.vigil.ui.feed.decodeStill
 import kotlin.math.ceil
 import kotlin.math.hypot
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import org.jetbrains.compose.resources.decodeToImageBitmap
 import org.jetbrains.compose.resources.stringResource
 
 private const val DEFAULT_RATIO = 16f / 9f
+
+/** The longest side to decode a still at to learn its shape, in pixels. */
+private const val SHAPE_SIDE = 640
 
 private class Still(val jpeg: ByteArray?, val ratio: Float)
 
@@ -72,8 +73,9 @@ internal fun MotionZonesScreen(form: CameraForm, picture: suspend () -> ByteArra
     NavigationBackHandler(state = rememberNavigationEventState(NavigationEventInfo.None), onBackCompleted = onClose)
     val still by produceState<Still?>(null) {
         val jpeg = picture()
-        val size = jpeg?.let { withContext(Dispatchers.Default) { runCatching { it.decodeToImageBitmap() }.getOrNull() } }
-        value = Still(jpeg.takeIf { size != null }, size?.let { it.width.toFloat() / it.height } ?: DEFAULT_RATIO)
+        // Decoded, not only measured: a damaged picture can still say its size.
+        val decoded = jpeg?.let { decodeStill(it, SHAPE_SIDE) }
+        value = Still(jpeg.takeIf { decoded != null }, decoded?.let { it.width.toFloat() / it.height } ?: DEFAULT_RATIO)
     }
     Scaffold(
         topBar = {

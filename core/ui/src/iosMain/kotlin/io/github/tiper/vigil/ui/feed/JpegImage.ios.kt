@@ -14,7 +14,6 @@ import kotlinx.cinterop.ptr
 import kotlinx.cinterop.reinterpret
 import kotlinx.cinterop.usePinned
 import kotlinx.cinterop.value
-import org.jetbrains.compose.resources.decodeToImageBitmap
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.ColorAlphaType
 import org.jetbrains.skia.ColorType
@@ -53,7 +52,7 @@ internal actual fun decodeJpeg(jpeg: ByteArray, longestSide: Int, ring: FrameRin
         } finally {
             CGImageRelease(image)
         }
-    } ?: jpeg.decodeToImageBitmap()
+    } ?: decodeInFull(jpeg)
 }
 
 /** ImageIO decodes a JPEG at a fraction of its size, rather than decoding all of it to shrink it after. */
