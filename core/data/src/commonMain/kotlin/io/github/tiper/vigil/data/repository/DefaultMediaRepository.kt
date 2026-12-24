@@ -58,7 +58,7 @@ internal class DefaultMediaRepository(
         private var video: VideoMovWriter? = null
         private var written = 0
 
-        // Saving copies the scratch file, so that much must stay free.
+        // Saving copies the scratch file, so that much must stay free where it goes.
         override var isFull = false
             private set
 
@@ -75,7 +75,8 @@ internal class DefaultMediaRepository(
         }
 
         private fun checkSpace() {
-            if (written++ % SPACE_CHECK_FRAMES == 0) isFull = library.freeSpace() < scratch.size + SPACE_MARGIN
+            if (written++ % SPACE_CHECK_FRAMES != 0) return
+            isFull = library.freeSpace() < scratch.size + SPACE_MARGIN || library.scratchSpace() < SPACE_MARGIN
         }
 
         override suspend fun addSound(chunk: AudioChunk) = withContext(io) {

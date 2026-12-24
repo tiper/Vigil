@@ -14,7 +14,7 @@ import io.github.tiper.vigil.domain.model.BackgroundRecording
 import io.github.tiper.vigil.domain.model.MediaLocation
 import java.io.File
 import java.io.IOException
-import java.io.OutputStream
+import kotlinx.io.Buffer
 import kotlinx.io.RawSink
 import kotlinx.io.asSink
 import kotlinx.io.files.Path
@@ -32,10 +32,10 @@ private class AndroidMediaLibrary(private val context: Context) : MediaLibrary {
     override val backgroundRecording = BackgroundRecording.WhenAllowed
 
     override suspend fun savePicture(fileName: String, jpeg: ByteArray): MediaLocation =
-        save(fileName, "image/jpeg", Environment.DIRECTORY_PICTURES, Collection.Images) { it.write(jpeg) }
+        save(fileName, "image/jpeg", Environment.DIRECTORY_PICTURES, Collection.Images) { it.write(Buffer().apply { write(jpeg) }, jpeg.size.toLong()) }
 
     override suspend fun saveVideo(fileName: String, mimeType: String, write: (RawSink) -> Unit): MediaLocation =
-        save(fileName, mimeType, Environment.DIRECTORY_MOVIES, Collection.Video) { stream -> write(stream.asSink()) }
+        save(fileName, mimeType, Environment.DIRECTORY_MOVIES, Collection.Video, write)
 
     override fun playVideo(fileName: String): Boolean {
         val video = videoUri(fileName) ?: return false
@@ -91,11 +91,11 @@ private class AndroidMediaLibrary(private val context: Context) : MediaLibrary {
         const val ABANDONED_AFTER_MS = 60 * 60 * 1000L
     }
 
-    private fun save(fileName: String, mimeType: String, directory: String, collection: Collection, write: (OutputStream) -> Unit): MediaLocation {
+    private fun save(fileName: String, mimeType: String, directory: String, collection: Collection, write: (RawSink) -> Unit): MediaLocation {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-            val dir = File(context.getExternalFilesDir(directory), "Vigil").apply { mkdirs() }
-            File(dir, fileName).outputStream().use(write)
-            return MediaLocation.Folder(dir.path)
+            val folder = File(context.getExternalFilesDir(directory), "Vigil").path
+            writeFile(Path(folder), fileName, write)
+            return MediaLocation.Folder(folder)
         }
         val resolver = context.contentResolver
         val uri: Uri = when (collection) {
@@ -110,9 +110,9 @@ private class AndroidMediaLibrary(private val context: Context) : MediaLibrary {
         }
         val item = resolver.insert(uri, values) ?: throw IOException("MediaStore refused $fileName")
         try {
-            (resolver.openOutputStream(item) ?: throw IOException("Can't write $fileName")).use(write)
+            (resolver.openOutputStream(item) ?: throw IOException("Can't write $fileName")).asSink().use(write)
             resolver.update(item, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             resolver.delete(item, null, null)
             throw e
         }
