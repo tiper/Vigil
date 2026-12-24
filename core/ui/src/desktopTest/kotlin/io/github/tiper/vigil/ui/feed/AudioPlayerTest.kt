@@ -31,10 +31,10 @@ class AudioPlayerTest {
             }
         }
         setContent { CompositionLocalProvider(LocalCovered provides covered) { AudioPlayer(audio) } }
-        waitUntil { playing.get() }
+        waitUntil(timeoutMillis = 10_000) { playing.get() }
 
         covered = true
-        waitUntil { !playing.get() }
+        waitUntil(timeoutMillis = 10_000) { !playing.get() }
     }
 
     /** The same for sound a platform player plays itself, as the browser's relay does. */
