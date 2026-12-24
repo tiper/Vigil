@@ -14,21 +14,28 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.ExperimentalTime
+import kotlin.time.Instant
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.io.Buffer
 import kotlinx.io.IOException
 import kotlinx.io.RawSink
-import kotlinx.io.asSink
+import kotlinx.io.files.Path
 import kotlinx.io.readByteArray
 
-@OptIn(ExperimentalTime::class)
+@OptIn(ExperimentalTime::class, ExperimentalCoroutinesApi::class)
 class UnsavedRecordingsTest {
     private val folder = createTempDirectory("vigil").toFile()
     private val unsavedFolder = folder.resolve("unsaved")
@@ -43,14 +50,23 @@ class UnsavedRecordingsTest {
     /** What Vigil has each time it starts. */
     private fun start() = UnsavedRecordings(StorageLocation(folder.path), library, Dispatchers.Unconfined)
 
-    private suspend fun UnsavedRecordings.record(): Recording = DefaultMediaRepository(library, this, Dispatchers.Unconfined)
-        .startRecording("Door", PictureOrientation())
-        .also { recording -> repeat(3) { recording.addFrame(ByteArray(100) { _ -> it.toByte() }, (it * 40).milliseconds) } }
+    private suspend fun UnsavedRecordings.record(at: Instant? = null, first: Int = 0): Recording = DefaultMediaRepository(library, this, Dispatchers.Unconfined)
+        .startRecording("Door", PictureOrientation(), at)
+        .also { recording -> repeat(3) { recording.addFrame(ByteArray(100) { _ -> (first + it).toByte() }, (it * 40).milliseconds) } }
 
     private suspend fun UnsavedRecordings.keep() {
         library.isFull = true
         assertFailsWith<RecordingKeptException> { record().finish(keepUnsaved = true) }
         library.isFull = false
+    }
+
+    /** One that was saved, by a Vigil killed before it could delete what the movie was made from. */
+    private suspend fun keepThoughSaved() {
+        start().keep()
+        val copy = folder.resolve("copy")
+        unsavedFolder.copyRecursively(copy)
+        assertEquals(1, start().retry().saved.size)
+        copy.copyRecursively(unsavedFolder)
     }
 
     /** The movie the frames of [record] make. */
@@ -125,13 +141,60 @@ class UnsavedRecordingsTest {
         assertEquals(1, start().retry().saved.size)
     }
 
-    /** Vigil can be killed after a movie is saved, and before what it was made from is deleted. */
     @Test
-    fun aMovieAlreadyInTheGalleryIsNotSavedTwice() = runTest {
+    fun aMovieAlreadySavedIsNotSavedAgain() = runTest {
+        keepThoughSaved()
+        library.free = 0
+        library.isFull = true
+        val retried = start().retry()
+        assertEquals(Triple(1, 0, 0), Triple(retried.saved.size, retried.kept, retried.lost))
+        assertSaved()
+    }
+
+    @Test
+    fun aMovieAlreadySavedOutlivesTheWeek() = runTest {
+        keepThoughSaved()
+        age(days = 8)
+        library.free = 0
+        library.isFull = true
+        val retried = start().retry()
+        assertEquals(Triple(1, 0, 0), Triple(retried.saved.size, retried.kept, retried.lost))
+        assertSaved()
+    }
+
+    @Test
+    fun aNewRecordingIsNeverTakenForAnotherMovie() = runTest {
+        val at = Clock.System.now()
+        start().record(at, first = 10).finish(keepUnsaved = true)
+        start().record(at).finish(keepUnsaved = true)
+        assertSaved()
+    }
+
+    @Test
+    fun oneThatIsSavedButCannotBeDeletedCountsAsSaved() = runTest {
         start().keep()
-        library.saved = "Door" to movie.size.toLong()
-        assertEquals(1, start().retry().saved.size)
-        assertContentEquals(emptyArray(), videos.list())
+        unsavedFolder.setWritable(false)
+        try {
+            val retried = start().retry()
+            assertEquals(Triple(1, 0, 0), Triple(retried.saved.size, retried.kept, retried.lost))
+        } finally {
+            unsavedFolder.setWritable(true)
+        }
+    }
+
+    /** Vigil can be killed while it waits. */
+    @Test
+    fun aRecordingThatEndsWhileAnotherIsSavedCanAlreadyBeKept() = runTest {
+        val unsaved = start()
+        unsaved.keep()
+        val recording = unsaved.record()
+        library.saving = CompletableDeferred()
+        val retry = launch { unsaved.retry() }
+        val finish = launch { recording.finish(keepUnsaved = true) }
+        runCurrent()
+        assertEquals(2, unsavedFolder.list()!!.count { it.endsWith(".header") })
+        library.saving!!.complete(Unit)
+        joinAll(retry, finish)
         assertContentEquals(emptyArray(), unsavedFolder.list())
     }
 
@@ -184,6 +247,21 @@ class UnsavedRecordingsTest {
         assertEquals(listOf(unsavedFolder.path), library.outOfBackups)
     }
 
+    /** With the computer's own library, in a home folder of the test's. */
+    @Test
+    fun aComputerFindsASavedVideo() = runTest {
+        val home = System.setProperty("user.home", folder.path)
+        val library = try {
+            createMediaLibrary(object : PlatformContext() {}) {}
+        } finally {
+            System.setProperty("user.home", home)
+        }
+        assertNull(library.findVideo("Door.mov", 3))
+        val saved = library.saveVideo("Door.mov", MOVIE) { it.write(Buffer().apply { write(ByteArray(3)) }, 3) }
+        assertEquals(saved, library.findVideo("Door.mov", 3))
+        assertNull(library.findVideo("Door.mov", 4))
+    }
+
     @Test
     fun aSecondVigilIsNotAlone() {
         val java = File(System.getProperty("java.home"), "bin/java").path
@@ -200,20 +278,20 @@ class UnsavedRecordingsTest {
         var free = Long.MAX_VALUE
         val outOfBackups = mutableListOf<String>()
 
-        /** The start of the name and the size of a video that's in the gallery. */
-        var saved: Pair<String, Long>? = null
+        /** Saving waits for this. */
+        var saving: CompletableDeferred<Unit>? = null
 
         override val supportsRecording = true
         override suspend fun savePicture(fileName: String, jpeg: ByteArray): MediaLocation = error("unused")
 
         override suspend fun saveVideo(fileName: String, mimeType: String, write: (RawSink) -> Unit): MediaLocation {
-            if (isFull) throw IOException("No space left on device")
-            videos.resolve(fileName).outputStream().use { write(it.asSink()) }
+            saving?.await()
+            writeFile(Path(videos.path), fileName) { if (isFull) throw IOException("No space left on device") else write(it) }
             return MediaLocation.Folder(videos.path)
         }
 
         override fun findVideo(fileName: String, bytes: Long) =
-            saved?.takeIf { (name, size) -> fileName.startsWith(name) && size == bytes }?.let { MediaLocation.Folder(videos.path) }
+            if (hasFile(Path(videos.path), fileName, bytes)) MediaLocation.Folder(videos.path) else null
 
         override fun playVideo(fileName: String) = false
         override fun deleteVideo(fileName: String) = Unit

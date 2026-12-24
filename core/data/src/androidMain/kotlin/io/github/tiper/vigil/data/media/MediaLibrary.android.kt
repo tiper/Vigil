@@ -63,28 +63,31 @@ private class AndroidMediaLibrary(private val context: Context) : MediaLibrary {
         videoUri(fileName)?.let { runCatching { context.contentResolver.delete(it, null, null) } }
     }
 
-    /** The gallery gives a second video of the same name another; before Android 10 it takes the first one's place. */
     override fun findVideo(fileName: String, bytes: Long): MediaLocation? {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
-        val whole = "${MediaStore.MediaColumns.SIZE} = ? AND ${MediaStore.MediaColumns.IS_PENDING} = 0"
-        return galleryVideo(fileName, " AND $whole", bytes.toString())?.let { MediaLocation.Folder(GALLERY_VIDEOS) }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) return galleryVideo(fileName, bytes)?.let { MediaLocation.Folder(GALLERY_VIDEOS) }
+        val folder = ownVideos().path
+        return if (hasFile(Path(folder), fileName, bytes)) MediaLocation.Folder(folder) else null
     }
 
     private fun videoUri(fileName: String): Uri? =
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) ownVideo(fileName).takeIf(File::exists)?.let(Uri::fromFile) else galleryVideo(fileName)
 
+    /** @param bytes how long it has to be, and all there. */
     @TargetApi(Build.VERSION_CODES.Q)
-    private fun galleryVideo(fileName: String, and: String = "", vararg values: String): Uri? {
+    private fun galleryVideo(fileName: String, bytes: Long? = null): Uri? {
         val videos = MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-        val query = "${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND ${MediaStore.MediaColumns.RELATIVE_PATH} = ?$and"
-        val where = arrayOf(fileName, "$GALLERY_VIDEOS/", *values)
+        val named = "${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND ${MediaStore.MediaColumns.RELATIVE_PATH} = ?"
+        val query = if (bytes == null) named else "$named AND ${MediaStore.MediaColumns.SIZE} = $bytes AND ${MediaStore.MediaColumns.IS_PENDING} = 0"
+        val where = arrayOf(fileName, "$GALLERY_VIDEOS/")
         return context.contentResolver.query(videos, arrayOf(MediaStore.MediaColumns._ID), query, where, null)?.use {
             if (it.moveToFirst()) ContentUris.withAppendedId(videos, it.getLong(0)) else null
         }
     }
 
-    /** Where a video goes before Android 10. */
-    private fun ownVideo(fileName: String) = File(File(context.getExternalFilesDir(Environment.DIRECTORY_MOVIES), "Vigil"), fileName)
+    /** Where videos go before Android 10. */
+    private fun ownVideos() = File(context.getExternalFilesDir(Environment.DIRECTORY_MOVIES), "Vigil")
+
+    private fun ownVideo(fileName: String) = File(ownVideos(), fileName)
 
     override fun freeSpace(): Long = context.cacheDir.usableSpace
 

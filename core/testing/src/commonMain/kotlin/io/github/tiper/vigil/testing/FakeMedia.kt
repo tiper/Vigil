@@ -103,11 +103,11 @@ class FakeFootage(
     override suspend fun freeSpace() = 0L
 }
 
-/** Recordings that couldn't be saved, [bytes] of them, until they're [retried] or deleted. */
-class FakeUnsavedRecordings(var retried: UnsavedRecordingRepository.Retried = UnsavedRecordingRepository.Retried(), bytes: Long = 0) : UnsavedRecordingRepository {
+/** Recordings that couldn't be saved, [bytes] of them, until they're deleted. */
+class FakeUnsavedRecordings(bytes: Long = 0) : UnsavedRecordingRepository {
     val bytes = MutableStateFlow(bytes)
     override fun observeSize(): Flow<Long> = bytes
-    override suspend fun retry() = retried
+    override suspend fun retry() = UnsavedRecordingRepository.Retried()
     override suspend fun deleteAll() {
         bytes.value = 0
     }

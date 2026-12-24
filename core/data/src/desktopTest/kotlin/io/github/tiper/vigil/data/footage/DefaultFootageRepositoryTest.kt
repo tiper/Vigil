@@ -180,6 +180,7 @@ class DefaultFootageRepositoryTest {
         override suspend fun saveVideo(fileName: String, mimeType: String, write: (RawSink) -> Unit): MediaLocation = error("unused")
         override fun playVideo(fileName: String) = false
         override fun deleteVideo(fileName: String) = Unit
+        override fun findVideo(fileName: String, bytes: Long) = null
         override fun freeSpace() = Long.MAX_VALUE
     }
 }

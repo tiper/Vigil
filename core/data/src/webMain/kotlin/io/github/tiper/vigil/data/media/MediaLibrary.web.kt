@@ -28,5 +28,7 @@ private object BrowserMediaLibrary : MediaLibrary {
 
     override fun deleteVideo(fileName: String) = Unit
 
+    override fun findVideo(fileName: String, bytes: Long): MediaLocation? = null
+
     override fun freeSpace(): Long = Long.MAX_VALUE
 }

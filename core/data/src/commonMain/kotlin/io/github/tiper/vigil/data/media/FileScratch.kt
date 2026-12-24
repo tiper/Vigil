@@ -25,6 +25,9 @@ internal class FileScratch(private val path: Path) : Scratch {
     }
 }
 
+/** Whether `<directory>/<fileName>` is there and [bytes] long. */
+internal fun hasFile(directory: Path, fileName: String, bytes: Long): Boolean = SystemFileSystem.metadataOrNull(Path(directory, fileName))?.size == bytes
+
 /** Writes into `<directory>/<fileName>`, creating the directory first. If writing fails, even for want of memory, no part of the file is left. */
 internal fun writeFile(directory: Path, fileName: String, write: (RawSink) -> Unit): Path {
     SystemFileSystem.createDirectories(directory)

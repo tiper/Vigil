@@ -82,10 +82,10 @@ internal class UnsavedRecordings(
             catching {
                 library.ifAlone(root.toString()) {
                     val files = SystemFileSystem.list(root)
-                    val whole = files.groupBy { it.name.substringBeforeLast('.') }
-                        .filter { (id, parts) -> recordedAt(id) != null && parts.map { it.name }.containsAll(listOf(id + SAMPLES, id + HEADER)) }
-                    kept.value = whole.mapValues { (id, _) -> size(id) }
-                    (files - whole.values.flatten().toSet()).forEach { catching { SystemFileSystem.delete(it) } }
+                    kept.value = files.filter { it.name.endsWith(HEADER) }.map { it.name.removeSuffix(HEADER) }
+                        .filter { recordedAt(it) != null && SystemFileSystem.exists(file(it, SAMPLES)) }
+                        .associateWith(::size)
+                    files.filter { it.name.substringBeforeLast('.') !in kept.value }.forEach { catching { SystemFileSystem.delete(it) } }
                 }
             }
             loaded = true
@@ -95,19 +95,16 @@ internal class UnsavedRecordings(
     override suspend fun retry(): Retried = withContext(io) {
         load()
         val saved = ArrayList<SavedMedia>()
+        var stillKept = 0
         var lost = 0
-        for ((id, size) in kept.value) saving.withLock {
+        for (id in kept.value.keys) saving.withLock {
             if (id !in kept.value) return@withLock
-            catching {
-                check(library.freeSpace() >= size + SPACE_MARGIN) { "No room to save a recording" }
-                saved += save(id)
-            }.onFailure {
-                if (recordedAt(id)!! > Clock.System.now() - KEPT_FOR) return@onFailure
-                delete(id)
-                lost++
+            catching { saved += save(id, again = true) }.onFailure {
+                if (recordedAt(id)!! <= Clock.System.now() - KEPT_FOR) catching { delete(id) }
+                if (id in kept.value) stillKept++ else lost++
             }
         }
-        Retried(saved, kept.value.size, lost)
+        Retried(saved, stillKept, lost)
     }
 
     override suspend fun deleteAll() = withContext(io) {
@@ -115,24 +112,31 @@ internal class UnsavedRecordings(
         saving.withLock { kept.value.keys.forEach(::delete) }
     }
 
-    private suspend fun save(id: String): SavedMedia {
+    /** @param again it may already be saved, by a Vigil that died before deleting what it was made from. */
+    private suspend fun save(id: String, again: Boolean): SavedMedia {
         val media = SystemFileSystem.source(file(id, HEADER)).buffered().use { header ->
             val name = header.readString(header.readInt().toLong())
-            val location = library.findVideo(name, size(id) - Int.SIZE_BYTES - name.encodeToByteArray().size) ?: library.saveVideo(name, MOVIE) { out ->
-                out.append(header)
-                SystemFileSystem.source(file(id, SAMPLES)).use(out::append)
+            val bytes = size(id) - Int.SIZE_BYTES - name.encodeToByteArray().size
+            // Looked for first: with it there no room is needed, and writing it again could lose it.
+            val location = (if (again) library.findVideo(name, bytes) else null) ?: run {
+                check(!again || library.freeSpace() >= bytes + SPACE_MARGIN) { "No room to save a recording" }
+                library.saveVideo(name, MOVIE) { out ->
+                    out.append(header)
+                    SystemFileSystem.source(file(id, SAMPLES)).use(out::append)
+                }
             }
             SavedMedia(name, location)
         }
-        delete(id)
+        // It's saved all the same if this fails, and found the next time.
+        catching { delete(id) }
         return media
     }
 
     private fun delete(id: String) {
         // The header first: samples without one are never saved again.
         SystemFileSystem.delete(file(id, HEADER), mustExist = false)
-        SystemFileSystem.delete(file(id, SAMPLES), mustExist = false)
         kept.update { it - id }
+        SystemFileSystem.delete(file(id, SAMPLES), mustExist = false)
     }
 
     private fun file(id: String, extension: String) = Path(root, id + extension)
@@ -150,7 +154,8 @@ internal class UnsavedRecordings(
          *
          * @throws RecordingKeptException if it couldn't be but is kept, for [retry].
          */
-        suspend fun save(name: String, writeHeader: (RawSink) -> Unit): SavedMedia = saving.withLock {
+        suspend fun save(name: String, writeHeader: (RawSink) -> Unit): SavedMedia {
+            // Without waiting for others to be saved: from here on, it outlives Vigil.
             val header = writeFile(root, id + PART) { out ->
                 out.buffered().run {
                     writeInt(name.encodeToByteArray().size)
@@ -160,9 +165,11 @@ internal class UnsavedRecordings(
                 writeHeader(out)
             }
             moveOver(header, file(id, HEADER))
-            catching { save(id) }.getOrElse {
-                kept.update { all -> all + (id to size(id)) }
-                throw RecordingKeptException(it)
+            return saving.withLock {
+                catching { save(id, again = false) }.getOrElse {
+                    kept.update { all -> all + (id to size(id)) }
+                    throw RecordingKeptException(it)
+                }
             }
         }
 

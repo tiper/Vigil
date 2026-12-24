@@ -22,8 +22,8 @@ internal interface MediaLibrary {
     /** Deletes a saved video, if it's still there and still this app's to delete. */
     fun deleteVideo(fileName: String)
 
-    /** Where a video called [fileName] and [bytes] long is already saved, if saving it again would make a second one. */
-    fun findVideo(fileName: String, bytes: Long): MediaLocation? = null
+    /** Where a video called [fileName] and [bytes] long is already saved, if it is. */
+    fun findVideo(fileName: String, bytes: Long): MediaLocation?
 
     /** The file at [path], for a recording in progress. */
     fun createScratch(path: Path): Scratch = FileScratch(path)

@@ -137,6 +137,7 @@ class FakeCameraFootageTest {
 
         override fun playVideo(fileName: String) = false
         override fun deleteVideo(fileName: String) = Unit
+        override fun findVideo(fileName: String, bytes: Long) = null
         override fun freeSpace() = folder.usableSpace
     }
 }
