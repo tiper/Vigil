@@ -5,6 +5,7 @@ import io.github.tiper.vigil.domain.model.Rotation
 import kotlinx.io.Buffer
 import kotlinx.io.RawSink
 import kotlinx.io.RawSource
+import kotlinx.io.Sink
 import kotlinx.io.buffered
 import kotlinx.io.readByteArray
 import kotlinx.io.writeString
@@ -41,14 +42,14 @@ internal fun Buffer.writeMatrix(matrix: IntArray) = matrix.forEach(::writeInt)
 internal const val LARGE_MDAT = 0xF0000000L
 
 /** Writes a whole movie to [out]: the header [moov] makes, given where the samples start, then the samples from [mdatData]. */
-internal fun writeMovie(out: RawSink, mdatData: RawSource, mdatSize: Long, moov: (dataOffset: Long) -> ByteArray) {
+internal fun writeMovie(out: RawSink, mdatData: RawSource, mdatSize: Long, moov: (dataOffset: Long) -> Box) {
     val ftyp = box("ftyp") { writeString("qt  "); writeInt(0x200); writeString("qt  ") }
     val large = mdatSize >= LARGE_MDAT
     // The samples follow the header, whose size doesn't depend on where they start.
     val headerSize = ftyp.size + moov(0).size + if (large) 16 else 8
     val sink = out.buffered()
     sink.write(ftyp)
-    sink.write(moov(headerSize.toLong()))
+    sink.write(moov(headerSize))
     if (large) {
         sink.writeInt(1)
         sink.writeString("mdat")
@@ -88,12 +89,13 @@ internal fun mdhd(timescale: Int, duration: Long) = fullBox("mdhd") {
 internal fun vmhd() = fullBox("vmhd", flags = 1) { write(ByteArray(8)) }
 
 /** The rest of a track: [header] says what kind it is, [stbl] where its samples are. */
-internal fun minf(header: ByteArray, stbl: ByteArray) = box("minf") {
-    write(header)
-    write(handler("dhlr", "alis", "Vigil data handler"))
-    write(box("dinf") { write(fullBox("dref") { writeInt(1); write(fullBox("alis", flags = 1) {}) }) })
-    write(stbl)
-}
+internal fun minf(header: Box, stbl: Box) = box(
+    "minf",
+    header,
+    handler("dhlr", "alis", "Vigil data handler"),
+    box("dinf") { write(fullBox("dref") { writeInt(1); write(fullBox("alis", flags = 1) {}) }) },
+    stbl,
+)
 
 internal fun handler(type: String, subtype: String, name: String) = fullBox("hdlr") {
     writeString(type)
@@ -107,24 +109,81 @@ internal fun pascalString(text: String, size: Int) = ByteArray(size).also {
     text.encodeToByteArray().copyInto(it, 1)
 }
 
-internal fun box(type: String, content: Buffer.() -> Unit): ByteArray {
-    val body = Buffer().apply(content)
-    return Buffer().apply {
-        writeInt(8 + body.size.toInt())
-        writeString(type)
-        transferFrom(body)
-    }.readByteArray()
+/**
+ * One box of the file, [size] bytes with its header. A box starts with its size, so that's known
+ * before [writeTo] runs, and a long recording's tables never have to be in memory to be measured.
+ * Written only once: some read what they list as they go.
+ */
+internal class Box(val size: Long, val writeTo: Sink.() -> Unit)
+
+internal fun Sink.write(box: Box) = box.writeTo(this)
+
+private fun box(type: String, contentSize: Long, content: Sink.() -> Unit) = Box(8 + contentSize) {
+    writeInt((8 + contentSize).toInt())
+    writeString(type)
+    content()
 }
+
+/** A short box, made in memory. */
+internal fun box(type: String, content: Buffer.() -> Unit): Box {
+    val body = Buffer().apply(content).readByteArray()
+    return box(type, body.size.toLong()) { write(body) }
+}
+
+internal fun box(type: String, vararg parts: Box) = box(type, parts.sumOf { it.size }) { parts.forEach { write(it) } }
 
 internal fun fullBox(type: String, flags: Int = 0, content: Buffer.() -> Unit) = box(type) {
     writeInt(flags) // version 0
     content()
 }
 
-/** Equal neighbours grouped as (count, value), as `stts` stores durations. */
-internal fun List<Int>.runs(): List<Pair<Int, Int>> = buildList {
-    for (value in this@runs) {
-        val last = lastOrNull()
-        if (last != null && last.second == value) set(lastIndex, last.first + 1 to value) else add(1 to value)
+/** A box that lists [count] entries of [entrySize] bytes each, which [entries] writes. */
+internal fun table(type: String, count: Int, entrySize: Int, entries: Sink.() -> Unit) =
+    box(type, 8 + count.toLong() * entrySize) {
+        writeInt(0) // version 0, no flags
+        writeInt(count)
+        entries()
     }
+
+/** How many `Int`s are in this buffer. */
+internal val Buffer.intCount: Int get() = (size / Int.SIZE_BYTES).toInt()
+
+/** The size of each sample, from a buffer of `Int`s. */
+internal fun stsz(sizes: Buffer) = box("stsz", 12 + sizes.size) {
+    writeInt(0) // version 0, no flags
+    writeInt(0) // they differ
+    writeInt(sizes.intCount)
+    write(sizes.copy(), sizes.size)
+}
+
+/** How long each sample lasts, from a buffer of `Int`s. */
+internal fun stts(durations: Buffer) = runTable("stts", durations, entrySize = 8) { count, duration ->
+    writeInt(count)
+    writeInt(duration)
+}
+
+/** A table with one entry for each run of equal neighbours among the `Int`s in [values]. */
+internal fun runTable(type: String, values: Buffer, entrySize: Int, entry: Sink.(count: Int, value: Int) -> Unit): Box {
+    var runs = 0
+    values.forEachRun { _, _ -> runs++ }
+    return table(type, runs, entrySize) { values.forEachRun { count, value -> entry(count, value) } }
+}
+
+/** Goes through equal neighbours among this buffer's `Int`s as a count and a value, leaving them there. */
+private inline fun Buffer.forEachRun(action: (count: Int, value: Int) -> Unit) {
+    val rest = copy()
+    if (rest.exhausted()) return
+    var value = rest.readInt()
+    var count = 1
+    while (!rest.exhausted()) {
+        val next = rest.readInt()
+        if (next == value) {
+            count++
+        } else {
+            action(count, value)
+            value = next
+            count = 1
+        }
+    }
+    action(count, value)
 }
