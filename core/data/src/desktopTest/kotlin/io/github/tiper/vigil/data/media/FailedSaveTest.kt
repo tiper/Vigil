@@ -54,6 +54,13 @@ class FailedSaveTest {
     }
 
     @Test
+    fun aSavedMovieIsSavedEvenIfItsScratchFileCannotBeDeleted() = runTest {
+        library.savesTo = MediaLocation.Folder(folder.path)
+        library.scratchStuck = true
+        assertEquals(library.savesTo, recording().finish().location)
+    }
+
+    @Test
     fun aPartialMovieThatCannotBeDeletedStillSaysWhatWentWrong() {
         val movie = folder.resolve("Door.mov")
         assertFailsWith<OutOfMemoryError> {
@@ -96,6 +103,8 @@ class FailedSaveTest {
 
     private inner class Library : MediaLibrary {
         var scratchFull = false
+        var scratchStuck = false
+        var savesTo: MediaLocation? = null
         var scratchSpace = Long.MAX_VALUE
         private lateinit var file: RawSink
 
@@ -107,7 +116,7 @@ class FailedSaveTest {
 
         override val supportsRecording = true
         override suspend fun savePicture(fileName: String, jpeg: ByteArray): MediaLocation = error("unused")
-        override suspend fun saveVideo(fileName: String, mimeType: String, write: (RawSink) -> Unit): MediaLocation = throw IOException(NOT_CREATED)
+        override suspend fun saveVideo(fileName: String, mimeType: String, write: (RawSink) -> Unit): MediaLocation = savesTo ?: throw IOException(NOT_CREATED)
         override fun playVideo(fileName: String) = false
         override fun deleteVideo(fileName: String) = Unit
         override fun freeSpace() = Long.MAX_VALUE
@@ -119,6 +128,11 @@ class FailedSaveTest {
                 override fun sink(): RawSink {
                     file = scratch.sink()
                     return if (scratchFull) FullSink(file) else file
+                }
+
+                override fun delete() {
+                    scratch.delete()
+                    if (scratchStuck) throw IOException("In use by another program")
                 }
             }
         }

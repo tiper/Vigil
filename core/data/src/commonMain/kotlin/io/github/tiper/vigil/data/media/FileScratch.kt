@@ -27,7 +27,7 @@ internal class FileScratch(private val path: Path = Path(SystemTemporaryDirector
     }
 }
 
-/** Writes into `<directory>/<fileName>`, creating the directory first. If that fails, even for want of memory, no part of the file is left. */
+/** Writes into `<directory>/<fileName>`, creating the directory first. If writing fails, even for want of memory, no part of the file is left. */
 internal fun writeFile(directory: Path, fileName: String, write: (RawSink) -> Unit): Path {
     SystemFileSystem.createDirectories(directory)
     val path = Path(directory, fileName)

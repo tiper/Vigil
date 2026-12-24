@@ -95,7 +95,8 @@ internal class DefaultMediaRepository(
                 }
                 SavedMedia(name, location)
             } finally {
-                scratch.delete()
+                // Whether it was saved is what counts, not whether this can be deleted.
+                runCatching { scratch.delete() }
             }
         }
 
