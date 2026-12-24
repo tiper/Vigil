@@ -106,13 +106,13 @@ class MediaWritersTest {
     @Test
     fun fileNamesAreSafeEverywhere() {
         val now = Instant.parse("2026-11-02T08:05:09Z")
-        fun name(camera: String, extension: String) = DefaultMediaRepository.fileName(camera, extension, now, TimeZone.UTC)
-        assertEquals("Front door 2026-11-02 08.05.09.jpg", name("Front door", "jpg"))
-        assertEquals("a_b_c 2026-11-02 08.05.09.mov", name("a/b:c", "mov"))
-        assertEquals("Camera 2026-11-02 08.05.09.jpg", name("  ", "jpg"))
+        fun name(camera: String, extension: String) = DefaultMediaRepository.fileName(camera, extension, now, TimeZone.UTC, "3fa9c1")
+        assertEquals("Front door 2026-11-02 08.05.09 3fa9c1.jpg", name("Front door", "jpg"))
+        assertEquals("a_b_c 2026-11-02 08.05.09 3fa9c1.mov", name("a/b:c", "mov"))
+        assertEquals("Camera 2026-11-02 08.05.09 3fa9c1.jpg", name("  ", "jpg"))
         assertEquals(
-            "Front 2026-11-02 08.05.09.jpg",
-            DefaultMediaRepository.fileName("Front", "jpg", Instant.parse("2026-11-02T08:05:09Z"), TimeZone.of("Europe/Lisbon")),
+            "Front 2026-11-02 08.05.09 3fa9c1.jpg",
+            DefaultMediaRepository.fileName("Front", "jpg", Instant.parse("2026-11-02T08:05:09Z"), TimeZone.of("Europe/Lisbon"), "3fa9c1"),
         )
     }
 

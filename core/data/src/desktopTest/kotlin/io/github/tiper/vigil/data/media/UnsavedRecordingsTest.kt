@@ -173,8 +173,10 @@ class UnsavedRecordingsTest {
     @Test
     fun aNewRecordingIsNeverTakenForAnotherMovie() = runTest {
         val at = Clock.System.now()
-        start().record(at, first = 10).finish(keepUnsaved = true)
-        start().record(at).finish(keepUnsaved = true)
+        val another = start().record(at, first = 10).finish(keepUnsaved = true)
+        val saved = start().record(at).finish(keepUnsaved = true)
+        assertContentEquals(movie, videos.resolve(saved.fileName).readBytes())
+        assertTrue(videos.resolve(another.fileName).delete())
         assertSaved()
     }
 
