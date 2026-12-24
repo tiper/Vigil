@@ -30,8 +30,8 @@ interface SyncChannel {
 /** TCP, as each platform does it. */
 interface SyncNetwork {
     /**
-     * Starts accepting connections on any free port, handing each to [onConnection] in a coroutine
-     * of its own in [scope], which it may cancel, until [scope] ends. Returns the port.
+     * Starts accepting connections on any free port, handing each to [onConnection] in [scope],
+     * in a coroutine of its own that [onConnection] may cancel, until [scope] ends. Returns the port.
      */
     suspend fun listen(scope: CoroutineScope, onConnection: suspend (SyncChannel) -> Unit): Int
 

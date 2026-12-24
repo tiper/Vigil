@@ -96,7 +96,7 @@ class SyncEngine(
     /**
      * Connections still to show they're from a paired device, or waiting their turn to pair, the
      * oldest first. Anything on the network can open them, so there's only so much room. When it's
-     * full the oldest makes way: a device says who it is at once, so it's the idle ones that go.
+     * full the oldest makes way, so idle ones can't keep a device out.
      */
     private val newcomers = MutableStateFlow<List<Job>>(emptyList())
 
@@ -237,13 +237,14 @@ class SyncEngine(
                 SYNC -> {
                     val group = group.value ?: return
                     val hello = group.open(payload)?.let(SyncMessage::decode) as? SyncMessage.Hello ?: return
-                    newcomers.update { it - job }
+                    // Pushed out just now: answering would end the session this device already has.
+                    if (job !in newcomers.getAndUpdate { it - job }) return
                     channel.write(group.seal(SyncMessage.encode(SyncMessage.Hello(me.id, me.name)), random))
                     session(channel, group, SyncDevice(hello.id, hello.name))
                 }
                 PAIR -> pairing.withLock {
                     // Its turn has come, and there's one at a time: others arriving mustn't end it half-way.
-                    newcomers.update { it - job }
+                    if (job !in newcomers.getAndUpdate { it - job }) return
                     acceptPairing(channel, payload)
                 }
             }
