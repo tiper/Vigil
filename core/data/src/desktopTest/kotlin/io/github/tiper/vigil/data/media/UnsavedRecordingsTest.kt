@@ -155,7 +155,6 @@ class UnsavedRecordingsTest {
     fun aMovieAlreadySavedOutlivesTheWeek() = runTest {
         keepThoughSaved()
         age(days = 8)
-        library.free = 0
         library.isFull = true
         val retried = start().retry()
         assertEquals(Triple(1, 0, 0), Triple(retried.saved.size, retried.kept, retried.lost))
@@ -264,12 +263,23 @@ class UnsavedRecordingsTest {
 
     @Test
     fun aSecondVigilIsNotAlone() {
-        val java = File(System.getProperty("java.home"), "bin/java").path
-        val another = ProcessBuilder(java, "-cp", System.getProperty("java.class.path"), AnotherVigil::class.java.name, folder.path).redirectErrorStream(true)
-        fun answer() = another.start().inputStream.bufferedReader().readText().trim()
-        assertEquals("alone", answer())
+        assertEquals("alone", askAnotherVigil())
         assertTrue(AnotherVigil.isAlone(folder.path))
-        assertEquals("not alone", answer())
+        assertEquals("not alone", askAnotherVigil())
+    }
+
+    @Test
+    fun aSecondVigilIsNotAloneEvenIfTheFirstCouldNotLoad() {
+        assertFailsWith<IOException> {
+            createMediaLibrary(object : PlatformContext() {}) {}.ifAlone(folder.path) { throw IOException("Can't list the folder") }
+        }
+        assertEquals("not alone", askAnotherVigil())
+    }
+
+    private fun askAnotherVigil(): String {
+        val java = File(System.getProperty("java.home"), "bin/java").path
+        return ProcessBuilder(java, "-cp", System.getProperty("java.class.path"), AnotherVigil::class.java.name, folder.path)
+            .redirectErrorStream(true).start().inputStream.bufferedReader().readText().trim()
     }
 
     private inner class Library : MediaLibrary {
