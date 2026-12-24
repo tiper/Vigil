@@ -1,4 +1,5 @@
 import com.android.build.api.dsl.KotlinMultiplatformAndroidLibraryTarget
+import com.android.build.api.dsl.Lint
 import dev.zacsweers.metro.gradle.MetroPluginExtension
 import org.gradle.api.Plugin
 import org.gradle.api.Project
@@ -32,7 +33,14 @@ class KmpLibraryConventionPlugin : Plugin<Project> {
 internal fun Project.configureKmpLibrary(js: Boolean) {
     pluginManager.apply("org.jetbrains.kotlin.multiplatform")
     pluginManager.apply("com.android.kotlin.multiplatform.library")
+    // Without it the Android app's lint, which covers its modules too, sees none of their code.
+    pluginManager.apply("com.android.lint")
     pluginManager.apply("dev.zacsweers.metro")
+
+    // It's the app's lint that decides. On its own a module fails for nothing: its Android lint lacks the app's
+    // manifest, permissions and all, and its desktop lint takes Compose's own functions for private ones.
+    val reportOnly: Lint.() -> Unit = { abortOnError = false }
+    extensions.configure(reportOnly)
 
     extensions.configure<MetroPluginExtension> {
         // Lets `internal` implementations contribute bindings across modules.
@@ -49,6 +57,7 @@ internal fun Project.configureKmpLibrary(js: Boolean) {
             }
             minSdk = libs.version("android-minSdk").toInt()
             withHostTest {}
+            lint(reportOnly)
         }
         jvm("desktop")
         iosArm64()
