@@ -1,6 +1,5 @@
 package io.github.tiper.vigil.data.media
 
-import io.github.tiper.vigil.data.PlatformContext
 import io.github.tiper.vigil.data.StorageLocation
 import io.github.tiper.vigil.data.repository.DefaultMediaRepository
 import io.github.tiper.vigil.domain.model.PictureOrientation
@@ -21,14 +20,7 @@ import kotlinx.coroutines.test.runTest
 @OptIn(ExperimentalTime::class)
 class SameSecondTest {
     private val folder = createTempDirectory("vigil").toFile()
-    private val library = run {
-        val home = System.setProperty("user.home", folder.path)
-        try {
-            createMediaLibrary(object : PlatformContext() {}) {}
-        } finally {
-            System.setProperty("user.home", home)
-        }
-    }
+    private val library = computersLibrary(home = folder)
     private val media = DefaultMediaRepository(library, UnsavedRecordings(StorageLocation(folder.path), library, Dispatchers.Unconfined), Dispatchers.Unconfined)
 
     @AfterTest
