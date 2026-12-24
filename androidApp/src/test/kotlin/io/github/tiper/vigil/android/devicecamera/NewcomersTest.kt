@@ -6,10 +6,13 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
 
 class NewcomersTest {
 
@@ -45,5 +48,21 @@ class NewcomersTest {
             newcomers.remove(welcome)
         }
         assertEquals(listOf(true, false), listOf(late.isClosed, welcome.isClosed))
+    }
+
+    @Test
+    fun theyGoWhenTheServiceStops() = runBlocking {
+        val waiting = Socket()
+        val welcome = Socket()
+        launch {
+            val newcomers = Newcomers(this, patience = 1.minutes)
+            newcomers.add(waiting)
+            newcomers.add(welcome)
+            newcomers.remove(welcome)
+        }.apply {
+            yield()
+            cancelAndJoin()
+        }
+        assertEquals(listOf(true, false), listOf(waiting.isClosed, welcome.isClosed))
     }
 }

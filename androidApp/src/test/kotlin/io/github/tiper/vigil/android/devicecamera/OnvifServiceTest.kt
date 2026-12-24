@@ -200,6 +200,23 @@ class OnvifServiceTest {
         }
     }
 
+    @Test
+    fun stopsWithARequestHalfArrived() {
+        val slow = CompletableFuture<Socket>()
+        val stopped = CompletableFuture.runAsync {
+            served { reply ->
+                slow.complete(halfARequest())
+                // Answered after that one connected, so by now it's been taken in.
+                assertTrue(reply(call("GetSystemDateAndTime")).startsWith("HTTP/1.1 200 OK"))
+            }
+        }
+        try {
+            stopped.get(TIMEOUT, TimeUnit.MILLISECONDS)
+        } finally {
+            slow.get(TIMEOUT, TimeUnit.MILLISECONDS).close()
+        }
+    }
+
     private fun halfARequest() = Socket("127.0.0.1", port).apply { getOutputStream().write("POST /onvif".encodeToByteArray()) }
 
     @Test

@@ -12,7 +12,7 @@ import kotlinx.coroutines.launch
  * anything on the network can open them, so there's only so much room, and time, for them. When it's
  * full the oldest makes way: a viewer says who it is at once, so it's the idle ones that go.
  *
- * @param scope where each one's time is kept.
+ * @param scope where each one's time is kept; those still waiting go when it's cancelled.
  * @param patience how long each may take in all, however little at a time it sends.
  */
 internal class Newcomers(private val scope: CoroutineScope, private val patience: Duration) {
@@ -22,10 +22,10 @@ internal class Newcomers(private val scope: CoroutineScope, private val patience
     @Synchronized
     fun add(socket: Socket) {
         if (waiting.size >= MAX_NEWCOMERS) turnAway(waiting.keys.first())
-        waiting[socket] = scope.launch {
-            delay(patience)
-            turnAway(socket)
-        }
+        val time = scope.launch { delay(patience) }
+        waiting[socket] = time
+        // However its time ends: with the scope too, or a read that waits on it would keep that from ending.
+        time.invokeOnCompletion { turnAway(socket) }
     }
 
     /** Stops counting [socket] as one, as it's welcome or gone; does nothing for one that isn't. */
