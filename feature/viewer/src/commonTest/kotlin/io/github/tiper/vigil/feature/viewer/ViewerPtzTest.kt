@@ -127,7 +127,13 @@ class ViewerPtzTest {
         val door = PtzPreset("1", "Door")
         val gate = PtzPreset("1", "Gate")
         val answer = CompletableDeferred<Unit>()
-        onvif.saved = { if (it == before.onvif) listOf(door) else answer.await().let { listOf(gate) } }
+        onvif.saved = { binding, credentials ->
+            when (binding to credentials) {
+                before.onvif to before.credentials -> listOf(door)
+                after.onvif to after.credentials -> answer.await().let { listOf(gate) }
+                else -> error("Refused")
+            }
+        }
         val ptz = ptz()
         backgroundScope.launch { ptz.presets.collect {} }
         runCurrent()
@@ -145,7 +151,7 @@ class ViewerPtzTest {
     @Test
     fun savedPositionsStayWhileTheSameCameraIsAskedAgain() = runTest {
         val door = PtzPreset("1", "Door")
-        onvif.saved = { listOf(door) }
+        onvif.saved = { _, _ -> listOf(door) }
         val ptz = ptz()
         val seen = mutableListOf<List<PtzPreset>>()
         val watching = backgroundScope.launch { ptz.presets.collect { seen += it } }

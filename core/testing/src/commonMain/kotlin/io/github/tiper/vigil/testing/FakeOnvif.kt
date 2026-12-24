@@ -43,8 +43,8 @@ class FakeOnvif(var device: OnvifDevice? = null) : OnvifRepository {
     /** What it was told to do with its motors, in order. */
     val turns = mutableListOf<Turn>()
 
-    /** The positions saved on the camera at an address. */
-    var saved: suspend (OnvifBinding) -> List<PtzPreset> = { emptyList() }
+    /** The positions saved on the camera at an address, for whoever signs in. */
+    var saved: suspend (OnvifBinding, Credentials?) -> List<PtzPreset> = { _, _ -> emptyList() }
 
     /** @param velocity which way, or `null` to stop. */
     data class Turn(val binding: OnvifBinding, val credentials: Credentials?, val velocity: PtzVelocity?)
@@ -82,7 +82,7 @@ class FakeOnvif(var device: OnvifDevice? = null) : OnvifRepository {
         turns += Turn(binding, credentials, velocity = null)
     }
 
-    override suspend fun presets(binding: OnvifBinding, credentials: Credentials?): List<PtzPreset> = saved(binding)
+    override suspend fun presets(binding: OnvifBinding, credentials: Credentials?): List<PtzPreset> = saved(binding, credentials)
     override suspend fun goToPreset(binding: OnvifBinding, credentials: Credentials?, preset: PtzPreset) = error("Not used")
     override suspend fun savePreset(binding: OnvifBinding, credentials: Credentials?, name: String) = Unit
     override suspend fun deletePreset(binding: OnvifBinding, credentials: Credentials?, preset: PtzPreset) = error("Not used")
