@@ -7,6 +7,7 @@ import org.gradle.api.tasks.testing.Test
 import org.gradle.kotlin.dsl.configure
 import org.jetbrains.kotlin.gradle.ExperimentalWasmDsl
 import org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension
+import org.jetbrains.kotlin.gradle.targets.js.testing.KotlinJsTest
 
 /**
  * Browser tests run in Karma + ChromeHeadless; skip them on machines without Chrome. Only as they're
@@ -74,6 +75,11 @@ internal fun Project.configureKmpLibrary(js: Boolean) {
             implementation(libs.library("kotlin-test"))
             implementation(libs.library("kotlinx-coroutines-test"))
         }
+    }
+
+    // On Node.js, Mocha gives a test 2 seconds, which pairing's slow key derivation takes on a busy machine. As long as `runTest` gives.
+    tasks.withType(KotlinJsTest::class.java).matching { it.name == "jsNodeTest" }.configureEach {
+        useMocha { timeout = "60s" }
     }
 
     // A stuck test should fail, and CI's log should say which one.
