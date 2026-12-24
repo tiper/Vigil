@@ -7,6 +7,7 @@ import io.github.tiper.vigil.domain.model.DiscoveredDevice
 import io.github.tiper.vigil.domain.model.LumaFrame
 import io.github.tiper.vigil.domain.model.OnvifBinding
 import io.github.tiper.vigil.domain.model.OnvifDevice
+import io.github.tiper.vigil.domain.model.OnvifUnsupportedException
 import io.github.tiper.vigil.domain.model.PtzPreset
 import io.github.tiper.vigil.domain.model.PtzVelocity
 import io.github.tiper.vigil.domain.model.RtspProbeResult
@@ -36,6 +37,18 @@ class FakeOnvif(var device: OnvifDevice? = null) : OnvifRepository {
     var clockSets = 0
     var zooms = false
 
+    /** Whether it can turn a small amount and no further. */
+    var steps = true
+
+    /** What it was told to do with its motors, in order. */
+    val turns = mutableListOf<Turn>()
+
+    /** The positions saved on the camera at an address. */
+    var saved: suspend (OnvifBinding) -> List<PtzPreset> = { emptyList() }
+
+    /** @param velocity which way, or `null` to stop. */
+    data class Turn(val binding: OnvifBinding, val credentials: Credentials?, val velocity: PtzVelocity?)
+
     override val isDiscoverySupported = false
     override suspend fun discover(timeout: Duration): List<DiscoveredDevice> = emptyList()
     override suspend fun inspect(deviceServiceUrl: String, credentials: Credentials?): OnvifDevice = device ?: error("No answer")
@@ -55,13 +68,23 @@ class FakeOnvif(var device: OnvifDevice? = null) : OnvifRepository {
 
     override suspend fun goHome(binding: OnvifBinding, credentials: Credentials?) = error("Not used")
     override suspend fun setHome(binding: OnvifBinding, credentials: Credentials?) = error("Not used")
-    override suspend fun move(binding: OnvifBinding, credentials: Credentials?, velocity: PtzVelocity) = error("Not used")
+    override suspend fun move(binding: OnvifBinding, credentials: Credentials?, velocity: PtzVelocity) {
+        turns += Turn(binding, credentials, velocity)
+    }
+
     override suspend fun canZoom(binding: OnvifBinding, credentials: Credentials?): Boolean = if (failing) error("No answer") else zooms
-    override suspend fun step(binding: OnvifBinding, credentials: Credentials?, amount: PtzVelocity) = error("Not used")
-    override suspend fun stop(binding: OnvifBinding, credentials: Credentials?) = error("Not used")
-    override suspend fun presets(binding: OnvifBinding, credentials: Credentials?): List<PtzPreset> = error("Not used")
+    override suspend fun step(binding: OnvifBinding, credentials: Credentials?, amount: PtzVelocity) {
+        if (!steps) throw OnvifUnsupportedException()
+        turns += Turn(binding, credentials, amount)
+    }
+
+    override suspend fun stop(binding: OnvifBinding, credentials: Credentials?) {
+        turns += Turn(binding, credentials, velocity = null)
+    }
+
+    override suspend fun presets(binding: OnvifBinding, credentials: Credentials?): List<PtzPreset> = saved(binding)
     override suspend fun goToPreset(binding: OnvifBinding, credentials: Credentials?, preset: PtzPreset) = error("Not used")
-    override suspend fun savePreset(binding: OnvifBinding, credentials: Credentials?, name: String) = error("Not used")
+    override suspend fun savePreset(binding: OnvifBinding, credentials: Credentials?, name: String) = Unit
     override suspend fun deletePreset(binding: OnvifBinding, credentials: Credentials?, preset: PtzPreset) = error("Not used")
     override fun detections(binding: OnvifBinding, credentials: Credentials?, quietestSound: SoundSensitivity?): Flow<Detection> = emptyFlow()
     override suspend fun detectionKinds(binding: OnvifBinding, credentials: Credentials?): Set<Detection> = emptySet()
