@@ -13,6 +13,7 @@ import io.github.tiper.vigil.domain.model.CameraSpeaker
 import io.github.tiper.vigil.domain.model.CameraStream
 import io.github.tiper.vigil.domain.model.Credentials
 import io.github.tiper.vigil.domain.model.HTTPS_PORT
+import io.github.tiper.vigil.domain.model.OnvifBinding
 import io.github.tiper.vigil.domain.model.StreamSource
 import io.github.tiper.vigil.domain.model.isSecure
 import io.github.tiper.vigil.domain.model.stream
@@ -47,16 +48,16 @@ internal class DefaultCameraSpeakerRepository(
     private val connector: RtspConnector?,
     @param:IoDispatcher private val ioDispatcher: CoroutineDispatcher,
 ) : CameraSpeakerRepository {
-    /** A speaker doesn't come or go, and swiping past a camera shouldn't sign in to it each time. */
-    private val found = HashMap<CameraStream, Pair<TimeMark, CameraSpeaker?>>()
+    /** A speaker doesn't come or go, and swiping past a camera shouldn't sign in to it each time. By its ONVIF address too, where its speaker may be. */
+    private val found = HashMap<Pair<CameraStream, OnvifBinding?>, Pair<TimeMark, CameraSpeaker?>>()
     private val foundLock = Mutex()
 
     override suspend fun find(camera: Camera): CameraSpeaker? {
-        val stream = camera.stream
-        foundLock.withLock { found[stream] }?.takeIf { (at, _) -> at.elapsedNow() < SPEAKER_KEPT }?.let { return it.second }
+        val place = camera.stream to camera.onvif
+        foundLock.withLock { found[place] }?.takeIf { (at, _) -> at.elapsedNow() < SPEAKER_KEPT }?.let { return it.second }
         // The back channel is the standard, so it comes before ISAPI, which only Hikvision has.
         val speaker = yiHack(camera) ?: backchannel(camera) ?: isapi(camera)
-        foundLock.withLock { found[stream] = TimeSource.Monotonic.markNow() to speaker }
+        foundLock.withLock { found[place] = TimeSource.Monotonic.markNow() to speaker }
         return speaker
     }
 

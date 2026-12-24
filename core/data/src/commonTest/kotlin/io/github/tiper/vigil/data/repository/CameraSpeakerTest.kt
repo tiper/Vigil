@@ -110,6 +110,17 @@ class CameraSpeakerTest {
         assertEquals(2, asked) // Its two usual ports, the first time.
     }
 
+    /** The speaker is looked for where ONVIF was found, so what was found at one address isn't kept for another. */
+    @Test
+    fun aCameraWithAnotherOnvifAddressIsAskedAgain() = runTest {
+        val repository = speakers("""{"name":"yi-hack-mstar","fw_version":"0.5.8"}""")
+        fun at(host: String) = camera.copy(source = StreamSource.Rtsp("rtsp://10.0.0.5/live"), onvif = OnvifBinding("http://$host/onvif/device_service", "main", supportsPtz = false))
+        withContext(Dispatchers.Default) {
+            assertEquals(CameraSpeaker.YiHack("http://192.0.2.5:8080"), repository.find(at("192.0.2.5")))
+            assertEquals(CameraSpeaker.YiHack("http://192.0.2.9:8080"), repository.find(at("192.0.2.9")))
+        }
+    }
+
     @Test
     fun yiHackGetsTwiceTheSamples() {
         val clip = byteArrayOf(0, 1, 0, 3, 0, -1)
