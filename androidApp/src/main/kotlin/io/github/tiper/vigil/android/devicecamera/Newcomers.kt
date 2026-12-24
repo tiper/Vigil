@@ -24,22 +24,22 @@ internal class Newcomers(private val scope: CoroutineScope, private val patience
         if (waiting.size >= MAX_NEWCOMERS) turnAway(waiting.keys.first())
         val time = scope.launch { delay(patience) }
         waiting[socket] = time
-        // However its time ends: with the scope too, or a read that waits on it would keep that from ending.
+        // Also when the scope is cancelled, which waits for that read to end.
         time.invokeOnCompletion { turnAway(socket) }
     }
 
-    /** Stops counting [socket] as one, as it's welcome or gone; does nothing for one that isn't. */
+    /** Stops counting [socket] as one, as it's welcome or gone; returns whether it still was one. */
     @Synchronized
-    fun remove(socket: Socket) {
-        waiting.remove(socket)?.cancel()
+    fun remove(socket: Socket): Boolean {
+        val time = waiting.remove(socket) ?: return false
+        time.cancel()
+        return true
     }
 
     /** Closing the connection is what ends a read that waits on it. */
     @Synchronized
     private fun turnAway(socket: Socket) {
-        if (socket !in waiting) return
-        remove(socket)
-        socket.close()
+        if (remove(socket)) runCatching { socket.close() }
     }
 }
 

@@ -22,6 +22,8 @@ class NewcomersTest {
         val sockets = List(MAX_NEWCOMERS + 2) { Socket() }
         sockets.forEach(newcomers::add)
         assertEquals(sockets.take(2), sockets.filter(Socket::isClosed))
+        // Too late to be welcome.
+        assertEquals(sockets.drop(2), sockets.filter(newcomers::remove))
         coroutineContext.job.cancelChildren()
     }
 

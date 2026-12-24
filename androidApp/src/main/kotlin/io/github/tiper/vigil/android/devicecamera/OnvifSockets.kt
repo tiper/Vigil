@@ -68,8 +68,8 @@ internal suspend fun serveOnvif(
                 continue
             }
             newcomers.add(socket)
-            // On the threads that block. A request holds one only while it arrives, not while its
-            // recorder waits for the next event.
+            // On the threads that block. A request holds one while it arrives and while its answer is
+            // sent, not while its recorder waits for the next event.
             launch(Dispatchers.IO) {
                 try {
                     socket.use { answerOneCall(it, responder, stillSignIn, still, arrived = { newcomers.remove(socket) }) }
@@ -96,14 +96,15 @@ internal suspend fun serveOnvif(
  * One HTTP request in, one answer out: a SOAP reply to an ONVIF client's POST, or a JPEG to
  * anything that asks for [STILL_PATH] — which is most things that can show a camera at all.
  *
- * @param arrived called once the request is one to answer, which can take a while.
+ * @param arrived called once the request is one to answer, which can take a while; returns whether
+ * the connection is still there to answer on.
  */
 private suspend fun answerOneCall(
     socket: Socket,
     responder: OnvifResponder,
     stillSignIn: HttpDigest,
     still: suspend () -> ByteArray?,
-    arrived: () -> Unit,
+    arrived: () -> Boolean,
 ) {
     // Buffered: unbuffered, reading the head costs one system call per byte.
     val input = BufferedInputStream(socket.getInputStream(), HEAD_BUFFER)
@@ -119,7 +120,7 @@ private suspend fun answerOneCall(
         // Signed in before anything else: a still is the camera's picture, and asking for one wakes it.
         when (stillSignIn.check(request.firstOrNull().orEmpty(), AUTHORIZATION.find(head)?.groupValues?.get(1))) {
             true -> {
-                arrived()
+                if (!arrived()) return
                 sendStill(socket, still())
             }
             false -> {
@@ -140,7 +141,7 @@ private suspend fun answerOneCall(
         if (got < 0) return
         read += got
     }
-    arrived()
+    if (!arrived()) return
     // The address the recorder reached us at is the one to put in what we hand back.
     val host = socket.localAddress.hostAddress ?: return
     val answer = responder.answer(body.decodeToString(), host, path ?: DEVICE_SERVICE_PATH)

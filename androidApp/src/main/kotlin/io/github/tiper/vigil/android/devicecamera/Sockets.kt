@@ -64,9 +64,9 @@ internal suspend fun ServerSocket.accept(
                 var admitted = false
                 try {
                     serve(transport) {
-                        admitted = places.tryAcquire()
-                        if (admitted) newcomers.remove(socket)
-                        admitted
+                        admitted = admitted || places.tryAcquire()
+                        // One turned away meanwhile is gone: its place is given back below.
+                        admitted && newcomers.remove(socket)
                     }
                 } finally {
                     newcomers.remove(socket)
