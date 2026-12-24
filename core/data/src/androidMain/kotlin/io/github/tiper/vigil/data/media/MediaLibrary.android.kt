@@ -118,7 +118,8 @@ private class AndroidMediaLibrary(private val context: Context) : MediaLibrary {
         val item = resolver.insert(uri, values) ?: throw IOException("MediaStore refused $fileName")
         try {
             (resolver.openOutputStream(item) ?: throw IOException("Can't write $fileName")).asSink().use(write)
-            resolver.update(item, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+            val shown = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
+            if (resolver.update(item, shown, null, null) == 0) throw IOException("$fileName has gone from the gallery")
         } catch (e: Throwable) {
             runCatching { resolver.delete(item, null, null) }.onFailure(e::addSuppressed)
             throw e

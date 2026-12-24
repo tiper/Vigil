@@ -59,6 +59,7 @@ class FailedSaveTest {
         library.savesTo = MediaLocation.Folder(folder.path)
         library.scratchStuck = true
         assertEquals(library.savesTo, recording().finish().location)
+        assertEquals(library.savesTo, recording().finish(keepUnsaved = true).location)
     }
 
     @Test

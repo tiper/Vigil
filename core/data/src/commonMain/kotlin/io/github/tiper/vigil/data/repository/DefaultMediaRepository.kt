@@ -100,7 +100,8 @@ internal class DefaultMediaRepository(
                 }
                 SavedMedia(name, location)
             } finally {
-                draft.discard()
+                // Whether it was saved is what counts, not whether this can be deleted.
+                runCatching { draft.discard() }
             }
         }
 
