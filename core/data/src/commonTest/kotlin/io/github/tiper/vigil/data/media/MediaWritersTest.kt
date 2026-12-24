@@ -8,9 +8,11 @@ import io.github.tiper.vigil.video.AudioFormat
 import io.github.tiper.vigil.video.VideoFrame
 import kotlinx.datetime.TimeZone
 import kotlinx.io.Buffer
+import kotlinx.io.RawSink
 import kotlinx.io.readByteArray
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.ExperimentalTime
 import kotlin.time.Instant
@@ -200,6 +202,22 @@ class MediaWritersTest {
     }
 
     @Test
+    fun aVideoMovieSaysHowMuchSoundEachPieceHolds() {
+        val scratch = Buffer()
+        val writer = VideoMovWriter(scratch, PictureOrientation())
+        writer.addVideo(videoFrame(0, isKeyframe = true))
+        listOf(160, 160, 320, 160).forEach { writer.addSound(AudioChunk(AudioFormat.Pcm16(8000, 1), ByteArray(it))) }
+        writer.flush()
+        val out = Buffer()
+        writer.finish(out, scratch)
+        val file = out.readByteArray()
+
+        // The first two hold 80 samples each, the third 160 and the fourth 80.
+        val stsc = file.box("stsc", after = file.box("sowt"))
+        assertEquals(listOf(3, 1, 80, 1, 3, 160, 1, 4, 80, 1), List(10) { file.int(stsc + 12 + it * 4) })
+    }
+
+    @Test
     fun aVideoMovieEndsWhenItHoldsNoMoreSound() {
         val scratch = Buffer()
         val writer = VideoMovWriter(scratch, PictureOrientation(), maxFrames = 3)
@@ -212,5 +230,45 @@ class MediaWritersTest {
         writer.finish(out, scratch)
         val file = out.readByteArray()
         assertEquals(3, file.int(file.box("stsz", after = file.box("Opus")) + 16))
+    }
+
+    /** Where a movie goes; remembers the most it was given in one go. */
+    private class LargestWrite : RawSink {
+        var bytes = 0L
+
+        override fun write(source: Buffer, byteCount: Long) {
+            bytes = maxOf(bytes, byteCount)
+            source.skip(byteCount)
+        }
+
+        override fun flush() = Unit
+
+        override fun close() = Unit
+    }
+
+    /** A long recording's header takes megabytes, more than a small phone may have left. */
+    @Test
+    fun writesALongMoviesHeaderInPieces() {
+        val frames = 20_000 // at least 12 bytes each in the header
+        val limit = frames * 5L // the sizes, 4 bytes each, are in memory already and may go out together
+        val scratch = Buffer()
+        val video = VideoMovWriter(scratch, PictureOrientation())
+        repeat(frames) {
+            video.addVideo(videoFrame(it * 3_600L + it % 2, isKeyframe = it == 0))
+            video.addSound(AudioChunk(AudioFormat.Opus(2), byteArrayOf(0x78, 1)))
+        }
+        video.flush()
+        val videoOut = LargestWrite()
+        video.finish(videoOut, scratch)
+
+        val jpegScratch = Buffer()
+        val jpegs = MjpegMovWriter(jpegScratch, PictureOrientation())
+        repeat(frames) { jpegs.addFrame(jpeg(2, 2), (it * 40 + it % 2).milliseconds) }
+        jpegs.flush()
+        val jpegsOut = LargestWrite()
+        jpegs.finish(jpegsOut, jpegScratch)
+
+        assertTrue(videoOut.bytes < limit, "${videoOut.bytes} bytes at once")
+        assertTrue(jpegsOut.bytes < limit, "${jpegsOut.bytes} bytes at once")
     }
 }

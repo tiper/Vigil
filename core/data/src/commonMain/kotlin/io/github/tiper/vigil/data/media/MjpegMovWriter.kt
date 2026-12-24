@@ -1,6 +1,7 @@
 package io.github.tiper.vigil.data.media
 
 import io.github.tiper.vigil.domain.model.PictureOrientation
+import kotlinx.io.Buffer
 import kotlinx.io.RawSink
 import kotlinx.io.RawSource
 import kotlinx.io.Sink
@@ -22,13 +23,19 @@ internal class MjpegMovWriter(
     private val maxFrames: Int = MAX_FRAMES,
 ) {
     private val mdat: Sink = mdat.buffered()
-    private val sizes = ArrayList<Int>()
-    private val times = ArrayList<Long>()
     private var mdatSize = 0L
+
+    // Each frame's, as Ints: a list would box them, several times the memory over a long recording.
+    private val sizes = Buffer()
+    private val durations = Buffer()
+
+    private var lastTime = 0L
+    private var lastDuration = DEFAULT_FRAME_MS
+    private var duration = 0
     private var width = 0
     private var height = 0
 
-    val frameCount: Int get() = sizes.size
+    val frameCount: Int get() = sizes.intCount
 
     /**
      * @param timestamp time since the recording started; frames out of order are dropped.
@@ -37,31 +44,36 @@ internal class MjpegMovWriter(
     fun addFrame(jpeg: ByteArray, timestamp: Duration): Boolean {
         val time = timestamp.inWholeMilliseconds
         if (mdatSize + jpeg.size > MAX_MDAT_BYTES || frameCount >= maxFrames) return false
-        if (times.lastOrNull()?.let { time <= it } == true) return true
+        if (frameCount > 0) {
+            if (time <= lastTime) return true
+            lastDuration = (time - lastTime).toInt()
+            endFrame()
+        }
+        lastTime = time
         if (width == 0) Jpeg.dimensions(jpeg)?.let { (w, h) -> width = w; height = h }
         mdat.write(jpeg)
         mdatSize += jpeg.size
-        sizes += jpeg.size
-        times += time
+        sizes.writeInt(jpeg.size)
         return true
     }
 
     /** Flushes buffered frame data; call before reading the scratch back for [finish]. */
     fun flush() = mdat.flush()
 
-    /** Writes the complete file to [out], copying the frame data from [mdatData]. */
+    /** Writes the complete file to [out], copying the frame data from [mdatData]. Call it once. */
     fun finish(out: RawSink, mdatData: RawSource) {
         mdat.close()
+        endFrame()
         writeMovie(out, mdatData, mdatSize, ::moov)
     }
 
     /** Each frame lasts until the next; the last one as long as the one before it. */
-    private fun durations(): List<Int> =
-        times.zipWithNext { a, b -> (b - a).toInt() }.let { it + (it.lastOrNull() ?: DEFAULT_FRAME_MS) }
+    private fun endFrame() {
+        durations.writeInt(lastDuration)
+        duration += lastDuration
+    }
 
-    private fun moov(dataOffset: Long): ByteArray {
-        val durations = durations()
-        val duration = durations.sum()
+    private fun moov(dataOffset: Long): Box {
         val sampleEntry = box("jpeg") {
             write(ByteArray(6))
             writeShort(1) // data reference index
@@ -80,25 +92,18 @@ internal class MjpegMovWriter(
             writeShort(24) // depth
             writeShort(-1) // no colour table
         }
-        val stbl = box("stbl") {
-            write(fullBox("stsd") { writeInt(1); write(sampleEntry) })
-            val runs = durations.runs()
-            write(fullBox("stts") { writeInt(runs.size); runs.forEach { (count, delta) -> writeInt(count); writeInt(delta) } })
+        val stbl = box(
+            "stbl",
+            fullBox("stsd") { writeInt(1); write(sampleEntry) },
+            stts(durations),
             // All samples in one chunk.
-            write(fullBox("stsc") { writeInt(1); writeInt(1); writeInt(sizes.size); writeInt(1) })
-            write(fullBox("stsz") { writeInt(0); writeInt(sizes.size); sizes.forEach(::writeInt) })
-            write(fullBox("stco") { writeInt(1); writeInt(dataOffset.toInt()) })
-        }
-        val mdia = box("mdia") {
-            write(mdhd(TIMESCALE, duration.toLong()))
-            write(handler("mhlr", "vide", "Vigil video"))
-            write(minf(vmhd(), stbl))
-        }
+            fullBox("stsc") { writeInt(1); writeInt(1); writeInt(frameCount); writeInt(1) },
+            stsz(sizes),
+            fullBox("stco") { writeInt(1); writeInt(dataOffset.toInt()) },
+        )
+        val mdia = box("mdia", mdhd(TIMESCALE, duration.toLong()), handler("mhlr", "vide", "Vigil video"), minf(vmhd(), stbl))
         val tkhd = tkhd(track = 1, duration, volume = 0, orientationMatrix(orientation, width, height), width, height)
-        return box("moov") {
-            write(mvhd(TIMESCALE, duration, nextTrack = 2))
-            write(box("trak") { write(tkhd); write(mdia) })
-        }
+        return box("moov", mvhd(TIMESCALE, duration, nextTrack = 2), box("trak", tkhd, mdia))
     }
 
     companion object {
@@ -108,7 +113,7 @@ internal class MjpegMovWriter(
         /** Sizes and offsets are 32-bit; stop well before 4 GiB. */
         const val MAX_MDAT_BYTES = 3_900_000_000L
 
-        /** Over nine hours at 30 frames a second: every frame's size and time is kept until [finish]. */
+        /** Over nine hours at 30 frames a second: every frame's size and length is kept until [finish]. */
         const val MAX_FRAMES = 1_000_000
     }
 }

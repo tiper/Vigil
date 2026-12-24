@@ -39,6 +39,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.tiper.vigil.feature.viewer.resources.Res
@@ -60,6 +61,7 @@ import io.github.tiper.vigil.ui.window.LocalPictureInPicture
 import io.github.tiper.vigil.ui.window.seen
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.yield
 import org.jetbrains.compose.resources.stringResource
 
 /** Turns the camera's sound on and off; shown once the camera sends some. */
@@ -154,6 +156,19 @@ internal class Talking(
         }
     }
 
+    /**
+     * The finger has lifted, or its touch was [takenAway], which isn't letting go and sends nothing, unless
+     * it's because the button went: [buttonGone] decides that. Decided once the change is done: by then a
+     * screen that's closing has been stopped by [rememberTalking], and [small] is set.
+     */
+    fun letGo(takenAway: Boolean) {
+        scope.launch {
+            // Compose takes the touch away first, then says that the button has gone.
+            if (takenAway) yield()
+            stop(send = !takenAway)
+        }
+    }
+
     fun toggle() {
         if (recording) stop(send = true) else start()
     }
@@ -169,8 +184,8 @@ internal class Talking(
      * A Talk button has gone. From under the finger, whose lifting nobody will see now, what was said so
      * far is sent, unless the picture went [small]. Started with a key or a screen reader, it stops with
      * the last button, as there's nothing left to stop it with. Decided once the change is done, so which
-     * button went first doesn't matter, and not at all when it's the screen that goes, which takes this
-     * [scope] with it first.
+     * button went first doesn't matter, and not at all when it's the screen that goes: [rememberTalking]
+     * stops it.
      */
     fun buttonGone() {
         buttons--
@@ -185,13 +200,14 @@ internal class Talking(
 
 /** `null` where there's no microphone to talk into. */
 @Composable
-internal fun rememberTalking(talk: ViewerTalk, chrome: ChromeState): Talking? {
-    val microphone = rememberMicrophone() ?: return null
+internal fun rememberTalking(talk: ViewerTalk, chrome: ChromeState, microphone: Microphone? = rememberMicrophone()): Talking? {
+    if (microphone == null) return null
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val talking = remember(talk, microphone, chrome) { Talking(talk, microphone, chrome, haptics, scope) }
-    // Leaving the screen with it held isn't sending what was said so far.
-    DisposableEffect(talking) { onDispose { talking.stop(send = false) } }
+    // Leaving the screen or the app sends nothing. By the lifecycle, which says so before navigation takes the
+    // button away, which looks like letting go.
+    LifecycleStartEffect(talking) { onStopOrDispose { talking.stop(send = false) } }
     return talking
 }
 
@@ -258,11 +274,14 @@ private fun Modifier.holdToTalk(talking: Talking, description: String): Modifier
             awaitFirstDown().consume()
             talking.start(held = true)
             // A finger drifts while talking, so only lifting it ends this.
+            var takenAway: Boolean
             do {
                 val event = awaitPointerEvent()
+                // Compose ends a touch that's taken away with a release that's already consumed.
+                takenAway = event.changes.all { it.isConsumed }
                 event.changes.forEach { it.consume() }
             } while (event.changes.any { it.pressed })
-            talking.stop(send = true)
+            talking.letGo(takenAway)
         }
     }
     .clearAndSetSemantics {
