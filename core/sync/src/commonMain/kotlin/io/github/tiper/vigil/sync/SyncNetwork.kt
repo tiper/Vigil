@@ -6,7 +6,10 @@ import kotlinx.coroutines.flow.Flow
 /** A device running Vigil. [id] is random and stays the same; [name] is what people see. */
 data class SyncDevice(val id: String, val name: String)
 
-/** A connection between two devices, carrying whole frames. */
+/**
+ * A connection between two devices, carrying whole frames. It ends at a frame that says it's bigger
+ * than [MAX_FIRST_FRAME], for the first to arrive, or [MAX_FRAME] for the rest.
+ */
 interface SyncChannel {
     /** The next frame, or `null` once the other side is gone. */
     suspend fun read(): ByteArray?
@@ -18,14 +21,17 @@ interface SyncChannel {
     companion object {
         /** No frame is bigger: a few hundred cameras fit many times over. */
         const val MAX_FRAME = 4 * 1024 * 1024
+
+        /** Smaller, as it only says who is there or asks to pair, and anything on the network can send one. */
+        const val MAX_FIRST_FRAME = 64 * 1024
     }
 }
 
 /** TCP, as each platform does it. */
 interface SyncNetwork {
     /**
-     * Starts accepting connections on any free port, handing each to [onConnection] in [scope]
-     * until [scope] ends. Returns the port.
+     * Starts accepting connections on any free port, handing each to [onConnection] in a coroutine
+     * of its own in [scope], which it may cancel, until [scope] ends. Returns the port.
      */
     suspend fun listen(scope: CoroutineScope, onConnection: suspend (SyncChannel) -> Unit): Int
 

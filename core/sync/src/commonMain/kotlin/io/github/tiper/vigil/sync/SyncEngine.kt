@@ -13,6 +13,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -22,6 +23,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.update
@@ -90,6 +92,13 @@ class SyncEngine(
     private val dialing = mutableSetOf<String>()
     private val pairing = Mutex()
     private var wrongCodes = 0
+
+    /**
+     * Connections still to show they're from a paired device, or waiting their turn to pair, the
+     * oldest first. Anything on the network can open them, so there's only so much room. When it's
+     * full the oldest makes way: a device says who it is at once, so it's the idle ones that go.
+     */
+    private val newcomers = MutableStateFlow<List<Job>>(emptyList())
 
     suspend fun run(): Nothing = coroutineScope {
         group.value = settings.group()
@@ -219,6 +228,8 @@ class SyncEngine(
     }
 
     private suspend fun accept(channel: SyncChannel) {
+        val job = currentCoroutineContext().job
+        newcomers.getAndUpdate { (it + job).takeLast(MAX_NEWCOMERS) }.dropLast(MAX_NEWCOMERS - 1).forEach(Job::cancel)
         try {
             val first = withTimeoutOrNull(TIMEOUT) { channel.read() } ?: return
             val payload = first.copyOfRange(1, first.size)
@@ -226,16 +237,22 @@ class SyncEngine(
                 SYNC -> {
                     val group = group.value ?: return
                     val hello = group.open(payload)?.let(SyncMessage::decode) as? SyncMessage.Hello ?: return
+                    newcomers.update { it - job }
                     channel.write(group.seal(SyncMessage.encode(SyncMessage.Hello(me.id, me.name)), random))
                     session(channel, group, SyncDevice(hello.id, hello.name))
                 }
-                PAIR -> pairing.withLock { acceptPairing(channel, payload) }
+                PAIR -> pairing.withLock {
+                    // Its turn has come, and there's one at a time: others arriving mustn't end it half-way.
+                    newcomers.update { it - job }
+                    acceptPairing(channel, payload)
+                }
             }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
             // The other side went away mid-way.
         } finally {
+            newcomers.update { it - job }
             channel.close()
         }
     }
@@ -335,3 +352,6 @@ class SyncEngine(
         const val MAX_WRONG_CODES = 5
     }
 }
+
+/** More than arrive together in a home. */
+internal const val MAX_NEWCOMERS = 8

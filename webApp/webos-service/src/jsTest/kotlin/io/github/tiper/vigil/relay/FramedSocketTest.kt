@@ -47,13 +47,23 @@ class FramedSocketTest {
     }
 
     @Test
+    fun closesOnAFirstFrameThatIsTooBigForAGreeting() = test {
+        val channel = open()
+        receive(length(SyncChannel.MAX_FIRST_FRAME + 1))
+
+        assertTrue(destroyed)
+        assertEquals(null, channel.read())
+    }
+
+    @Test
     fun closesOnAFrameThatIsTooBigAfterThoseBeforeIt() = test {
         val channel = open()
-        receive(length(SyncChannel.MAX_FRAME))
+        receive(framed(byteArrayOf(1)) + length(SyncChannel.MAX_FRAME))
         assertEquals(false, destroyed)
         receive(ByteArray(SyncChannel.MAX_FRAME) + framed(byteArrayOf(7)) + length(SyncChannel.MAX_FRAME + 1))
 
         assertTrue(destroyed)
+        assertContentEquals(byteArrayOf(1), channel.read())
         assertEquals(SyncChannel.MAX_FRAME, channel.read()?.size)
         assertContentEquals(byteArrayOf(7), channel.read())
         assertEquals(null, channel.read())

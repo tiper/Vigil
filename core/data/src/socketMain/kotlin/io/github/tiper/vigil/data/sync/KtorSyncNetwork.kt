@@ -45,10 +45,11 @@ internal class KtorSyncNetwork(dispatcher: CoroutineDispatcher) : SyncNetwork {
         private val input = socket.openReadChannel()
         private val output = socket.openWriteChannel()
         private val writing = Mutex()
+        private var maxFrame = SyncChannel.MAX_FIRST_FRAME
 
         override suspend fun read(): ByteArray? = catching {
             val size = input.readInt()
-            if (size !in 0..SyncChannel.MAX_FRAME) null else input.readByteArray(size)
+            if (size !in 0..maxFrame) null else input.readByteArray(size).also { maxFrame = SyncChannel.MAX_FRAME }
         }.getOrNull()
 
         override suspend fun write(frame: ByteArray) = writing.withLock {
