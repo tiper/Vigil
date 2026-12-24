@@ -7,6 +7,9 @@ plugins {
 // the webOS service (Kotlin/JS on Node) can use it as well as the apps. Callers supply the
 // network and random bytes.
 kotlin {
+    // The webOS service runs this on Node.js, so its tests run there too.
+    js { nodejs() }
+
     sourceSets.commonMain.dependencies {
         api(libs.kotlinx.coroutines.core)
         implementation(libs.kotlinx.serialization.json)

@@ -15,9 +15,12 @@ import kotlin.test.assertEquals
 class PtzDragTest {
     private val sent = mutableListOf<String>()
 
+    /** JavaScript prints 1f as "1", so what's expected is written the way it's recorded. */
+    private fun move(at: Long, pan: Float, tilt: Float) = "$at move $pan,$tilt"
+
     private fun TestScope.drag(canStep: Boolean) = PtzDrag(
         step = { if (canStep) sent += "step ${it.pan},${it.tilt}"; canStep },
-        move = { sent += "${currentTime} move ${it.pan},${it.tilt}" },
+        move = { sent += move(currentTime, it.pan, it.tilt) },
         stop = { sent += "${currentTime} stop" },
     )
 
@@ -37,7 +40,7 @@ class PtzDragTest {
     @Test
     fun aCameraThatCantStepGetsATapForEachWay() = runTest {
         drag(canStep = false).turn(PictureShift(-0.25f, 0.25f))
-        assertEquals(listOf("0 move 1.0,0.0", "625 stop", "625 move 0.0,1.0", "1000 stop"), sent)
+        assertEquals(listOf(move(0, 1f, 0f), "625 stop", move(625, 0f, 1f), "1000 stop"), sent)
     }
 
     @Test
@@ -46,7 +49,7 @@ class PtzDragTest {
         drag.turn(PictureShift(-0.0078125f, 0f))
         assertEquals(emptyList(), sent)
         drag.turn(PictureShift(-0.0078125f, 0f))
-        assertEquals(listOf("0 move 1.0,0.0", "40 stop"), sent)
+        assertEquals(listOf(move(0, 1f, 0f), "40 stop"), sent)
     }
 
     @Test
@@ -56,6 +59,6 @@ class PtzDragTest {
         runCurrent()
         job.cancel()
         job.join()
-        assertEquals(listOf("0 move 1.0,0.0", "100 stop"), sent)
+        assertEquals(listOf(move(0, 1f, 0f), "100 stop"), sent)
     }
 }
