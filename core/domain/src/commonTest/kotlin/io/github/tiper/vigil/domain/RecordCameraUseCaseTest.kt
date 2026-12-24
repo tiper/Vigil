@@ -15,12 +15,14 @@ import io.github.tiper.vigil.domain.repository.Recording
 import io.github.tiper.vigil.domain.usecase.RecordCameraUseCase
 import io.github.tiper.vigil.domain.usecase.RecordingResult
 import io.github.tiper.vigil.domain.usecase.RecordingResults
+import io.github.tiper.vigil.video.AudioFormat
 import io.github.tiper.vigil.video.VideoFrame
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -28,6 +30,7 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 
@@ -38,7 +41,8 @@ class RecordCameraUseCaseTest {
     private val camera = Camera(CameraId("a"), "Door", StreamSource.Rtsp("rtsp://camera/main"))
     private val saved = SavedMedia("a.mov", MediaLocation.Folder("Movies"))
 
-    private fun record(feed: Flow<CameraFeed>) = RecordCameraUseCase(FakeMedia(recording), FakeFeeds(feed), results)
+    private fun record(feed: Flow<CameraFeed>, sound: Flow<AudioChunk> = emptyFlow()) =
+        RecordCameraUseCase(FakeMedia(recording), FakeFeeds(feed, sound), results)
 
     private fun frames() = flow<CameraFeed> {
         repeat(3) { emit(CameraFeed.Frame(ByteArray(1))) }
@@ -70,6 +74,21 @@ class RecordCameraUseCaseTest {
     }
 
     @Test
+    fun stopsByItselfWhenTheMovieHoldsNoMoreSound() = runTest {
+        recording.holdsSounds = 2
+        val sound = flow {
+            delay(1) // After the pictures, which then stop coming.
+            repeat(3) { emit(AudioChunk(AudioFormat.Opus(2), ByteArray(1))) }
+            awaitCancellation()
+        }
+        val job = launch { record(frames(), sound)(camera) }
+        advanceTimeBy(1.seconds)
+        assertTrue(job.isCompleted)
+        assertEquals(2, recording.sounds)
+        assertEquals(RecordingResult.Saved(saved), results.results.first())
+    }
+
+    @Test
     fun aFileThatCannotBeSavedIsReportedAsFailed() = runTest {
         recording.saves = false
         val job = launch { record(frames())(camera) }
@@ -96,13 +115,15 @@ class RecordCameraUseCaseTest {
         var frames = 0
         var fullAfter = Int.MAX_VALUE
         var holds = Int.MAX_VALUE
+        var sounds = 0
+        var holdsSounds = Int.MAX_VALUE
         var saves = true
         var discarded = false
         override val hasContent get() = frames > 0
         override val isFull get() = frames >= fullAfter
         override suspend fun addFrame(jpeg: ByteArray, timestamp: Duration) = (frames < holds).also { if (it) frames++ }
         override suspend fun addVideo(frame: VideoFrame) = true
-        override suspend fun addSound(chunk: AudioChunk) = Unit
+        override suspend fun addSound(chunk: AudioChunk) = (sounds < holdsSounds).also { if (it) sounds++ }
         override suspend fun finish() = if (saves) saved else error("no room")
         override suspend fun discard() { discarded = true }
     }
@@ -115,11 +136,11 @@ class RecordCameraUseCaseTest {
         override suspend fun deleteVideo(fileName: String) = Unit
     }
 
-    private class FakeFeeds(private val feed: Flow<CameraFeed>) : CameraFeedRepository {
+    private class FakeFeeds(private val feed: Flow<CameraFeed>, private val sound: Flow<AudioChunk>) : CameraFeedRepository {
         override fun frames(camera: Camera): Flow<CameraFeed> = emptyFlow()
         override fun encodedFrames(camera: Camera) = feed
         override fun retry(camera: Camera) = Unit
         override fun stats(camera: Camera): Flow<StreamStats?> = emptyFlow()
-        override fun audio(camera: Camera): Flow<AudioChunk> = emptyFlow()
+        override fun audio(camera: Camera) = sound
     }
 }

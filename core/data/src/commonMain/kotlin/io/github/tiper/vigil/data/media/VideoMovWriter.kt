@@ -73,19 +73,23 @@ internal class VideoMovWriter(
     /**
      * Sound before the first frame has no picture to go with. A recording starts with the seconds
      * since the last keyframe, so the sound starts as far into the movie as the picture has got.
+     *
+     * @return `false` once the movie can hold no more.
      */
-    fun addSound(chunk: AudioChunk) {
-        if (times.isEmpty() || isFull) return
+    fun addSound(chunk: AudioChunk): Boolean {
+        if (isFull) return false
+        if (times.isEmpty()) return true
         val format = soundFormat ?: chunk.format.also {
             soundFormat = it
             soundDelayMs = (times.last() - times.first()) * MOVIE_TIMESCALE / VIDEO_TIMESCALE
         }
-        if (chunk.format != format) return
+        if (chunk.format != format) return true
         soundOffsets += mdatSize
         soundSizes += chunk.data.size
         soundSamples += format.samples(chunk.data)
         mdat.write(chunk.data)
         mdatSize += chunk.data.size
+        return true
     }
 
     /** Flushes buffered samples; call before reading the scratch back for [finish]. */

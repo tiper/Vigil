@@ -143,7 +143,7 @@ class MotionClipsTest {
             seconds += (frame.timestamp / 90_000).toInt()
             return true
         }
-        override suspend fun addSound(chunk: AudioChunk) = Unit
+        override suspend fun addSound(chunk: AudioChunk) = true
         override val hasContent get() = seconds.isNotEmpty()
         override val isFull = false
         override suspend fun finish() = SavedMedia("clip.mov", MediaLocation.Downloads)

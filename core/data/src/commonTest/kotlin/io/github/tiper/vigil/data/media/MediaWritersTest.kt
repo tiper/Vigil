@@ -204,7 +204,8 @@ class MediaWritersTest {
         val scratch = Buffer()
         val writer = VideoMovWriter(scratch, PictureOrientation(), maxFrames = 3)
         writer.addVideo(videoFrame(0, isKeyframe = true))
-        repeat(5) { writer.addSound(AudioChunk(AudioFormat.Opus(2), byteArrayOf(0x78, 1))) }
+        val added = List(4) { writer.addSound(AudioChunk(AudioFormat.Opus(2), byteArrayOf(0x78, 1))) }
+        assertEquals(listOf(true, true, true, false), added)
         assertEquals(false, writer.addVideo(videoFrame(3_600, isKeyframe = false)))
         writer.flush()
         val out = Buffer()

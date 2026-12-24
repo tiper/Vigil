@@ -56,7 +56,7 @@ class FakeMedia : MediaRepository {
         return object : Recording {
             override suspend fun addFrame(jpeg: ByteArray, timestamp: Duration) = true
             override suspend fun addVideo(frame: VideoFrame) = true
-            override suspend fun addSound(chunk: AudioChunk) = Unit
+            override suspend fun addSound(chunk: AudioChunk) = true
             override val hasContent = false
             override val isFull = false
             override suspend fun finish() = SavedMedia("clip.mp4", MediaLocation.Folder("Movies"))
