@@ -41,12 +41,17 @@ interface Recording {
     /**
      * Keeps video as the camera encoded it, starting at the first keyframe.
      *
-     * @return `false` once the recording can't go on: the camera changed resolution or codec.
+     * @return `false` once the recording can't go on: the camera changed resolution or
+     * codec, or the movie can hold no more.
      */
     suspend fun addVideo(frame: VideoFrame): Boolean
 
-    /** The camera's sound, for a recording of its video. */
-    suspend fun addSound(chunk: AudioChunk)
+    /**
+     * The camera's sound, for a recording of its video.
+     *
+     * @return `false` once the recording can't go on: the movie can hold no more.
+     */
+    suspend fun addSound(chunk: AudioChunk): Boolean
 
     /** Whether anything has gone into the file yet. */
     val hasContent: Boolean

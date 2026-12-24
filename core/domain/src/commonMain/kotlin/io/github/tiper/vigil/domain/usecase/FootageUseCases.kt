@@ -125,7 +125,7 @@ class ExportFootageUseCase(
                             more = when (item) {
                                 is FootageItem.Picture -> video != true && open.addFrame(item.jpeg, time - first)
                                 is FootageItem.Video -> video != false && open.addVideo(item.frame)
-                                is FootageItem.Sound -> true.also { open.addSound(item.chunk) }
+                                is FootageItem.Sound -> open.addSound(item.chunk)
                             } && !open.isFull
                             if (item !is FootageItem.Sound) video = item is FootageItem.Video
                             more

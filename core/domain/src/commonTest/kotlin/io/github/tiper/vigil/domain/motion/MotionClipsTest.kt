@@ -70,6 +70,35 @@ class MotionClipsTest {
     }
 
     @Test
+    fun aFrozenClockStillEndsTheClip() = runTest(UnconfinedTestDispatcher()) {
+        val wanted = Channel<String>(Channel.CONFLATED)
+        val keeping = launch { clips().keep(camera, wanted) }
+        wanted.send("event")
+        send(0)
+        repeat(3_599) { send(0) }
+        assertEquals(emptyList(), events.attached, "a minute at 60 frames a second hasn't arrived")
+        send(0)
+        assertEquals(listOf("event" to "clip.mov"), events.attached)
+        assertEquals(3_601, recording.seconds.size)
+        keeping.cancelAndJoin()
+    }
+
+    @Test
+    fun aLongLeadUpLeavesTheClipItsFullLength() = runTest(UnconfinedTestDispatcher()) {
+        val wanted = Channel<String>(Channel.CONFLATED)
+        val keeping = launch { clips().keep(camera, wanted) }
+        repeat(PreRoll.MAX_FRAMES - 1) { send(0) }
+        wanted.send("event")
+        send(0)
+        (1..14).forEach { send(it) }
+        assertEquals(emptyList(), events.attached, "still within the 15 seconds after the event")
+        send(15)
+        assertEquals(listOf("event" to "clip.mov"), events.attached)
+        assertEquals(PreRoll.MAX_FRAMES + 15, recording.seconds.size)
+        keeping.cancelAndJoin()
+    }
+
+    @Test
     fun aClipCutShortIsStillSaved() = runTest(UnconfinedTestDispatcher()) {
         val wanted = Channel<String>(Channel.CONFLATED)
         val keeping = launch { clips().keep(camera, wanted) }
@@ -114,7 +143,7 @@ class MotionClipsTest {
             seconds += (frame.timestamp / 90_000).toInt()
             return true
         }
-        override suspend fun addSound(chunk: AudioChunk) = Unit
+        override suspend fun addSound(chunk: AudioChunk) = true
         override val hasContent get() = seconds.isNotEmpty()
         override val isFull = false
         override suspend fun finish() = SavedMedia("clip.mov", MediaLocation.Downloads)

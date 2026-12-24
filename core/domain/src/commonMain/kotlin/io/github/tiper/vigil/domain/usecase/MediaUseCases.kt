@@ -110,7 +110,7 @@ class RecordCameraUseCase(
                         val more = when (item) {
                             is CameraFeed.Frame -> recording.addFrame(item.jpeg, start.elapsedNow())
                             is CameraFeed.Video -> recording.addVideo(item.frame)
-                            is AudioChunk -> recording.addSound(item).let { true }
+                            is AudioChunk -> recording.addSound(item)
                             else -> true
                         }
                         more && !recording.isFull

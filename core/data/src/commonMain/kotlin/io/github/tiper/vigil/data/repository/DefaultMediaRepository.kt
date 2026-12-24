@@ -79,7 +79,7 @@ internal class DefaultMediaRepository(
         }
 
         override suspend fun addSound(chunk: AudioChunk) = withContext(io) {
-            video?.addSound(chunk) ?: Unit
+            video?.addSound(chunk) ?: true
         }
 
         override suspend fun finish(): SavedMedia = withContext(io) {

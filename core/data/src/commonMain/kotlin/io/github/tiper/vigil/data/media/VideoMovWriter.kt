@@ -21,7 +21,11 @@ import kotlinx.io.buffered
  * Starts at the first keyframe. Samples go to [mdat] as they arrive; [finish] then writes the
  * header, which needs every sample's size and place, followed by that data.
  */
-internal class VideoMovWriter(mdat: RawSink, private val orientation: PictureOrientation) {
+internal class VideoMovWriter(
+    mdat: RawSink,
+    private val orientation: PictureOrientation,
+    private val maxFrames: Int = MAX_FRAMES,
+) {
     private val mdat: Sink = mdat.buffered()
     private var mdatSize = 0L
 
@@ -40,8 +44,14 @@ internal class VideoMovWriter(mdat: RawSink, private val orientation: PictureOri
 
     val frameCount: Int get() = sizes.size
 
-    /** @return `false` once the camera has changed resolution or codec, which a movie can't follow. */
+    private val isFull: Boolean get() = sizes.size >= maxFrames || soundSizes.size >= maxFrames
+
+    /**
+     * @return `false` once the movie can hold no more, or the camera has changed resolution or
+     * codec, which a movie can't follow.
+     */
     fun addVideo(frame: VideoFrame): Boolean {
+        if (isFull) return false
         val sets = parameterSets
         if (sets == null) {
             parameterSets = (if (frame.isKeyframe) frame.parameterSets else null) ?: return true
@@ -63,19 +73,23 @@ internal class VideoMovWriter(mdat: RawSink, private val orientation: PictureOri
     /**
      * Sound before the first frame has no picture to go with. A recording starts with the seconds
      * since the last keyframe, so the sound starts as far into the movie as the picture has got.
+     *
+     * @return `false` once the movie can hold no more.
      */
-    fun addSound(chunk: AudioChunk) {
-        if (times.isEmpty()) return
+    fun addSound(chunk: AudioChunk): Boolean {
+        if (isFull) return false
+        if (times.isEmpty()) return true
         val format = soundFormat ?: chunk.format.also {
             soundFormat = it
             soundDelayMs = (times.last() - times.first()) * MOVIE_TIMESCALE / VIDEO_TIMESCALE
         }
-        if (chunk.format != format) return
+        if (chunk.format != format) return true
         soundOffsets += mdatSize
         soundSizes += chunk.data.size
         soundSamples += format.samples(chunk.data)
         mdat.write(chunk.data)
         mdatSize += chunk.data.size
+        return true
     }
 
     /** Flushes buffered samples; call before reading the scratch back for [finish]. */
@@ -212,5 +226,11 @@ internal class VideoMovWriter(mdat: RawSink, private val orientation: PictureOri
 
         /** Longer than any gap between frames that isn't the clock jumping or the camera stalling: 5 s. */
         const val MAX_FRAME_TICKS = 450_000L
+
+        /**
+         * Over nine hours at 30 frames a second, or five and a half of sound in 20 ms pieces: the
+         * size, place and length of each is kept until [finish].
+         */
+        const val MAX_FRAMES = 1_000_000
     }
 }

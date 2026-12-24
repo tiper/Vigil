@@ -64,15 +64,20 @@ class MotionClips(
     }
 
     private suspend fun start(camera: Camera, event: String, preRoll: PreRoll, now: VideoFrame): Clip {
-        val clip = Clip(event, media.startRecording(camera.name, camera.orientation), now.timestamp..now.timestamp + POST_ROLL.inWholeMilliseconds * RTP_TICKS_PER_MS)
-        preRoll.frames.forEach { clip.add(it) }
-        return clip
+        val recording = media.startRecording(camera.name, camera.orientation)
+        preRoll.frames.forEach { recording.addVideo(it) }
+        return Clip(event, recording, now.timestamp..now.timestamp + POST_ROLL.inWholeMilliseconds * RTP_TICKS_PER_MS)
     }
 
     private inner class Clip(private val event: String, private val recording: Recording, private val span: LongRange) {
-        /** @return whether there's room for more: a reconnection restarts the clock, which ends the clip too. */
+        private var added = 0
+
+        /**
+         * @return whether there's room for more: a reconnection restarts the clock, which ends the
+         * clip too. The frames are counted for a clock that stands still, which never would.
+         */
         suspend fun add(frame: VideoFrame): Boolean =
-            recording.addVideo(frame) && !recording.isFull && frame.timestamp in span.first..<span.last
+            recording.addVideo(frame) && !recording.isFull && ++added < PreRoll.MAX_FRAMES && frame.timestamp in span.first..<span.last
 
         suspend fun save() {
             if (!recording.hasContent) return recording.discard()
