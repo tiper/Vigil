@@ -76,6 +76,9 @@ internal object Mdns {
 
     fun instanceName(deviceId: String) = "$deviceId.$SERVICE"
 
+    /** Whether [name] is an instance of Vigil's service, whoever made it. */
+    fun isInstance(name: String) = name.endsWith(".$SERVICE", ignoreCase = true)
+
     fun hostName(deviceId: String) = "vigil-${deviceId.take(8)}.local"
 
     fun parse(packet: ByteArray): Packet? = runCatching {

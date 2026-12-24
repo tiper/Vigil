@@ -1,5 +1,6 @@
 package io.github.tiper.vigil.sync
 
+import kotlin.time.ComparableTimeMark
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 import kotlinx.coroutines.NonCancellable
@@ -9,6 +10,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -32,7 +34,10 @@ interface MdnsSocket {
 }
 
 /** [SyncDiscovery] over an [MdnsSocket]: for desktop and the webOS service. */
-class MdnsDiscovery(private val socket: MdnsSocket) : SyncDiscovery {
+class MdnsDiscovery(
+    private val socket: MdnsSocket,
+    private val time: TimeSource.WithComparableMarks = TimeSource.Monotonic,
+) : SyncDiscovery {
     override suspend fun advertise(adverts: Flow<SyncAdvert>) {
         var last: SyncAdvert? = null
         try {
@@ -61,7 +66,7 @@ class MdnsDiscovery(private val socket: MdnsSocket) : SyncDiscovery {
     }
 
     override fun browse(): Flow<List<SyncService>> = channelFlow {
-        val seen = Seen()
+        val seen = Seen(time)
         launch {
             for (wait in listOf(0, 1, 3)) {
                 delay(wait.seconds)
@@ -75,73 +80,96 @@ class MdnsDiscovery(private val socket: MdnsSocket) : SyncDiscovery {
         launch {
             while (true) {
                 delay(10.seconds)
-                if (seen.expire()) send(seen.services())
+                seen.expire()
+                send(seen.services())
             }
         }
         socket.packets.collect { (source, bytes) ->
             val packet = Mdns.parse(bytes)?.takeIf { it.response } ?: return@collect
-            if (seen.add(packet, source)) send(seen.services())
+            seen.add(packet, source)
+            send(seen.services())
         }
-    }
+    }.distinctUntilChanged()
 
     private suspend fun announce(advert: SyncAdvert, ttl: Long) = socket.send(Mdns.announce(advert, socket.addresses(), ttl))
 
-    /** What's been heard so far: records by name, until their time to live runs out. */
-    private class Seen {
+    /** What's been heard so far: the service's instances and the hosts' addresses, until their time to live runs out. */
+    private class Seen(private val time: TimeSource.WithComparableMarks) {
         private val lock = Mutex()
-        private val instances = HashMap<String, TimeSource.Monotonic.ValueTimeMark>()
-        private val srv = HashMap<String, Mdns.Srv>()
-        private val txt = HashMap<String, Mdns.Txt>()
-        private val addresses = HashMap<String, String>()
-        private val sources = HashMap<String, String>()
+        private val instances = LinkedHashMap<String, Instance>()
+        private val addresses = LinkedHashMap<String, Address>()
 
-        /** When each instance's advert last changed, so the list ends with the newest. */
-        private val heard = HashMap<String, TimeSource.Monotonic.ValueTimeMark>()
+        /** Whatever order its records come in, an instance is kept from the first of them. */
+        private data class Instance(
+            val expires: ComparableTimeMark,
+            /** When its advert last changed, so the list ends with the newest. */
+            val changed: ComparableTimeMark,
+            /** Where its PTR came from, `null` until one does: only then is it listed. */
+            val source: String? = null,
+            val port: Int? = null,
+            val host: String? = null,
+            /** What its TXT says, its port still to be filled in. */
+            val advert: SyncAdvert? = null,
+        )
 
-        suspend fun add(packet: Mdns.Packet, source: String): Boolean = lock.withLock {
-            var changed = false
+        private class Address(val ip: String, val expires: ComparableTimeMark)
+
+        suspend fun add(packet: Mdns.Packet, source: String) = lock.withLock {
             for (record in packet.records) {
                 when (record) {
-                    is Mdns.Ptr -> if (record.name.equals(Mdns.SERVICE, ignoreCase = true)) {
-                        changed = changed || record.target !in instances || record.ttl == 0L
-                        if (record.ttl == 0L) instances -= record.target else instances[record.target] = expiry(record.ttl)
-                        sources[record.target] = source
+                    is Mdns.Ptr -> when {
+                        !record.name.equals(Mdns.SERVICE, ignoreCase = true) || !Mdns.isInstance(record.target) -> Unit
+                        record.ttl == 0L -> instances -= record.target
+                        else -> instances.keep(record.target, instance(record.target, record).copy(expires = expiry(record), source = source))
                     }
-                    is Mdns.Srv -> if (srv.put(record.name, record) != record) {
-                        changed = true
-                        heard[record.name] = TimeSource.Monotonic.markNow()
-                    }
-                    is Mdns.Txt -> if (txt.put(record.name, record) != record) {
-                        changed = true
-                        heard[record.name] = TimeSource.Monotonic.markNow()
-                    }
-                    is Mdns.Address -> changed = changed or (addresses.put(record.name.lowercase(), record.ip) != record.ip)
+                    is Mdns.Srv -> describe(record) { it.copy(port = record.port, host = record.target.lowercase()) }
+                    is Mdns.Txt -> describe(record) { it.copy(advert = SyncAdvert.fromTxt(record.entries, port = 0)) }
+                    is Mdns.Address -> if (record.ttl > 0) addresses.keep(record.name.lowercase(), Address(record.ip, expiry(record)))
                 }
             }
-            changed
         }
 
-        suspend fun expire(): Boolean = lock.withLock {
-            val gone = instances.filterValues { it.hasPassedNow() }.keys
-            instances -= gone
-            gone.isNotEmpty()
+        /** Takes in what [record] says of its instance. One saying goodbye says nothing: the PTR's goodbye is what counts. */
+        private fun describe(record: Mdns.Record, change: (Instance) -> Instance) {
+            if (record.ttl == 0L || !Mdns.isInstance(record.name)) return
+            val known = instance(record.name, record)
+            val new = change(known)
+            instances.keep(record.name, if (new == known) known else new.copy(changed = time.markNow()))
+        }
+
+        private fun instance(name: String, record: Mdns.Record) = instances[name] ?: Instance(expiry(record), time.markNow())
+
+        /** Puts [value] last. Over the limit, the one heard longest ago goes; if it's still there, it's back when next heard. */
+        private fun <V> LinkedHashMap<String, V>.keep(name: String, value: V) {
+            remove(name)
+            put(name, value)
+            if (size > MAX_KEPT) remove(keys.first())
+        }
+
+        suspend fun expire() = lock.withLock {
+            instances.values.removeAll { it.expires.hasPassedNow() }
+            val hosts = instances.values.mapTo(HashSet()) { it.host }
+            addresses.entries.removeAll { (host, address) -> address.expires.hasPassedNow() && host !in hosts }
         }
 
         suspend fun services(): List<SyncService> = lock.withLock {
-            instances.keys.sortedBy { heard[it] }.mapNotNull { instance ->
-                val srv = srv[instance] ?: return@mapNotNull null
-                val advert = SyncAdvert.fromTxt(txt[instance]?.entries ?: return@mapNotNull null, srv.port) ?: return@mapNotNull null
-                val host = addresses[srv.target.lowercase()] ?: sources[instance] ?: return@mapNotNull null
-                SyncService(advert, host)
+            instances.values.sortedBy { it.changed }.mapNotNull { instance ->
+                val source = instance.source ?: return@mapNotNull null
+                val port = instance.port ?: return@mapNotNull null
+                val advert = instance.advert ?: return@mapNotNull null
+                SyncService(advert.copy(port = port), addresses[instance.host]?.ip ?: source)
             }
         }
 
-        private fun expiry(ttl: Long) = TimeSource.Monotonic.markNow() + ttl.coerceAtMost(4500).seconds
+        private fun expiry(record: Mdns.Record) = time.markNow() + record.ttl.coerceAtMost(4500).seconds
     }
 
     private companion object {
         const val TTL = 120L
         val REANNOUNCE = 60.seconds
         val REQUERY = 30.seconds
+
+        /** How many instances, and addresses, are kept: far more than a home has. */
+        const val MAX_KEPT = 256
     }
 }
