@@ -385,12 +385,19 @@ class CameraViewerViewModelTest {
         assertTrue(talking.recording)
     }
 
+    /** Holds Talk, says [clip] and lets go. */
+    private fun ViewerTalk.say(clip: ByteArray) {
+        setSpeaking(true)
+        setSpeaking(false)
+        send(clip)
+    }
+
     @Test
     fun aClipTheSpeakerRefusesIsTold() = runTest {
         val viewer = viewer()
         val messages = messagesOf(viewer)
         speaker.failing = true
-        viewer.talk.send(ByteArray(8_000))
+        viewer.talk.say(ByteArray(8_000))
         runCurrent()
         assertEquals(listOf<ViewerMessage>(ViewerMessage.SpeakerFailed), messages)
         assertFalse(viewer.talk.sending.value)
@@ -408,14 +415,14 @@ class CameraViewerViewModelTest {
         cameras.cameras.value = listOf(moved)
         runCurrent()
         assertNull(viewer.talk.speaker.value)
-        viewer.talk.send(ByteArray(8_000))
+        viewer.talk.say(ByteArray(8_000))
         runCurrent()
         assertEquals(emptyList(), speaker.playedOn)
         assertEquals(listOf<ViewerMessage>(ViewerMessage.SpeakerFailed), messages)
 
         speaker.answering.value = true
         runCurrent()
-        viewer.talk.send(ByteArray(8_000))
+        viewer.talk.say(ByteArray(8_000))
         runCurrent()
         assertEquals(listOf<Pair<Camera, CameraSpeaker>>(moved to CameraSpeaker.Backchannel("http://192.0.2.9")), speaker.playedOn)
     }
@@ -431,7 +438,7 @@ class CameraViewerViewModelTest {
         assertNotNull(talk.speaker.value)
 
         shown = shown.copy(source = StreamSource.Mjpeg("http://192.0.2.9"))
-        talk.send(ByteArray(8_000))
+        talk.say(ByteArray(8_000))
         runCurrent()
         assertEquals(emptyList(), speaker.playedOn)
         assertEquals(ViewerMessage.SpeakerFailed, messages.tryReceive().getOrNull())
@@ -452,9 +459,7 @@ class CameraViewerViewModelTest {
         assertEquals(emptyList(), speaker.playedOn)
         assertEquals(listOf<ViewerMessage>(ViewerMessage.SpeakerFailed), messages)
 
-        viewer.talk.setSpeaking(true)
-        viewer.talk.setSpeaking(false)
-        viewer.talk.send(ByteArray(8_000))
+        viewer.talk.say(ByteArray(8_000))
         runCurrent()
         assertEquals(1, speaker.playedOn.size)
     }
@@ -466,7 +471,7 @@ class CameraViewerViewModelTest {
         cameras.cameras.value = listOf(louder)
         runCurrent()
         assertEquals(1, speaker.asked)
-        viewer.talk.send(ByteArray(8_000))
+        viewer.talk.say(ByteArray(8_000))
         runCurrent()
         assertEquals(louder, speaker.playedOn.single().first)
     }

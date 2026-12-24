@@ -48,7 +48,10 @@ internal class DefaultCameraSpeakerRepository(
     private val connector: RtspConnector?,
     @param:IoDispatcher private val ioDispatcher: CoroutineDispatcher,
 ) : CameraSpeakerRepository {
-    /** A speaker doesn't come or go, and swiping past a camera shouldn't sign in to it each time. By its ONVIF address too, where its speaker may be. */
+    /**
+     * A speaker doesn't come or go, and swiping past a camera shouldn't sign in to it each time. Kept
+     * by ONVIF address as well as stream, as the speaker may be there.
+     */
     private val found = HashMap<Pair<CameraStream, OnvifBinding?>, Pair<TimeMark, CameraSpeaker?>>()
     private val foundLock = Mutex()
 

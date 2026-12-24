@@ -50,11 +50,11 @@ class ViewerTalk internal constructor(
     /** The user is recording a clip: the camera's sound stays off, or the clip would pick it up. */
     val speaking: StateFlow<Boolean> = _speaking.asStateFlow()
 
-    /** The camera the last clip was begun for. */
-    private var spokenTo: Camera? = null
+    /** The speaker the last clip was begun for. */
+    private var spokenTo: FoundSpeaker? = null
 
     fun setSpeaking(on: Boolean) {
-        if (on) spokenTo = shown()
+        if (on) spokenTo = speaker.value
         _speaking.value = on
     }
 
@@ -71,7 +71,7 @@ class ViewerTalk internal constructor(
             return
         }
         // The old address mustn't get the new sign-in, nor the new one what was said to the old.
-        val speaker = speaker.value?.takeIf { it.camera.isReachedAs(camera) && spokenTo?.isReachedAs(camera) != false }?.speaker
+        val speaker = spokenTo?.takeIf { it.camera.isReachedAs(camera) }?.speaker
         if (speaker == null) {
             messages.trySend(ViewerMessage.SpeakerFailed)
             return
