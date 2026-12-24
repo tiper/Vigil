@@ -15,6 +15,7 @@ import io.github.tiper.vigil.domain.model.TalkLoudness
 import io.github.tiper.vigil.domain.model.WebPtz
 import io.github.tiper.vigil.domain.model.WebPtzBrand
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.uuid.Uuid
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -37,6 +38,13 @@ internal data class CameraEntity(
     val talkLoudness: String? = null,
     val certificate: String? = null,
 ) {
+    /**
+     * Whether [id] is written as Vigil writes the ones it makes. Ids name files and keys and are
+     * compared as text, so a camera from outside, in a backup or from a paired device, is only
+     * taken with such an id.
+     */
+    val hasVigilId: Boolean get() = Uuid.parseHexDashOrNull(id)?.toString() == id
+
     @Serializable
     data class Motion(
         val enabled: Boolean,

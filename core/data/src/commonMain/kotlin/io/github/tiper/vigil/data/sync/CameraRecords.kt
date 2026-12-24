@@ -42,7 +42,8 @@ internal class CameraRecords(private val json: Json) {
 
     /**
      * [cameras] with [records] applied: cameras added, replaced or removed, then put in order. A
-     * record this version can't read is left out of [Applied.keys], so its stamp isn't taken.
+     * record this version can't read, or that adds a camera with an id Vigil wouldn't make, is left
+     * out of [Applied.keys], so its stamp isn't taken.
      */
     fun apply(cameras: List<CameraEntity>, records: List<SyncRecord>): Applied {
         val result = cameras.toMutableList()
@@ -61,7 +62,7 @@ internal class CameraRecords(private val json: Json) {
                     val index = result.indexOfFirst { it.id == id }
                     when {
                         value == null -> if (index >= 0) result.removeAt(index)
-                        camera == null || camera.id != id -> continue // from a newer version, or broken
+                        camera == null || camera.id != id || !camera.hasVigilId -> continue // from a newer version, or broken
                         index >= 0 -> result[index] = camera
                         else -> result += camera
                     }
