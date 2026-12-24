@@ -156,6 +156,9 @@ class ViewerPtz internal constructor(
 
     private var turnJob: Job? = null
     private var dragged = PictureShift(0f, 0f)
+
+    /** How the picture was shown when it was last dragged. */
+    private var draggedIn = PictureOrientation()
     private var pictureTurning: PictureTurning? = null
 
     private val _aiming = MutableStateFlow(false)
@@ -168,13 +171,13 @@ class ViewerPtz internal constructor(
         val camera = shown() ?: return
         val (width, height) = shownPicture(size, camera.orientation)
         dragged += PictureShift(by.x / width, by.y / height)
+        draggedIn = camera.orientation
         if (turnJob?.isActive == true) return
         turnJob = scope.launch {
             while (dragged != PictureShift(0f, 0f)) {
                 val shift = dragged
                 dragged = PictureShift(0f, 0f)
-                // As it is by now: a drag can go on for a while.
-                picturePtz(shown() ?: camera).turn(shift)
+                picturePtz(asItIsNow(camera, draggedIn)).turn(shift)
             }
         }
     }
@@ -190,13 +193,15 @@ class ViewerPtz internal constructor(
             previous?.join()
             _aiming.value = true
             try {
-                // Where the camera is by now, in the picture the point was picked in.
-                picturePtz((shown() ?: camera).copy(orientation = camera.orientation)).turn(-point)
+                picturePtz(asItIsNow(camera, camera.orientation)).turn(-point)
             } finally {
                 _aiming.value = false
             }
         }
     }
+
+    /** The [camera] at its current address, as a turn can wait for the one before, but with the picture as it was when touched. */
+    private fun asItIsNow(camera: Camera, touchedIn: PictureOrientation) = (shown() ?: camera).copy(orientation = touchedIn)
 
     /** Turns [camera], which only changes between turns, so that each is stopped where it began. */
     private inner class PictureTurning(var camera: Camera) {

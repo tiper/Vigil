@@ -70,6 +70,18 @@ class ViewerPtzTest {
         assertEquals(after.credentials, onvif.turns.last().credentials)
     }
 
+    /** The rest of a drag waits for the turn before it, and Rotate can be pressed in that time. */
+    @Test
+    fun aDragGoesTheWayThePictureShowedWhenItWasMade() = runTest {
+        onvif.steps = false
+        val ptz = ptz()
+        dragRight(ptz)
+        dragRight(ptz)
+        shown.value = before.copy(orientation = PictureOrientation(Rotation.Half))
+        advanceTimeBy(10_000)
+        assertEquals(listOf(-1f, -1f), onvif.turns.mapNotNull { it.velocity?.pan })
+    }
+
     /** It waits for the turn before it, and the camera can be edited or rotated in that time. */
     @Test
     fun centringAPointPickedBeforeAnEditTurnsTheCameraAsItIsNow() = runTest {
