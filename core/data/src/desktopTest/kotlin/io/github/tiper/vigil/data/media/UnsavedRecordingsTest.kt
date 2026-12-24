@@ -267,21 +267,21 @@ class UnsavedRecordingsTest {
     @Test
     fun aSecondVigilIsNotAlone() {
         assertEquals("alone", askAnotherVigil())
-        assertTrue(AnotherVigil.isAlone(computer, folder.path))
+        assertTrue(AnotherVigil.isAlone(computer, unsavedFolder.path))
         assertEquals("not alone", askAnotherVigil())
     }
 
     @Test
     fun aSecondVigilIsNotAloneEvenIfTheFirstCouldNotLoad() {
         assertFailsWith<IOException> {
-            computer.ifAlone(folder.path) { throw IOException("Can't list the folder") }
+            computer.ifAlone(unsavedFolder.path) { throw IOException("Can't list the folder") }
         }
         assertEquals("not alone", askAnotherVigil())
     }
 
     private fun askAnotherVigil(): String {
         val java = File(System.getProperty("java.home"), "bin/java").path
-        return ProcessBuilder(java, "-cp", System.getProperty("java.class.path"), AnotherVigil::class.java.name, folder.path)
+        return ProcessBuilder(java, "-cp", System.getProperty("java.class.path"), AnotherVigil::class.java.name, unsavedFolder.path)
             .redirectErrorStream(true).start().inputStream.bufferedReader().readText().trim()
     }
 
