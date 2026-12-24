@@ -40,6 +40,7 @@ internal object NodeSyncNetwork : SyncNetwork {
     }
 
     internal class FramedSocket(private val socket: dynamic) : SyncChannel {
+        /** Whole frames not read yet: those of one chunk at most, as the socket is paused while there are any. */
         private val frames = Channel<ByteArray>(Channel.UNLIMITED)
 
         /** Its first [held] bytes are what came of a frame not whole yet; the rest is room to grow, so each chunk doesn't copy it all again. */
@@ -68,12 +69,18 @@ internal object NodeSyncNetwork : SyncNetwork {
                 start = end
             }
             if (start == 0) return
+            // No more is taken in until [read] has taken these.
+            socket.pause()
             // Once a chunk, not once a frame: a chunk can hold thousands.
             pending = pending.copyOfRange(start, held)
             held = pending.size
         }
 
-        override suspend fun read(): ByteArray? = frames.receiveCatching().getOrNull()
+        override suspend fun read(): ByteArray? {
+            frames.tryReceive().getOrNull()?.let { return it }
+            socket.resume()
+            return frames.receiveCatching().getOrNull()
+        }
 
         override suspend fun write(frame: ByteArray) {
             val size = frame.size
