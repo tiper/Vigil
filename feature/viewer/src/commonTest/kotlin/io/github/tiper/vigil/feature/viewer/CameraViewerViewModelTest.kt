@@ -437,6 +437,28 @@ class CameraViewerViewModelTest {
         assertEquals(ViewerMessage.SpeakerFailed, messages.tryReceive().getOrNull())
     }
 
+    /** Its new speaker can be known already, from the last time it was there. */
+    @Test
+    fun aClipIsntSentToACameraThatMovedWhileItWasRecorded() = runTest {
+        val viewer = viewer()
+        val messages = messagesOf(viewer)
+        viewer.talk.setSpeaking(true)
+        cameras.cameras.value = listOf(camera("a").copy(source = StreamSource.Mjpeg("http://192.0.2.9")))
+        runCurrent()
+        assertNotNull(viewer.talk.speaker.value)
+        viewer.talk.setSpeaking(false)
+        viewer.talk.send(ByteArray(8_000))
+        runCurrent()
+        assertEquals(emptyList(), speaker.playedOn)
+        assertEquals(listOf<ViewerMessage>(ViewerMessage.SpeakerFailed), messages)
+
+        viewer.talk.setSpeaking(true)
+        viewer.talk.setSpeaking(false)
+        viewer.talk.send(ByteArray(8_000))
+        runCurrent()
+        assertEquals(1, speaker.playedOn.size)
+    }
+
     @Test
     fun anEditThatLeavesTheCameraWhereItIsKeepsItsSpeaker() = runTest {
         val viewer = viewer()
