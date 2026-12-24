@@ -6,14 +6,16 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.GlobalScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.promise
 
 @OptIn(DelicateCoroutinesApi::class)
 class FramedSocketTest {
     /** A socket that hands on the chunks the test gives it. */
-    private val socket: dynamic = js("new (require('events'))()")
+    private val socket: dynamic = js("new (require('stream').PassThrough)()")
     private var destroyed = false
 
     private fun open(): SyncChannel {
@@ -57,6 +59,23 @@ class FramedSocketTest {
         assertEquals(SyncChannel.MAX_FRAME, channel.read()?.size)
         assertContentEquals(byteArrayOf(7), channel.read())
         assertEquals(null, channel.read())
+    }
+
+    @Test
+    fun takesNoMoreFromTheSocketThanIsRead() = test {
+        val frames = List(100) { ByteArray(10_000) { _ -> it.toByte() } }
+        val channel = open()
+        var taken = 0
+        socket.on("data") { _: dynamic -> taken++ }
+        // Each write comes out as one chunk.
+        for (frame in frames) socket.write(bufferOf(framed(frame)))
+        delay(50.milliseconds)
+        assertEquals(1, taken)
+
+        frames.forEachIndexed { index, frame ->
+            assertContentEquals(frame, channel.read())
+            assertTrue(taken <= index + 1, "$taken chunks taken for ${index + 1} frames read")
+        }
     }
 
     @Test
