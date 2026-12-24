@@ -11,9 +11,9 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /** A UDP socket joined to the mDNS group, as each platform opens one. */
@@ -77,26 +77,28 @@ class MdnsDiscovery(
                 socket.send(Mdns.query())
             }
         }
-        launch {
+        val ticks = flow {
             while (true) {
                 delay(10.seconds)
-                seen.expire()
-                send(seen.services())
+                emit(null)
             }
         }
-        socket.packets.collect { (source, bytes) ->
-            val packet = Mdns.parse(bytes)?.takeIf { it.response } ?: return@collect
-            seen.add(packet, source)
+        merge(socket.packets, ticks).collect { heard ->
+            seen.expire()
+            heard?.let { (source, bytes) ->
+                Mdns.parse(bytes)?.takeIf { it.response }?.let { seen.add(it, source) }
+            }
             send(seen.services())
         }
     }.distinctUntilChanged()
 
     private suspend fun announce(advert: SyncAdvert, ttl: Long) = socket.send(Mdns.announce(advert, socket.addresses(), ttl))
 
-    /** What's been heard so far: the service's instances and the hosts' addresses, until their time to live runs out. */
+    /**
+     * What's been heard so far: the service's instances until their time to live runs out, and hosts'
+     * addresses until theirs does and no instance uses them.
+     */
     private class Seen(private val time: TimeSource.WithComparableMarks) {
-        private val lock = Mutex()
-
         /** By name in lowercase, as DNS doesn't tell capitals apart; so are the [addresses]. */
         private val instances = LinkedHashMap<String, Instance>()
         private val addresses = LinkedHashMap<String, Address>()
@@ -110,13 +112,13 @@ class MdnsDiscovery(
             val source: String? = null,
             val port: Int? = null,
             val host: String? = null,
-            /** What its TXT says, its port still to be filled in. */
+            /** What its TXT says, its port still to be filled in. Not the TXT itself, which can hold far more. */
             val advert: SyncAdvert? = null,
         )
 
         private class Address(val ip: String, val expires: ComparableTimeMark)
 
-        suspend fun add(packet: Mdns.Packet, source: String) = lock.withLock {
+        fun add(packet: Mdns.Packet, source: String) {
             for (record in packet.records) {
                 when (record) {
                     is Mdns.Ptr -> when {
@@ -148,20 +150,19 @@ class MdnsDiscovery(
             if (size > MAX_KEPT) remove(keys.first())
         }
 
-        suspend fun expire() = lock.withLock {
+        fun expire() {
             instances.values.removeAll { it.expires.hasPassedNow() }
             val hosts = instances.values.mapTo(HashSet()) { it.host }
             addresses.entries.removeAll { (host, address) -> address.expires.hasPassedNow() && host !in hosts }
         }
 
-        suspend fun services(): List<SyncService> = lock.withLock {
+        fun services(): List<SyncService> =
             instances.values.sortedBy { it.changed }.mapNotNull { instance ->
                 val source = instance.source ?: return@mapNotNull null
                 val port = instance.port ?: return@mapNotNull null
                 val advert = instance.advert ?: return@mapNotNull null
                 SyncService(advert.copy(port = port), addresses[instance.host]?.ip ?: source)
             }
-        }
 
         private fun expiry(record: Mdns.Record) = time.markNow() + record.ttl.coerceAtMost(4500).seconds
     }

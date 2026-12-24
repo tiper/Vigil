@@ -69,7 +69,7 @@ internal object NodeSyncNetwork : SyncNetwork {
                 start = end
             }
             if (start == 0) return
-            // The sender waits, as over any TCP connection, until [read] has taken these.
+            // No more is taken in until [read] has taken these.
             socket.pause()
             // Once a chunk, not once a frame: a chunk can hold thousands.
             pending = pending.copyOfRange(start, held)

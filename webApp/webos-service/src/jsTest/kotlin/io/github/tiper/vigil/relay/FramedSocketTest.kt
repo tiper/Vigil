@@ -79,6 +79,18 @@ class FramedSocketTest {
     }
 
     @Test
+    fun readsWhatCameBeforeTheSenderLeft() = test {
+        val channel = open()
+        socket.write(bufferOf(framed(byteArrayOf(1))))
+        socket.end(bufferOf(framed(byteArrayOf(2))))
+        delay(50.milliseconds)
+
+        assertContentEquals(byteArrayOf(1), channel.read())
+        assertContentEquals(byteArrayOf(2), channel.read())
+        assertEquals(null, channel.read())
+    }
+
+    @Test
     fun manySmallFramesInOneChunkAreCopiedOnce() {
         val chunk = ByteArray(FRAMES * 5) { if (it % 5 == 3) 1 else 0 }
 
