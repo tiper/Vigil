@@ -7,7 +7,10 @@ import org.gradle.kotlin.dsl.configure
 import org.jetbrains.kotlin.gradle.ExperimentalWasmDsl
 import org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension
 
-/** Browser tests run in Karma + ChromeHeadless; skip them on machines without Chrome. */
+/**
+ * Browser tests run in Karma + ChromeHeadless; skip them on machines without Chrome. Only as they're
+ * about to run: disabling them would leave Karma out, and `kotlin-js-store` would differ by machine.
+ */
 private val hasHeadlessChrome: Boolean
     get() = System.getenv("CHROME_BIN") != null ||
         java.io.File("/Applications/Google Chrome.app").exists() ||
@@ -50,9 +53,9 @@ internal fun Project.configureKmpLibrary(js: Boolean) {
         jvm("desktop")
         iosArm64()
         iosSimulatorArm64()
-        if (js) js { browser { testTask { enabled = hasHeadlessChrome } } }
+        if (js) js { browser { testTask { onlyIf { hasHeadlessChrome } } } }
         @OptIn(ExperimentalWasmDsl::class)
-        wasmJs { browser { testTask { enabled = hasHeadlessChrome } } }
+        wasmJs { browser { testTask { onlyIf { hasHeadlessChrome } } } }
 
         compilerOptions {
             freeCompilerArgs.add("-Xexpect-actual-classes")
