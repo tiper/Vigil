@@ -39,6 +39,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.tiper.vigil.feature.viewer.resources.Res
@@ -154,6 +156,15 @@ internal class Talking(
         }
     }
 
+    /**
+     * The finger has lifted, or its touch was [takenAway], as happens when the button goes or the app does.
+     * Decided once the change is done: by then a screen that's closing has been stopped by [rememberTalking],
+     * and [small] is set. A touch taken away from an app that isn't in front sends nothing.
+     */
+    fun letGo(takenAway: Boolean, lifecycle: Lifecycle) {
+        scope.launch { stop(send = !takenAway || lifecycle.currentState == Lifecycle.State.RESUMED) }
+    }
+
     fun toggle() {
         if (recording) stop(send = true) else start()
     }
@@ -169,8 +180,8 @@ internal class Talking(
      * A Talk button has gone. From under the finger, whose lifting nobody will see now, what was said so
      * far is sent, unless the picture went [small]. Started with a key or a screen reader, it stops with
      * the last button, as there's nothing left to stop it with. Decided once the change is done, so which
-     * button went first doesn't matter, and not at all when it's the screen that goes, which takes this
-     * [scope] with it first.
+     * button went first doesn't matter, and not at all when it's the screen that goes: [rememberTalking]
+     * stops it.
      */
     fun buttonGone() {
         buttons--
@@ -185,13 +196,14 @@ internal class Talking(
 
 /** `null` where there's no microphone to talk into. */
 @Composable
-internal fun rememberTalking(talk: ViewerTalk, chrome: ChromeState): Talking? {
-    val microphone = rememberMicrophone() ?: return null
+internal fun rememberTalking(talk: ViewerTalk, chrome: ChromeState, microphone: Microphone? = rememberMicrophone()): Talking? {
+    if (microphone == null) return null
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val talking = remember(talk, microphone, chrome) { Talking(talk, microphone, chrome, haptics, scope) }
-    // Leaving the screen with it held isn't sending what was said so far.
-    DisposableEffect(talking) { onDispose { talking.stop(send = false) } }
+    // Leaving the screen or the app sends nothing. By the lifecycle, which says so before navigation takes the
+    // button away, which looks like letting go.
+    LifecycleStartEffect(talking) { onStopOrDispose { talking.stop(send = false) } }
     return talking
 }
 
@@ -226,7 +238,7 @@ internal fun TalkButton(talk: ViewerTalk, talking: Talking?, named: Boolean) {
                 },
             )
             .then(if (recording && !named) Modifier.border(3.dp, Color.White, CircleShape) else Modifier)
-            .holdToTalk(talking, description),
+            .holdToTalk(talking, LocalLifecycleOwner.current.lifecycle, description),
     ) {
         if (named) {
             NamedFace(VigilIcons.Mic, stringResource(Res.string.control_talk), on = recording, enabled = !sending)
@@ -246,23 +258,26 @@ internal fun TalkButton(talk: ViewerTalk, talking: Talking?, named: Boolean) {
 }
 
 /** Talks for as long as a finger is down. A key, or a screen reader's press, starts and the next one stops. */
-private fun Modifier.holdToTalk(talking: Talking, description: String): Modifier = this
+private fun Modifier.holdToTalk(talking: Talking, lifecycle: Lifecycle, description: String): Modifier = this
     .onKeyEvent { event ->
         val press = event.type == KeyEventType.KeyUp && (event.isOk || event.key == Key.Spacebar)
         if (press) talking.toggle()
         press
     }
     .focusable()
-    .pointerInput(talking) {
+    .pointerInput(talking, lifecycle) {
         awaitEachGesture {
             awaitFirstDown().consume()
             talking.start(held = true)
             // A finger drifts while talking, so only lifting it ends this.
+            var takenAway: Boolean
             do {
                 val event = awaitPointerEvent()
+                // Compose ends a touch that's taken away with a release that's already consumed.
+                takenAway = event.changes.all { it.isConsumed }
                 event.changes.forEach { it.consume() }
             } while (event.changes.any { it.pressed })
-            talking.stop(send = true)
+            talking.letGo(takenAway, lifecycle)
         }
     }
     .clearAndSetSemantics {
