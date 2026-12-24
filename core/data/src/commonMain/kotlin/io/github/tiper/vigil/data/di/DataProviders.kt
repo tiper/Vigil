@@ -27,6 +27,7 @@ import io.github.tiper.vigil.data.platform.platformIoDispatcher
 import io.github.tiper.vigil.data.platform.secureBytes
 import io.github.tiper.vigil.data.rtsp.rtspConnector
 import io.github.tiper.vigil.domain.lock.AppLock
+import io.github.tiper.vigil.domain.service.VideoSound
 import io.github.tiper.vigil.rtsp.RtspConnector
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.HttpTimeout
@@ -70,7 +71,8 @@ object DataProviders {
 
     @Provides
     @SingleIn(AppScope::class)
-    private fun provideMediaLibrary(context: PlatformContext, appLock: AppLock): MediaLibrary = createMediaLibrary(context, appLock::onCovered)
+    private fun provideMediaLibrary(context: PlatformContext, appLock: AppLock, videoSound: VideoSound): MediaLibrary =
+        createMediaLibrary(context, appLock::onCovered, videoSound)
 
     @Provides
     @SingleIn(AppScope::class)

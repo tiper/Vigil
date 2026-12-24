@@ -2,6 +2,7 @@ package io.github.tiper.vigil.data.media
 
 import io.github.tiper.vigil.data.PlatformContext
 import io.github.tiper.vigil.domain.model.MediaLocation
+import io.github.tiper.vigil.domain.service.VideoSound
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.cinterop.BetaInteropApi
@@ -36,13 +37,13 @@ import platform.darwin.NSObjectProtocol
 import platform.darwin.dispatch_async
 import platform.darwin.dispatch_get_main_queue
 
-internal actual fun createMediaLibrary(context: PlatformContext, onVideoClosed: () -> Unit): MediaLibrary = IosMediaLibrary(onVideoClosed)
+internal actual fun createMediaLibrary(context: PlatformContext, onVideoClosed: () -> Unit, videoSound: VideoSound): MediaLibrary = IosMediaLibrary(onVideoClosed, videoSound)
 
 /**
  * Snapshots go to Photos. Recordings go to the app's Documents folder, which the Files app shows
  * under "Vigil".
  */
-private class IosMediaLibrary(private val onVideoClosed: () -> Unit) : MediaLibrary {
+private class IosMediaLibrary(private val onVideoClosed: () -> Unit, private val videoSound: VideoSound) : MediaLibrary {
     override val supportsRecording = true
 
     @OptIn(ExperimentalForeignApi::class, BetaInteropApi::class)
@@ -74,7 +75,7 @@ private class IosMediaLibrary(private val onVideoClosed: () -> Unit) : MediaLibr
         dispatch_async(dispatch_get_main_queue()) {
             var top = UIApplication.sharedApplication.keyWindow?.rootViewController
             while (top?.presentedViewController != null) top = top?.presentedViewController
-            val player = VideoPlayer(onVideoClosed).apply { setPlayer(AVPlayer(uRL = NSURL.fileURLWithPath(path))) }
+            val player = VideoPlayer(onVideoClosed, videoSound).apply { setPlayer(AVPlayer(uRL = NSURL.fileURLWithPath(path))) }
             top?.presentViewController(player, animated = true) { player.player?.play() }
         }
         return true
@@ -109,8 +110,17 @@ private class IosMediaLibrary(private val onVideoClosed: () -> Unit) : MediaLibr
 }
 
 /** Plays one video, until it's closed or Vigil is left: coming back goes through the app lock, which can't cover this. */
-private class VideoPlayer(private val onClosed: () -> Unit) : AVPlayerViewController(nibName = null, bundle = null) {
+internal class VideoPlayer(private val onClosed: () -> Unit, private val sound: VideoSound) : AVPlayerViewController(nibName = null, bundle = null) {
     private var leaving: NSObjectProtocol? = null
+    private var hasSound = false
+
+    /** Before Vigil's own screen has gone, which is when the cameras' sound stops. */
+    override fun viewWillAppear(animated: Boolean) {
+        super.viewWillAppear(animated)
+        if (hasSound) return // A swipe to close it was let go.
+        hasSound = true
+        sound.begin()
+    }
 
     override fun viewDidAppear(animated: Boolean) {
         super.viewDidAppear(animated)
@@ -131,5 +141,7 @@ private class VideoPlayer(private val onClosed: () -> Unit) : AVPlayerViewContro
         leaving?.let(NSNotificationCenter.defaultCenter::removeObserver)
         leaving = null
         player?.pause()
+        hasSound = false
+        sound.end()
     }
 }

@@ -3,6 +3,7 @@ package io.github.tiper.vigil.data.media
 import io.github.tiper.vigil.data.PlatformContext
 import io.github.tiper.vigil.domain.model.BackgroundRecording
 import io.github.tiper.vigil.domain.model.MediaLocation
+import io.github.tiper.vigil.domain.service.VideoSound
 import kotlinx.io.RawSink
 import kotlinx.io.RawSource
 
@@ -44,5 +45,8 @@ internal interface Scratch {
     fun delete()
 }
 
-/** @param onVideoClosed called when a video that played over Vigil, where it plays in the same window, has gone. */
-internal expect fun createMediaLibrary(context: PlatformContext, onVideoClosed: () -> Unit): MediaLibrary
+/**
+ * @param onVideoClosed called when a video that played over Vigil, where it plays in the same window, has gone.
+ * @param videoSound told while that video plays.
+ */
+internal expect fun createMediaLibrary(context: PlatformContext, onVideoClosed: () -> Unit, videoSound: VideoSound): MediaLibrary

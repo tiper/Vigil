@@ -12,6 +12,7 @@ import android.provider.MediaStore
 import io.github.tiper.vigil.data.PlatformContext
 import io.github.tiper.vigil.domain.model.BackgroundRecording
 import io.github.tiper.vigil.domain.model.MediaLocation
+import io.github.tiper.vigil.domain.service.VideoSound
 import java.io.File
 import java.io.IOException
 import java.io.OutputStream
@@ -19,7 +20,7 @@ import kotlinx.io.RawSink
 import kotlinx.io.asSink
 import kotlinx.io.files.Path
 
-internal actual fun createMediaLibrary(context: PlatformContext, onVideoClosed: () -> Unit): MediaLibrary = AndroidMediaLibrary(context.applicationContext)
+internal actual fun createMediaLibrary(context: PlatformContext, onVideoClosed: () -> Unit, videoSound: VideoSound): MediaLibrary = AndroidMediaLibrary(context.applicationContext)
 
 /**
  * Pictures/Vigil and Movies/Vigil in shared storage via MediaStore, so they show up in the

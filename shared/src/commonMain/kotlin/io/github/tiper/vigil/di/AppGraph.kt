@@ -19,6 +19,7 @@ import io.github.tiper.vigil.domain.repository.SyncRepository
 import io.github.tiper.vigil.domain.service.KeyframeDecoder
 import io.github.tiper.vigil.domain.service.MinuteOfDay
 import io.github.tiper.vigil.domain.service.SoundDecoder
+import io.github.tiper.vigil.domain.service.VideoSound
 import io.github.tiper.vigil.domain.usecase.AnnounceDeviceCameraUseCase
 import io.github.tiper.vigil.domain.usecase.ObserveCamerasUseCase
 import io.github.tiper.vigil.domain.usecase.ObserveDeviceCameraUseCase
@@ -114,7 +115,11 @@ interface AppGraph : ViewModelGraph {
 
     @DependencyGraph.Factory
     fun interface Factory {
-        fun create(@Provides storageLocation: StorageLocation, @Provides platformContext: PlatformContext): AppGraph
+        fun create(
+            @Provides storageLocation: StorageLocation,
+            @Provides platformContext: PlatformContext,
+            @Provides videoSound: VideoSound,
+        ): AppGraph
     }
 }
 
@@ -124,8 +129,8 @@ interface AppGraph : ViewModelGraph {
  *
  * @param storageRoot directory for app data; a `localStorage` key prefix on the web.
  */
-internal fun buildAppGraph(storageRoot: String, context: PlatformContext): AppGraph =
-    createGraphFactory<AppGraph.Factory>().create(StorageLocation(storageRoot), context).also { graph ->
+internal fun buildAppGraph(storageRoot: String, context: PlatformContext, videoSound: VideoSound = VideoSound.Separate): AppGraph =
+    createGraphFactory<AppGraph.Factory>().create(StorageLocation(storageRoot), context, videoSound).also { graph ->
         catchCrashes(context) { trace, version, platform ->
             graph.crashes.keep(CrashReport.describe(trace, version, platform, Diagnostics.recent))
         }

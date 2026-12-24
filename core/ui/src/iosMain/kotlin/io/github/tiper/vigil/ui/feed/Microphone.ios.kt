@@ -8,9 +8,6 @@ import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.usePinned
 import platform.AVFAudio.AVAudioRecorder
 import platform.AVFAudio.AVAudioSession
-import platform.AVFAudio.AVAudioSessionCategoryOptionDefaultToSpeaker
-import platform.AVFAudio.AVAudioSessionCategoryPlayAndRecord
-import platform.AVFAudio.AVAudioSessionCategoryPlayback
 import platform.AVFAudio.AVAudioSessionRecordPermissionGranted
 import platform.AVFAudio.AVFormatIDKey
 import platform.AVFAudio.AVLinearPCMBitDepthKey
@@ -18,7 +15,6 @@ import platform.AVFAudio.AVLinearPCMIsBigEndianKey
 import platform.AVFAudio.AVLinearPCMIsFloatKey
 import platform.AVFAudio.AVNumberOfChannelsKey
 import platform.AVFAudio.AVSampleRateKey
-import platform.AVFAudio.setActive
 import platform.CoreAudioTypes.kAudioFormatLinearPCM
 import platform.Foundation.NSData
 import platform.Foundation.NSFileManager
@@ -60,9 +56,8 @@ private object IosMicrophone : Microphone {
     override fun start(): Boolean = starting.start(::record)
 
     private fun record(): AVAudioRecorder? {
-        val session = AVAudioSession.sharedInstance()
-        session.setCategory(AVAudioSessionCategoryPlayAndRecord, AVAudioSessionCategoryOptionDefaultToSpeaker, null)
-        session.setActive(true, null)
+        AudioSession.shared.begin(AudioUse.Talk)
+        AudioSession.shared.settle()
         val settings = mapOf<Any?, Any>(
             AVFormatIDKey to kAudioFormatLinearPCM,
             AVSampleRateKey to SPEAKER_CLIP.sampleRate.toDouble(),
@@ -74,7 +69,7 @@ private object IosMicrophone : Microphone {
         val recorder = AVAudioRecorder(NSURL.fileURLWithPath(path), settings, null)
         val seconds = MAX_SPEAKER_CLIP_BYTES.toDouble() / (SPEAKER_CLIP.sampleRate * 2)
         if (recorder.recordForDuration(seconds)) return recorder
-        session.setCategory(AVAudioSessionCategoryPlayback, null)
+        AudioSession.shared.end(AudioUse.Talk)
         return null
     }
 
@@ -93,7 +88,7 @@ private object IosMicrophone : Microphone {
 
     private fun AVAudioRecorder.finish() {
         stop()
-        AVAudioSession.sharedInstance().setCategory(AVAudioSessionCategoryPlayback, null)
+        AudioSession.shared.end(AudioUse.Talk)
     }
 
     private fun NSData.toByteArray(): ByteArray = ByteArray(length.toInt()).also { bytes ->

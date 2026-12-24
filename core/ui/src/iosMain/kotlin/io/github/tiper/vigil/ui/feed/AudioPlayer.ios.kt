@@ -20,9 +20,6 @@ import kotlinx.cinterop.value
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
-import platform.AVFAudio.AVAudioSession
-import platform.AVFAudio.AVAudioSessionCategoryPlayback
-import platform.AVFAudio.setActive
 import platform.AudioToolbox.AudioQueueAllocateBuffer
 import platform.AudioToolbox.AudioQueueBufferRef
 import platform.AudioToolbox.AudioQueueBufferRefVar
@@ -46,17 +43,19 @@ import platform.posix.memcpy
 @Composable
 internal actual fun PlatformAudioPlayer(audio: Flow<AudioChunk>) {
     LaunchedEffect(audio) {
-        // Plays with the ringer switch on silent too, as a video app would.
-        AVAudioSession.sharedInstance().setCategory(AVAudioSessionCategoryPlayback, null)
-        AVAudioSession.sharedInstance().setActive(true, null)
-        withContext(Dispatchers.Default) {
-            val speaker = Speaker()
-            try {
-                audio.collect(speaker::play)
-            } finally {
-                speaker.close()
-            }
-        }
+        withContext(Dispatchers.Default) { playSound(audio) }
+    }
+}
+
+/** Plays [audio] until it's cancelled, with [session] set before [speaker] starts and until it has stopped. */
+internal suspend fun playSound(audio: Flow<AudioChunk>, speaker: Speaker = Speaker(), session: AudioSession = AudioSession.shared) {
+    session.begin(AudioUse.Sound)
+    try {
+        session.awaitSettled()
+        audio.collect(speaker::play)
+    } finally {
+        speaker.close()
+        session.end(AudioUse.Sound)
     }
 }
 
