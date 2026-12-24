@@ -201,19 +201,36 @@ class OnvifServiceTest {
     }
 
     @Test
-    fun stopsWithARequestHalfArrived() {
-        val slow = CompletableFuture<Socket>()
-        val stopped = CompletableFuture.runAsync {
-            served { reply ->
-                slow.complete(halfARequest())
-                // Answered after that one connected, so by now it's been taken in.
-                assertTrue(reply(call("GetSystemDateAndTime")).startsWith("HTTP/1.1 200 OK"))
+    fun stopsWithARequestHalfArrived() = stopsWith { reply ->
+        halfARequest().also {
+            // Answered after that one connected, so by now it's been taken in.
+            assertTrue(reply(call("GetSystemDateAndTime")).startsWith("HTTP/1.1 200 OK"))
+        }
+    }
+
+    @Test
+    fun stopsWithAPictureNobodyReads() {
+        // More than the connection holds by itself, so sending it waits on whoever asked.
+        still = ByteArray(64 * 1024 * 1024)
+        stopsWith {
+            val request = getRequest(STILL_PATH, digest(get(STILL_PATH), "GET", STILL_PATH))
+            Socket("127.0.0.1", port).apply {
+                getOutputStream().write(request.encodeToByteArray())
+                // The answer has begun, and the rest stays unread.
+                assertEquals('H'.code, getInputStream().read())
             }
         }
+    }
+
+    /** Stops the service with what [open] returns still connected: well before a request's own time is up. */
+    private fun stopsWith(open: (reply: (String) -> String) -> Socket) {
+        val connected = CompletableFuture<Socket>()
+        val stopped = CompletableFuture.runAsync { served { reply -> connected.complete(open(reply)) } }
+        val socket = connected.get(TIMEOUT, TimeUnit.MILLISECONDS)
         try {
-            stopped.get(TIMEOUT, TimeUnit.MILLISECONDS)
+            stopped.get(3, TimeUnit.SECONDS)
         } finally {
-            slow.get(TIMEOUT, TimeUnit.MILLISECONDS).close()
+            socket.close()
         }
     }
 
@@ -282,7 +299,10 @@ class OnvifServiceTest {
 
     /** A plain GET, as a recorder polling a snapshot address sends. */
     private fun get(path: String, authorization: String? = null): String =
-        send("GET $path HTTP/1.1\r\nHost: 127.0.0.1\r\n${authorization?.let { "Authorization: $it\r\n" }.orEmpty()}\r\n")
+        send(getRequest(path, authorization))
+
+    private fun getRequest(path: String, authorization: String?) =
+        "GET $path HTTP/1.1\r\nHost: 127.0.0.1\r\n${authorization?.let { "Authorization: $it\r\n" }.orEmpty()}\r\n"
 
     /** A GET signed in with Digest, as a recorder does: asked once, then signed with the nonce it was given. */
     private fun signedGet(path: String, password: String = "secret"): String =

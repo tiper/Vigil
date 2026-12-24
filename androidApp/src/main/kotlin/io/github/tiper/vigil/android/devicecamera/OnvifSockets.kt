@@ -149,11 +149,7 @@ private suspend fun answerOneCall(
         "Content-Type: application/soap+xml; charset=utf-8\r\n" +
         "Content-Length: ${payload.size}\r\n" +
         "Connection: close\r\n\r\n"
-    socket.getOutputStream().apply {
-        write(header.encodeToByteArray())
-        write(payload)
-        flush()
-    }
+    socket.send(header, payload)
 }
 
 /**
@@ -338,17 +334,14 @@ private fun InterfaceAddress.sharesNetworkWith(peer: InetAddress): Boolean {
 }
 
 /** Asks for the camera's user name and password, with Digest: what recorders sign stills in with. */
-private fun sendChallenge(socket: Socket, challenge: String) {
+private suspend fun sendChallenge(socket: Socket, challenge: String) {
     val header = "HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: $challenge\r\n" +
         "Content-Length: 0\r\nConnection: close\r\n\r\n"
-    socket.getOutputStream().apply {
-        write(header.encodeToByteArray())
-        flush()
-    }
+    socket.send(header)
 }
 
 /** A JPEG back to whoever asked, or a plain 503 while the camera has nothing to show. */
-private fun sendStill(socket: Socket, jpeg: ByteArray?) {
+private suspend fun sendStill(socket: Socket, jpeg: ByteArray?) {
     val header = if (jpeg == null) {
         "HTTP/1.1 503 No picture\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
     } else {
@@ -356,9 +349,14 @@ private fun sendStill(socket: Socket, jpeg: ByteArray?) {
             // A still is of this moment; nothing should hand out an old one.
             "Cache-Control: no-store\r\nConnection: close\r\n\r\n"
     }
-    socket.getOutputStream().apply {
+    socket.send(header, jpeg)
+}
+
+/** Cancelling closes the connection: whoever asked may never read the answer, and sending it would wait for that. */
+private suspend fun Socket.send(header: String, body: ByteArray? = null) = closingOnCancel(::close) {
+    getOutputStream().apply {
         write(header.encodeToByteArray())
-        if (jpeg != null) write(jpeg)
+        if (body != null) write(body)
         flush()
     }
 }
