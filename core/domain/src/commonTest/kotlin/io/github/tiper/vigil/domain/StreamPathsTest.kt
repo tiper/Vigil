@@ -34,6 +34,12 @@ class StreamPathsTest {
     }
 
     @Test
+    fun aPathStartsAfterAPasswordWithAQuestionMark() {
+        assertEquals("/live", rtspPath("rtsp://admin:hun?ter22@camera/live"))
+        assertEquals(StreamPaths("/live"), StreamPaths.of("rtsp://admin:hun?ter22@camera/live", null, null))
+    }
+
+    @Test
     fun aSignInInTheAddressBecomesPlaceholders() {
         val query = StreamPaths.of("rtsp://192.0.2.5/videostream.cgi?user=operator&pwd=s3cr3t-pass&ch=1", null, admin)
         assertEquals("/videostream.cgi?user={user}&pwd={password}&ch=1", query?.main)
