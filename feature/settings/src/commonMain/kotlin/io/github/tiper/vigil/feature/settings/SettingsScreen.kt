@@ -29,6 +29,7 @@ import io.github.tiper.vigil.core.ui.resources.alerts_while_open
 import io.github.tiper.vigil.core.ui.resources.cancel
 import io.github.tiper.vigil.core.ui.resources.show_stream_stats
 import io.github.tiper.vigil.domain.diagnostics.copiedLog
+import io.github.tiper.vigil.domain.repository.InvalidBackupException
 import io.github.tiper.vigil.feature.settings.resources.Res
 import io.github.tiper.vigil.feature.settings.resources.about_body
 import io.github.tiper.vigil.feature.settings.resources.about_version
@@ -39,6 +40,7 @@ import io.github.tiper.vigil.feature.settings.resources.camera_list_invalid
 import io.github.tiper.vigil.feature.settings.resources.camera_list_not_saved
 import io.github.tiper.vigil.feature.settings.resources.camera_list_saved
 import io.github.tiper.vigil.feature.settings.resources.cameras_imported
+import io.github.tiper.vigil.feature.settings.resources.cameras_not_imported
 import io.github.tiper.vigil.feature.settings.resources.copy_log
 import io.github.tiper.vigil.feature.settings.resources.device_camera
 import io.github.tiper.vigil.feature.settings.resources.device_camera_body
@@ -99,12 +101,16 @@ fun SettingsScreen(
     val saved = stringResource(Res.string.camera_list_saved)
     val notSaved = stringResource(Res.string.camera_list_not_saved)
     val notAList = stringResource(Res.string.camera_list_invalid)
+    val notImported = stringResource(Res.string.cameras_not_imported)
     val save = rememberSaveTextFile { ok -> scope.launch { snackbar.showSnackbar(if (ok) saved else notSaved) } }
     val open = rememberOpenTextFile { text ->
         if (text == null) return@rememberOpenTextFile
         scope.launch {
-            val count = viewModel.restore(text)
-            snackbar.showSnackbar(if (count == null) notAList else getPluralString(Res.plurals.cameras_imported, count, count))
+            val message = viewModel.restore(text).fold(
+                onSuccess = { count -> getPluralString(Res.plurals.cameras_imported, count, count) },
+                onFailure = { if (it is InvalidBackupException) notAList else notImported },
+            )
+            snackbar.showSnackbar(message)
         }
     }
     @Suppress("DEPRECATION")

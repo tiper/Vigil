@@ -123,10 +123,9 @@ class SettingsViewModel(
     /** Every camera, as a file's text. */
     suspend fun backup(): String = exportCameras()
 
-    /** Adds the cameras in a file; `null` if it isn't a camera list. */
-    suspend fun restore(backup: String): Int? = try {
-        importCameras(backup)
-    } catch (e: InvalidBackupException) {
-        null
+    /** Adds the cameras in a file. @return how many, or an [InvalidBackupException] if it isn't a camera list. */
+    suspend fun restore(backup: String): Result<Int> = catching { importCameras(backup) }.onFailure {
+        // What's wrong with a file isn't logged, as it can quote the file, sign-ins included.
+        if (it !is InvalidBackupException) Diagnostics.problem(it, "ui")
     }
 }
