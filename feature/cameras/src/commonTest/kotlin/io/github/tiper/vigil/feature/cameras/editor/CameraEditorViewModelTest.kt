@@ -313,13 +313,12 @@ class CameraEditorViewModelTest {
 
     @Test
     fun aChosenStreamOnAnotherHostStaysWithItsCamera() = runTest {
-        // As when a camera names itself by an address other than the one it's reached at.
+        // The host in use is the address typed, whatever host the stream chosen is on.
         onvif.device = device
         val editor = editor()
         editor.updateForm { it.copy(address = "camera.example") }
         editor.detect()
         advanceUntilIdle()
-        editor.updateForm { it.copy(name = "Porch") }
         editor.selectStream(found(editor).single { it.isSubStream })
         assertEquals("rtsp://192.168.1.20/sub", editor.state.value.form.url)
         assertEquals("sub", editor.state.value.onvif?.profileToken)
