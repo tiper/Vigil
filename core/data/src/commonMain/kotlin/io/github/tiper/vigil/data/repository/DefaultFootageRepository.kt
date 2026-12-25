@@ -139,7 +139,7 @@ internal class DefaultFootageRepository(
         }
     }
 
-    override suspend fun freeSpace(): Long = withContext(io) { library.freeSpace() }
+    override suspend fun freeSpace(): Long = withContext(io) { library.freeSpace(root.toString()) }
 
     /** Reads what's on disk, once. */
     private suspend fun load() {
