@@ -68,8 +68,7 @@ internal class PresetQuestions {
 
 /** Starts afresh when [camera] gets another address or sign-in, as what was being asked was about the one before. */
 @Composable
-internal fun rememberPresetQuestions(camera: Camera?): PresetQuestions =
-    remember(camera?.onvif, camera?.webPtz, camera?.credentials) { PresetQuestions() }
+internal fun rememberPresetQuestions(camera: Camera?): PresetQuestions = remember(camera?.ptzTarget) { PresetQuestions() }
 
 /** The camera's saved positions, to turn it to one and, where the camera allows, to keep new ones. */
 @Composable
