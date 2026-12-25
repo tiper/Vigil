@@ -107,11 +107,15 @@ class FakeRtspProbe : RtspProbeRepository {
 
 /** Web controls that answer with [found] once a search [takes] its time, or that fail to answer while [failing]. */
 class FakeWebPtz(var found: WebPtz? = null, var failing: Boolean = false, var takes: Duration = Duration.ZERO) : WebPtzRepository {
+    /** Every host searched. */
+    val searched = mutableListOf<String>()
+
     override suspend fun move(ptz: WebPtz, credentials: Credentials?, velocity: PtzVelocity) = error("Not used")
     override suspend fun stop(ptz: WebPtz, credentials: Credentials?) = error("Not used")
     override suspend fun presets(ptz: WebPtz, credentials: Credentials?): List<PtzPreset> = error("Not used")
     override suspend fun goToPreset(ptz: WebPtz, credentials: Credentials?, preset: PtzPreset) = error("Not used")
     override suspend fun find(host: String, port: Int?, secure: Boolean, credentials: Credentials?): WebPtz? {
+        searched += host
         delay(takes)
         return if (failing) error("No network") else found
     }
