@@ -91,11 +91,8 @@ internal class CameraRecords(private val json: Json) {
      * path or query stays: cut there, two cameras would lose their hosts and pass for one.
      */
     private fun stream(url: String): String {
-        val address = splitCredentials(url).first.let { if ('?' in it || '#' in it) it else it.trimEnd('/') }
-        val scheme = address.substringBefore("://", "").lowercase()
-        val rest = address.substringAfter("://")
-        val host = rest.takeWhile { it !in "/?#" }
-        return "$scheme://${host.lowercase()}${rest.removePrefix(host)}"
+        val (host, path, query) = ADDRESS.matchEntire(splitCredentials(url).first)!!.destructured
+        return host.lowercase() + path.trimEnd('/') + query
     }
 
     fun key(id: String) = CAMERA + id
@@ -103,5 +100,8 @@ internal class CameraRecords(private val json: Json) {
     private companion object {
         const val ORDER = "order"
         const val CAMERA = "camera/"
+
+        /** An address's scheme and host, its path, and its query or fragment. */
+        val ADDRESS = Regex("""((?:[^/?#]*://)?[^/?#]*)([^?#]*)([\s\S]*)""")
     }
 }

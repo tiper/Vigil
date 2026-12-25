@@ -117,6 +117,18 @@ class CameraSyncTest {
     }
 
     @Test
+    fun aPathsClosingSlashDoesntCountBeforeAQuery() = runTest {
+        repository.apply(
+            listOf(
+                record(camera(FIRST, "http://192.0.2.5/x?channel=a"), "phone"),
+                record(camera(SECOND, "http://192.0.2.5/x/?channel=a"), "phone"),
+            ),
+        )
+
+        assertEquals(listOf(FIRST), repository.observeCameras().first().map { it.id.value })
+    }
+
+    @Test
     fun aCopyIsKnownWhateverItsSignInAndItsHostsCase() = runTest {
         repository.apply(
             listOf(
