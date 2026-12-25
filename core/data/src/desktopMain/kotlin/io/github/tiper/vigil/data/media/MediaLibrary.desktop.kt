@@ -48,9 +48,11 @@ private class DesktopMediaLibrary : MediaLibrary {
     override fun findVideo(fileName: String, bytes: Long): MediaLocation? =
         if (hasFile(videos, fileName, bytes)) MediaLocation.Folder(videos.toString()) else null
 
-    override fun freeSpace(): Long = File(home).usableSpace
+    override fun freeSpace(): Long = freeSpace(videos.toString())
 
-    override fun freeSpace(directory: String): Long = File(directory).usableSpace
+    /** Asks the nearest folder there is: a missing one, or a link to a disk that's gone, would have no space at all. */
+    override fun freeSpace(directory: String): Long =
+        generateSequence(File(directory).absoluteFile, File::getParentFile).firstOrNull(File::exists)?.usableSpace ?: 0
 
     /** Held until this Vigil ends, however it does: the system lets go of it. */
     private var using: FileLock? = null

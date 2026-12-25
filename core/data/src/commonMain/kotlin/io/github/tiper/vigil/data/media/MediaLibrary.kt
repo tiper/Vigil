@@ -29,7 +29,7 @@ internal interface MediaLibrary {
     /** The file at [path], for a recording in progress. */
     fun createScratch(path: Path): Scratch = FileScratch(path)
 
-    /** Bytes free where recordings are kept. */
+    /** Bytes free where [saveVideo] puts videos. Android answers for Vigil's cache, normally on the same disk. */
     fun freeSpace(): Long
 
     /** Bytes free where [directory] is, among Vigil's own files, which can be another disk. */
