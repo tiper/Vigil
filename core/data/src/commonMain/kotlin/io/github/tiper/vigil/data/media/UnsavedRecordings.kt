@@ -145,7 +145,7 @@ internal class UnsavedRecordings(
         kept.update { it - id }
     }
 
-    /** Not once [delete] has begun, even if it couldn't finish. */
+    /** Whether it has its header: not while it's being recorded, nor once [delete] has taken that. */
     private fun canBeSaved(id: String) = SystemFileSystem.exists(file(id, HEADER))
 
     private fun file(id: String, extension: String) = Path(root, id + extension)
