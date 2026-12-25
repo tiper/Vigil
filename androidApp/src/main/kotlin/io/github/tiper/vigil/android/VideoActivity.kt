@@ -4,11 +4,15 @@ import android.content.Intent
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.lifecycle.lifecycleScope
 import io.github.tiper.vigil.ui.feed.SavedVideo
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 /**
  * Plays one saved video, full screen. It ends when Vigil is left, so that coming back goes through
@@ -20,10 +24,19 @@ class VideoActivity : ComponentActivity() {
         // Light icons, over black whatever the phone's theme.
         enableEdgeToEdge(SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT))
         super.onCreate(savedInstanceState)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) setRecentsScreenshotEnabled(false)
+        hidePreview()
         val video = intent.data ?: return finish()
         // A file in Vigil's own folder, before Android 10, has no address to hand to another app.
         setContent { SavedVideo(video, onBack = ::finish, onOpenElsewhere = ::openElsewhere.takeIf { video.scheme == "content" }) }
+    }
+
+    /** The app switcher mustn't show a video the app lock is hiding. */
+    private fun hidePreview() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) return setRecentsScreenshotEnabled(false)
+        // Older Android has only this, which stops screenshots of the video too, so it waits for the lock to be on.
+        lifecycleScope.launch {
+            if ((application as VigilApplication).graph.appLock.isEnabled.first()) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
     }
 
     private fun openElsewhere() {
