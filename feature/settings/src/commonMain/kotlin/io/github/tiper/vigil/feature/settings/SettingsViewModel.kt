@@ -7,6 +7,7 @@ import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metrox.viewmodel.ViewModelKey
 import io.github.tiper.vigil.domain.catching
+import io.github.tiper.vigil.domain.diagnostics.Diagnostics
 import io.github.tiper.vigil.domain.lock.AppLock
 import io.github.tiper.vigil.domain.model.FootageRetention
 import io.github.tiper.vigil.domain.model.QuietHours
@@ -112,8 +113,8 @@ class SettingsViewModel(
         _retentionToConfirm.value = null
     }
 
-    /** Deletes everything this device recorded by itself, and the recordings that couldn't be saved. */
-    suspend fun deleteFootage() = deleteFootage.all()
+    /** Deletes everything this device recorded by itself, and the recordings that couldn't be saved. @return whether all of it went. */
+    suspend fun deleteFootage(): Boolean = catching { deleteFootage.all() }.onFailure { Diagnostics.problem(it, "ui") }.isSuccess
 
     fun quietHours(hours: QuietHours?) {
         launchCatching { setQuietHours(hours) }

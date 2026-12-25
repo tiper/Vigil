@@ -91,8 +91,9 @@ class DeleteFootageUseCase(private val footage: FootageRepository, private val u
     suspend operator fun invoke(camera: CameraId) = footage.deleteAll(camera)
 
     suspend fun all() {
-        footage.delete(footage.observeSegments().first())
+        val deleted = catching { footage.delete(footage.observeSegments().first()) }
         unsaved.deleteAll()
+        deleted.getOrThrow()
     }
 }
 

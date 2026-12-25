@@ -263,6 +263,22 @@ class FootageRecorderTest {
         assertEquals(emptyList(), footage.tapes, "nothing to delete, so nothing is recorded")
     }
 
+    @Test
+    fun footageThatCannotBeDeletedMakesWayForTheNextOldest() = runTest {
+        val old = FootageSegment(camera.id, epoch - 1_000.seconds, 120.seconds, 900_000_000)
+        val stuck = FootageSegment(camera.id, epoch - 2_000.seconds, 120.seconds, 900_000_000)
+        footage.segments.value = listOf(stuck, old)
+        footage.stuck = stuck
+        footage.free = 100_000_000
+        recorder(RecordingMode.Always)
+        send(0)
+        assertEquals(listOf(old), footage.deleted)
+        assertEquals(1, footage.tapes.size)
+
+        send(120)
+        assertEquals(2, footage.tapes.size, "nor does it interrupt what's recorded next")
+    }
+
     private fun FakeFootage.seconds() = tapes.flatMap { tape -> tape.items.map { (tape.start + it.at - epoch).inWholeSeconds.toInt() } }
 
     @Test
@@ -302,13 +318,20 @@ class FootageRecorderTest {
         val deleted = mutableListOf<FootageSegment>()
         var free = Long.MAX_VALUE
 
+        /** One that can't be deleted. */
+        var stuck: FootageSegment? = null
+
         override val isSupported = true
         override val background = BackgroundRecording.WhileRunning
         override fun observeSegments(): Flow<List<FootageSegment>> = segments
         override suspend fun record(cameraId: CameraId, start: Instant): FootageWriter = Tape(start).also { tapes += it }
         override fun read(segment: FootageSegment, from: Duration): Flow<FootageItem> = emptyFlow()
         override suspend fun delete(segments: List<FootageSegment>) {
-            deleted += segments
+            val gone = segments - setOfNotNull(stuck)
+            deleted += gone
+            if (free != Long.MAX_VALUE) free += gone.sumOf { it.bytes }
+            this.segments.update { it - gone.toSet() }
+            check(gone.size == segments.size) { "In use" }
         }
 
         override suspend fun deleteAll(cameraId: CameraId) = Unit

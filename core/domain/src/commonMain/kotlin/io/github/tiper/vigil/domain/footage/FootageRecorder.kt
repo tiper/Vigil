@@ -241,9 +241,13 @@ class FootageRecorder(
 
     private suspend fun prune() = pruning.withLock {
         val retention = settings.observeViewSettings().first().retention
-        val shortBy = (MIN_FREE_BYTES - footage.freeSpace()).coerceAtLeast(0)
-        val expired = retention.expired(footage.observeSegments().first(), now(), shortBy)
-        if (expired.isNotEmpty()) footage.delete(expired)
+        var segments = footage.observeSegments().first()
+        do {
+            val shortBy = (MIN_FREE_BYTES - footage.freeSpace()).coerceAtLeast(0)
+            val expired = retention.expired(segments, now(), shortBy)
+            // Where some can't be deleted, the next oldest may still have to go, and recording goes on.
+            segments -= expired.toSet()
+        } while (expired.isNotEmpty() && catching { footage.delete(expired) }.isFailure)
     }
 
     internal companion object {
