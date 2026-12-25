@@ -168,6 +168,25 @@ class AudioSessionTest {
         assertNotNull(session.stretch)
     }
 
+    /** Talk hears of an interruption and stops at once, maybe on another thread than the one that says it. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun knowsOfAnInterruptionBeforeTalkStopsForIt() = runTest {
+        session.begin(Sound)
+        session.begin(Talk)
+        session.end(Sound)
+        session.settle()
+        written.clear()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            session.interruptions.collect {
+                session.end(Talk)
+                session.begin(Sound)
+            }
+        }
+        notifications.interrupt()
+        assertEquals(emptyList(), applied())
+    }
+
     @Test
     fun pictureInPictureWaitsForTheInterruptionsEndToo() {
         session.begin(PictureInPicture)

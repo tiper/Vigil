@@ -113,8 +113,9 @@ internal class AudioSession(
         if (value(AVAudioSessionInterruptionTypeKey) == AVAudioSessionInterruptionTypeBegan) {
             // Before iOS 16, being suspended counts as one, and Vigil hears of it only once it's back, maybe playing again.
             if (value(AVAudioSessionInterruptionReasonKey) == AVAudioSessionInterruptionReasonAppWasSuspended) return
-            _interruptions.tryEmit(Unit)
+            // First, so that whatever stops on hearing of it finds the session interrupted.
             dispatch_async(writes) { stretch = null }
+            _interruptions.tryEmit(Unit)
         } else if ((value(AVAudioSessionInterruptionOptionKey) ?: 0uL) and AVAudioSessionInterruptionOptionShouldResume != 0uL) {
             dispatch_async(writes) { resume() }
         }
