@@ -8,6 +8,7 @@ import io.github.tiper.vigil.domain.model.PictureOrientation
 import io.github.tiper.vigil.domain.repository.Recording
 import io.github.tiper.vigil.domain.repository.RecordingKeptException
 import io.github.tiper.vigil.domain.repository.UnsavedRecordingRepository.Retried
+import io.github.tiper.vigil.domain.service.VideoSound
 import java.io.File
 import kotlin.io.path.createTempDirectory
 import kotlin.test.AfterTest
@@ -44,7 +45,7 @@ class UnsavedRecordingsTest {
     private val library = Library()
 
     /** Kept, as Vigil keeps its own: the lock goes with it. */
-    private val computer = createMediaLibrary(object : PlatformContext() {}) {}
+    private val computer = createMediaLibrary(object : PlatformContext() {}, onVideoClosed = {}, VideoSound.Separate)
 
     @AfterTest
     fun cleanUp() {
@@ -298,7 +299,7 @@ class UnsavedRecordingsTest {
     fun aComputerFindsASavedVideo() = runTest {
         val home = System.setProperty("user.home", folder.path)
         val library = try {
-            createMediaLibrary(object : PlatformContext() {}) {}
+            createMediaLibrary(object : PlatformContext() {}, onVideoClosed = {}, VideoSound.Separate)
         } finally {
             System.setProperty("user.home", home)
         }
@@ -368,7 +369,7 @@ class UnsavedRecordingsTest {
 /** Says whether it's alone in a folder, from a process of its own. */
 internal object AnotherVigil {
     @JvmStatic
-    fun main(args: Array<String>) = println(if (isAlone(createMediaLibrary(object : PlatformContext() {}) {}, args.single())) "alone" else "not alone")
+    fun main(args: Array<String>) = println(if (isAlone(createMediaLibrary(object : PlatformContext() {}, onVideoClosed = {}, VideoSound.Separate), args.single())) "alone" else "not alone")
 
     fun isAlone(library: MediaLibrary, folder: String): Boolean {
         var alone = false
