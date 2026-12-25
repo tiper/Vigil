@@ -157,26 +157,26 @@ class CameraEditorViewModel(
 
     /** While adding, another host in the address in use is another camera: what came with the first one goes. */
     private fun CameraEditorUiState.forgettingTheCameraBefore(before: CameraEditorUiState): CameraEditorUiState {
-        if (!isNew || host.equals(before.host, ignoreCase = true)) return this
+        if (!isNew || host == before.host) return this
         findingWebControls?.cancel()
         return copy(
             form = form.copy(
                 // Back at the first address, the full one typed for another camera goes too.
                 url = form.url.takeIf { isAdvanced }.orEmpty(),
-                previewUrl = form.previewUrl.takeUnless { hostAndPort(it).first.equals(before.host, ignoreCase = true) }.orEmpty(),
+                previewUrl = form.previewUrl.takeUnless { hostOf(it) == before.host }.orEmpty(),
                 webPtz = null,
             ),
             suggestedName = null,
-            detection = null,
-            selectedStream = null,
-            onvif = null,
-            unfound = emptySet(),
             webPtzSearch = null,
-        )
+        ).withoutWhatWasFound()
     }
 
+    /** Without what the search found: it belongs to the address and sign-in it was made with. */
+    private fun CameraEditorUiState.withoutWhatWasFound(): CameraEditorUiState =
+        copy(detection = null, selectedStream = null, onvif = null, unfound = emptySet())
+
     /** The host of the address in use: the one typed to find the camera, or the full one where that's edited or the only one. */
-    private val CameraEditorUiState.host: String get() = hostAndPort(if (isAdvanced || form.address.isBlank()) form.url else form.address).first
+    private val CameraEditorUiState.host: String get() = hostOf(if (isAdvanced || form.address.isBlank()) form.url else form.address)
 
     /** Recording on motion where motion can't be spotted, after a change of protocol or address, stops. */
     private fun CameraEditorUiState.recordingWhatItCan(): CameraEditorUiState =
@@ -198,11 +198,7 @@ class CameraEditorViewModel(
                     errors = emptySet(),
                     isDetecting = false,
                     trying = null,
-                    detection = null,
-                    selectedStream = null,
-                    onvif = null,
-                    unfound = emptySet(),
-                )
+                ).withoutWhatWasFound()
             }
         }
     }
@@ -223,12 +219,8 @@ class CameraEditorViewModel(
             it.copy(
                 form = it.form.copy(url = "", previewUrl = ""),
                 suggestedName = null,
-                detection = null,
-                selectedStream = null,
-                onvif = null,
-                unfound = emptySet(),
                 errors = emptySet(),
-            )
+            ).withoutWhatWasFound()
         }
     }
 
@@ -304,7 +296,7 @@ class CameraEditorViewModel(
 
     /** The ONVIF address the scan [found], unless another host was typed since: that's another camera, not to be sent this one's sign-in. */
     private val CameraForm.foundDeviceService: String?
-        get() = found?.takeIf { it.isOnvif && it.host.equals(hostAndPort(address).first, ignoreCase = true) }?.url
+        get() = found?.takeIf { it.isOnvif && hostOf(it.url) == hostOf(address) }?.url
 
     /**
      * For a stream detection couldn't find, typed into the field left for it: picks the protocol
@@ -463,7 +455,7 @@ class CameraEditorViewModel(
 
     /** Where the camera is: the address typed to find it, which may say it's on HTTPS, or its stream's where that's another host. */
     private val CameraEditorUiState.cameraAddress: String
-        get() = form.address.takeIf { it.isNotBlank() && hostAndPort(it).first.equals(host, ignoreCase = true) } ?: form.url
+        get() = form.address.takeIf { it.isNotBlank() && hostOf(it) == host } ?: form.url
 
     fun delete() {
         val id = cameraId ?: return
@@ -553,6 +545,9 @@ class CameraEditorViewModel(
         fun create(cameraId: CameraId?, found: DiscoveredDevice?): CameraEditorViewModel
     }
 }
+
+/** The host in [address], to compare: its case doesn't count. */
+private fun hostOf(address: String): String = hostAndPort(address).first.lowercase()
 
 /** Longer than people pause while typing a password, so the camera is only asked once they're done. */
 private val SIGN_IN_PAUSE = 3.seconds
