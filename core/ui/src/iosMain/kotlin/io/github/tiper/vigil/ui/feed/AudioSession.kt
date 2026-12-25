@@ -16,15 +16,17 @@ import platform.AVFAudio.AVAudioSessionCategoryPlayback
 import platform.AVFAudio.AVAudioSessionInterruptionNotification
 import platform.AVFAudio.AVAudioSessionInterruptionOptionKey
 import platform.AVFAudio.AVAudioSessionInterruptionOptionShouldResume
+import platform.AVFAudio.AVAudioSessionInterruptionReasonAppWasSuspended
+import platform.AVFAudio.AVAudioSessionInterruptionReasonKey
 import platform.AVFAudio.AVAudioSessionInterruptionTypeBegan
 import platform.AVFAudio.AVAudioSessionInterruptionTypeKey
-import platform.AVFAudio.AVAudioSessionInterruptionWasSuspendedKey
 import platform.AVFAudio.AVAudioSessionModeDefault
 import platform.AVFAudio.AVAudioSessionModeMoviePlayback
 import platform.AVFAudio.AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation
 import platform.AVFAudio.setActive
 import platform.Foundation.NSNotificationCenter
 import platform.Foundation.NSNumber
+import platform.UIKit.UIApplicationWillEnterForegroundNotification
 import platform.darwin.dispatch_async
 import platform.darwin.dispatch_queue_create
 import platform.darwin.dispatch_sync
@@ -45,7 +47,8 @@ internal data class AudioSetting(val category: String?, val mode: String?, val o
  * `null` to give the session up.
  *
  * The system can take the session away, for a call, an alarm or Siri. It's set again once that's over, if
- * the system says that sound should resume, or when something new begins.
+ * the system says that sound should resume, when the user comes back to Vigil, or when something new
+ * begins: the system doesn't promise to say that it's over.
  */
 @OptIn(ExperimentalForeignApi::class)
 internal class AudioSession(
@@ -70,19 +73,31 @@ internal class AudioSession(
     var stretch: Any? = Any()
         private set
 
+    /** Sound was turned off for Talk. If an interruption stops Talk, that sound coming back isn't the user asking for it. */
+    private var soundWaits = false
+
     init {
         notifications.addObserverForName(AVAudioSessionInterruptionNotification, null, null) { notification ->
             interruptionChanged(notification?.userInfo.orEmpty())
+        }
+        notifications.addObserverForName(UIApplicationWillEnterForegroundNotification, null, null) {
+            dispatch_async(writes) { if (stretch == null) resume() }
         }
     }
 
     fun begin(use: AudioUse) = change {
         uses += use
-        // The system doesn't promise to say that an interruption is over.
-        if (stretch == null) stretch = Any()
+        if (stretch == null && !(use == AudioUse.Sound && soundWaits)) stretch = Any()
     }
 
-    fun end(use: AudioUse) = change { uses -= use }
+    fun end(use: AudioUse) = change {
+        uses -= use
+        when (use) {
+            AudioUse.Sound -> soundWaits = AudioUse.Talk in uses
+            AudioUse.Talk -> if (stretch != null) soundWaits = false
+            AudioUse.PictureInPicture -> Unit
+        }
+    }
 
     /** Waits until every change so far has reached the system, as a recorder needs its category first. */
     fun settle() = dispatch_sync(writes) {}
@@ -92,24 +107,25 @@ internal class AudioSession(
 
     private fun change(update: () -> Unit) = dispatch_async(writes) {
         update()
-        write(setting())
+        // During an interruption the session is only given up, and not while sound may be about to come back to it.
+        if (stretch != null || (uses.isEmpty() && !soundWaits)) write(setting())
     }
 
     private fun interruptionChanged(info: Map<Any?, *>) {
         fun value(key: String?) = (info[key] as? NSNumber)?.unsignedLongValue
         if (value(AVAudioSessionInterruptionTypeKey) == AVAudioSessionInterruptionTypeBegan) {
             // Before iOS 16, being suspended counts as one, and Vigil hears of it only once it's back, maybe playing again.
-            if (value(AVAudioSessionInterruptionWasSuspendedKey) == 1uL) return
+            if (value(AVAudioSessionInterruptionReasonKey) == AVAudioSessionInterruptionReasonAppWasSuspended) return
             _interruptions.tryEmit(Unit)
             dispatch_async(writes) { stretch = null }
-        } else if (value(AVAudioSessionInterruptionOptionKey) == AVAudioSessionInterruptionOptionShouldResume) {
+        } else if ((value(AVAudioSessionInterruptionOptionKey) ?: 0uL) and AVAudioSessionInterruptionOptionShouldResume != 0uL) {
             dispatch_async(writes) { resume() }
         }
     }
 
     private fun resume() {
-        if (uses.isEmpty()) return
-        write(setting())
+        if (uses.isNotEmpty() || soundWaits) write(setting())
+        soundWaits = false
         stretch = Any()
     }
 

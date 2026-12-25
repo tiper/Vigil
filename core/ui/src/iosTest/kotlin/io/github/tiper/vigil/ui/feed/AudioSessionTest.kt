@@ -22,13 +22,16 @@ import platform.AVFAudio.AVAudioSessionCategoryPlayback
 import platform.AVFAudio.AVAudioSessionInterruptionNotification
 import platform.AVFAudio.AVAudioSessionInterruptionOptionKey
 import platform.AVFAudio.AVAudioSessionInterruptionOptionShouldResume
+import platform.AVFAudio.AVAudioSessionInterruptionReasonAppWasSuspended
+import platform.AVFAudio.AVAudioSessionInterruptionReasonDefault
+import platform.AVFAudio.AVAudioSessionInterruptionReasonKey
 import platform.AVFAudio.AVAudioSessionInterruptionTypeBegan
 import platform.AVFAudio.AVAudioSessionInterruptionTypeEnded
 import platform.AVFAudio.AVAudioSessionInterruptionTypeKey
-import platform.AVFAudio.AVAudioSessionInterruptionWasSuspendedKey
 import platform.AVFAudio.AVAudioSessionModeDefault
 import platform.AVFAudio.AVAudioSessionModeMoviePlayback
 import platform.Foundation.NSNotificationCenter
+import platform.UIKit.UIApplicationWillEnterForegroundNotification
 
 class AudioSessionTest {
     private val written = mutableListOf<AudioSetting?>()
@@ -146,6 +149,103 @@ class AudioSessionTest {
         assertNotSame(during, session.stretch)
     }
 
+    /** Camera sound that Talk had turned off, coming back as an alarm stops Talk: it mustn't cut into the alarm. */
+    @Test
+    fun soundBackFromAnInterruptedTalkWaitsForTheInterruptionsEnd() {
+        interruptTalkOverSound()
+        assertEquals(emptyList(), applied())
+        assertNull(session.stretch)
+
+        notifications.endInterruption(resume = true)
+        assertEquals(listOf<AudioSetting?>(playback), applied())
+        assertNotNull(session.stretch)
+    }
+
+    @Test
+    fun pictureInPictureWaitsForTheInterruptionsEndToo() {
+        session.begin(PictureInPicture)
+        interruptTalkOverSound()
+        assertEquals(emptyList(), applied())
+
+        notifications.endInterruption(resume = true)
+        assertEquals(listOf<AudioSetting?>(soundInPictureInPicture), applied())
+    }
+
+    /** iOS doesn't promise to say that the interruption is over, and the user has asked for sound. */
+    @Test
+    fun soundTurnedOffAndOnAfterAnInterruptedTalkStartsAtOnce() {
+        interruptTalkOverSound()
+        session.end(Sound)
+        session.begin(Sound)
+        assertEquals(playback, applied().last())
+        assertNotNull(session.stretch)
+    }
+
+    @Test
+    fun soundThatWasOffBeforeAnInterruptedTalkStartsAtOnce() {
+        session.begin(Talk)
+        notifications.interrupt()
+        session.end(Talk)
+        session.begin(Sound)
+        assertEquals(playback, applied().last())
+        assertNotNull(session.stretch)
+    }
+
+    /** What waited for one interruption has nothing to do with the next. */
+    @Test
+    fun soundTurnedOnAtOnceAfterATalkThatWasntInterrupted() {
+        session.begin(Talk)
+        session.end(Sound)
+        session.end(Talk)
+        notifications.interrupt()
+        session.begin(Sound)
+        assertEquals(playback, applied().last())
+    }
+
+    /** The camera was left during the alarm: other apps are told once it's over, as Talk had stopped their sound. */
+    @Test
+    fun givesTheSessionUpAfterAnInterruptedTalkWhoseSoundNeverCameBack() {
+        session.begin(Sound)
+        session.begin(Talk)
+        session.end(Sound)
+        notifications.interrupt()
+        session.end(Talk)
+        assertEquals(talk, applied().last())
+        notifications.endInterruption(resume = true)
+        assertNull(applied().last())
+    }
+
+    @Test
+    fun comingBackToVigilStartsWhatAnInterruptionStopped() {
+        session.begin(PictureInPicture)
+        interruptTalkOverSound()
+        notifications.postNotificationName(UIApplicationWillEnterForegroundNotification, null)
+        assertEquals(listOf<AudioSetting?>(soundInPictureInPicture), applied())
+        assertNotNull(session.stretch)
+    }
+
+    @Test
+    fun comingBackToVigilWithoutAnInterruptionChangesNothing() {
+        session.begin(Sound)
+        session.settle()
+        val before = session.stretch
+        notifications.postNotificationName(UIApplicationWillEnterForegroundNotification, null)
+        assertEquals(listOf<AudioSetting?>(playback), applied())
+        assertSame(before, session.stretch)
+    }
+
+    /** Camera sound on, Talk held, an interruption that stops it, and the sound coming back; [written] is what followed. */
+    private fun interruptTalkOverSound() {
+        session.begin(Sound)
+        session.begin(Talk)
+        session.end(Sound)
+        session.settle()
+        written.clear()
+        notifications.interrupt()
+        session.end(Talk)
+        session.begin(Sound)
+    }
+
     @Test
     fun anInterruptionWithNothingInUseTakesNoSession() {
         notifications.interrupt()
@@ -198,7 +298,10 @@ class AudioSessionTest {
 internal fun NSNotificationCenter.interrupt(suspended: Boolean = false) = postNotificationName(
     AVAudioSessionInterruptionNotification,
     null,
-    mapOf(AVAudioSessionInterruptionTypeKey to AVAudioSessionInterruptionTypeBegan, AVAudioSessionInterruptionWasSuspendedKey to suspended),
+    mapOf(
+        AVAudioSessionInterruptionTypeKey to AVAudioSessionInterruptionTypeBegan,
+        AVAudioSessionInterruptionReasonKey to if (suspended) AVAudioSessionInterruptionReasonAppWasSuspended else AVAudioSessionInterruptionReasonDefault,
+    ),
 )
 
 internal fun NSNotificationCenter.endInterruption(resume: Boolean) = postNotificationName(
