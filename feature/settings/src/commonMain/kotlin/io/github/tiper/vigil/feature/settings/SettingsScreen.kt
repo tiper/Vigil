@@ -46,6 +46,7 @@ import io.github.tiper.vigil.feature.settings.resources.export
 import io.github.tiper.vigil.feature.settings.resources.export_cameras
 import io.github.tiper.vigil.feature.settings.resources.export_cameras_body
 import io.github.tiper.vigil.feature.settings.resources.footage_deleted
+import io.github.tiper.vigil.feature.settings.resources.footage_not_deleted
 import io.github.tiper.vigil.feature.settings.resources.import_action
 import io.github.tiper.vigil.feature.settings.resources.import_cameras
 import io.github.tiper.vigil.feature.settings.resources.import_cameras_body
@@ -169,14 +170,12 @@ fun SettingsScreen(
                 state.footage?.let { footage ->
                     SectionHeader(stringResource(Res.string.section_recordings), Modifier.padding(top = 20.dp))
                     val deleted = stringResource(Res.string.footage_deleted)
+                    val notDeleted = stringResource(Res.string.footage_not_deleted)
                     FootageRows(
                         footage,
                         viewModel,
                         onDeleteAll = {
-                            scope.launch {
-                                viewModel.deleteFootage()
-                                snackbar.showSnackbar(deleted)
-                            }
+                            scope.launch { snackbar.showSnackbar(if (viewModel.deleteFootage()) deleted else notDeleted) }
                         },
                     )
                 }

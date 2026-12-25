@@ -241,7 +241,7 @@ fun CameraViewerScreen(
     // Nothing said goes out from the small window, which has no Talk button.
     SideEffect { talking?.small = inPictureInPicture }
     val snackbarHostState = rememberViewerMessages(viewModel, talking?.microphone, notifications)
-    val presetQuestions = remember { PresetQuestions() }
+    val presetQuestions = rememberPresetQuestions(camera)
     if (!inPictureInPicture) PresetDialogs(viewModel.ptz, presetQuestions, chrome)
     val canSavePresets = camera?.let(viewModel.ptz::canSavePresets) == true
 

@@ -32,6 +32,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.tiper.vigil.core.ui.resources.Res as CoreRes
 import io.github.tiper.vigil.core.ui.resources.cancel
+import io.github.tiper.vigil.domain.model.Camera
 import io.github.tiper.vigil.domain.model.PtzPreset
 import io.github.tiper.vigil.feature.viewer.resources.Res
 import io.github.tiper.vigil.feature.viewer.resources.ptz_home
@@ -65,6 +66,10 @@ internal class PresetQuestions {
     var deleting by mutableStateOf<PtzPreset?>(null)
 }
 
+/** Starts afresh when [camera] gets another address or sign-in, as what was being asked was about the one before. */
+@Composable
+internal fun rememberPresetQuestions(camera: Camera?): PresetQuestions = remember(camera?.ptzTarget) { PresetQuestions() }
+
 /** The camera's saved positions, to turn it to one and, where the camera allows, to keep new ones. */
 @Composable
 internal fun PresetsMenu(
@@ -76,7 +81,8 @@ internal fun PresetsMenu(
 ) {
     val presets by ptz.presets.collectAsStateWithLifecycle()
     if (presets.isEmpty() && !canSave) return
-    var open by remember { mutableStateOf(false) }
+    // Closes when the questions start afresh, as what's in it acts on the camera shown.
+    var open by remember(questions) { mutableStateOf(false) }
     chrome.HoldWhile(open)
     Box {
         button { open = true }

@@ -56,4 +56,10 @@ class UrlCredentialsTest {
         assertEquals("192.0.2.5 1" to "192.0.2.5", named.name to named.group)
         assertEquals("admin" to "hunter22", named.username to named.password)
     }
+
+    @Test
+    fun aNameThatKeptAQuerysPasswordLosesIt() {
+        val named = camera.copy(name = "192.0.2.5?user=admin&pwd=hunter22", group = "Garden").withCredentialsOutOfUrls()
+        assertEquals("192.0.2.5" to "Garden", named.name to named.group)
+    }
 }

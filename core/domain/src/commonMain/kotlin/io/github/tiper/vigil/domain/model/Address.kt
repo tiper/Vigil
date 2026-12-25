@@ -1,8 +1,25 @@
 package io.github.tiper.vigil.domain.model
 
+import io.github.tiper.vigil.domain.diagnostics.SIGN_IN_FIELDS
+
+/**
+ * What comes before the path or query of [address], after any scheme: its host, with any sign-in
+ * and port. A password as pasted can hold a `?` or `#`, so those end it only after the last `@`,
+ * unless a sign-in's field like `?user=` follows a host, as the `@` may then be in the field.
+ */
+fun authority(address: String): String =
+    authorityBeforeFields(address) ?: AUTHORITY.find(address.substringAfter("://"))?.value.orEmpty()
+
+private val AUTHORITY = Regex("""^(?:[^/]*@)?[^/?#]*""")
+
+private fun authorityBeforeFields(address: String): String? = AUTHORITY_BEFORE_FIELDS.find(address.substringAfter("://"))?.value
+
+/** A host, with any sign-in and port, whose path or query has a sign-in's field in it before any "@", like "192.0.2.5:80?user=". */
+private val AUTHORITY_BEFORE_FIELDS = Regex("""^(?:[^/?#]*@)?(?:\[[^\]/?#]*\]|[^/?#@:]+)(?::\d+)?(?=[/?](?:[^@]*[/?&;])?(?:$SIGN_IN_FIELDS)=)""", RegexOption.IGNORE_CASE)
+
 /** The host and any port from what the user typed, e.g. `http://192.168.1.20:8000/`. */
 fun hostAndPort(address: String): Pair<String, Int?> {
-    val authority = address.trim().substringAfter("://").substringBefore('/').substringAfterLast('@')
+    val authority = authority(address.trim()).substringAfterLast('@')
     if (authority.startsWith('[')) { // IPv6
         val host = authority.substringBefore(']').removePrefix("[")
         return host to authority.substringAfter("]:", "").toIntOrNull()
@@ -13,8 +30,7 @@ fun hostAndPort(address: String): Pair<String, Int?> {
 
 /** The user name and password in a pasted address like `rtsp://admin:pass@10.0.0.5/live`, with or without its start, if it has them. */
 fun signIn(address: String): Credentials? {
-    val authority = address.trim().substringAfter("://").substringBefore('/')
-    val userInfo = authority.substringBeforeLast('@', "").takeIf { it.isNotEmpty() && ("://" in address || ':' in it) } ?: return null
+    val userInfo = authority(address.trim()).substringBeforeLast('@', "").takeIf { it.isNotEmpty() && ("://" in address || ':' in it) } ?: return null
     return Credentials(userInfo.substringBefore(':').percentDecoded(), userInfo.substringAfter(':', "").percentDecoded())
 }
 
@@ -27,13 +43,16 @@ fun nameWithoutSignIn(name: String): String {
     val channel = CHANNEL.find(name)?.value.orEmpty()
     val address = name.removeSuffix(channel)
     // To the last "@", since a password as pasted can hold any of the marks that end a host.
-    val host = hostAndPort(address.substringAfterLast('@')).first
-    val isAddress = "://" in address || (BARE_SIGN_IN.matches(address) && ('.' in host || ':' in host))
+    val host = hostAndPort(authorityBeforeFields(address) ?: address.substringAfterLast('@')).first
+    val isAddress = "://" in address || BARE_QUERY_SIGN_IN.matches(address) || (BARE_SIGN_IN.matches(address) && ('.' in host || ':' in host))
     return if (isAddress) host.ifBlank { address.substringBefore("://") } + channel else name
 }
 
 /** An address without its scheme but with a sign-in, like "admin:secret@192.0.2.5". */
 private val BARE_SIGN_IN = Regex("""[^\s:/]+:\S+@\S+""")
+
+/** An address without its scheme but with a sign-in in its query, like "192.0.2.5?user=admin&pwd=secret", as Vigil once named cameras too. */
+private val BARE_QUERY_SIGN_IN = Regex("""[^\s?]+\?(?:\S*[&;])?(?:$SIGN_IN_FIELDS)=\S*""", RegexOption.IGNORE_CASE)
 
 private val CHANNEL = Regex("""\s\d+$""")
 
@@ -44,8 +63,7 @@ private val CHANNEL = Regex("""\s\d+$""")
 fun rtspPath(address: String): String? {
     val trimmed = address.trim()
     if (!trimmed.startsWith("rtsp://", ignoreCase = true) && !trimmed.startsWith("rtsps://", ignoreCase = true)) return null
-    val rest = trimmed.substringAfter("://")
-    val path = rest.indexOfFirst { it == '/' || it == '?' }.takeIf { it >= 0 }?.let { rest.substring(it) } ?: return null
+    val path = trimmed.substringAfter("://").removePrefix(authority(trimmed)).takeUnless { it.startsWith('#') } ?: return null
     return (if (path.startsWith('?')) "/$path" else path).takeIf { it.length > 1 }
 }
 

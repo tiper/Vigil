@@ -25,7 +25,9 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.minutes
@@ -48,22 +50,7 @@ class SettingsViewModelTest {
         segments.value = listOf(FootageSegment(CameraId("a"), Clock.System.now() - 5.days, 2.minutes, bytes = 1))
     }
     private val unsaved = FakeUnsavedRecordings(bytes = 2)
-    private val viewModel by lazy {
-        SettingsViewModel(
-            observeCameraWall = ObserveCameraWallUseCase(cameras, settings),
-            setShowStreamStats = SetShowStreamStatsUseCase(settings),
-            setWatchInBackground = SetWatchInBackgroundUseCase(settings),
-            setQuietHours = SetQuietHoursUseCase(settings),
-            exportCameras = ExportCamerasUseCase(NoBackup),
-            importCameras = ImportCamerasUseCase(NoBackup),
-            recordingSupport = RecordingSupportUseCase(footage),
-            observeFootageSize = ObserveFootageSizeUseCase(footage, unsaved),
-            setFootageRetention = SetFootageRetentionUseCase(settings),
-            retentionDeletes = RetentionDeletesUseCase(footage, settings),
-            deleteFootage = DeleteFootageUseCase(footage, unsaved),
-            lock = AppLock(NoPin),
-        )
-    }
+    private val viewModel by lazy { settingsViewModel(cameras, settings, footage, unsaved) }
 
     private val kept get() = settings.state.value.retention
 
@@ -78,8 +65,15 @@ class SettingsViewModelTest {
     @Test
     fun recordingsThatCouldNotBeSavedCountAndAreDeletedToo() = runTest {
         assertEquals(3, viewModel.state.first { it.footage?.bytes != null }.footage?.bytes)
-        viewModel.deleteFootage()
+        assertTrue(viewModel.deleteFootage())
         assertEquals(0, viewModel.state.first { it.footage?.bytes != 3L }.footage?.bytes)
+    }
+
+    @Test
+    fun recordingsThatCannotBeDeletedStillCountAndHoldUpNoOthers() = runTest {
+        footage.failing = true
+        assertFalse(viewModel.deleteFootage())
+        assertEquals(1, viewModel.state.first { it.footage?.bytes != null }.footage?.bytes)
     }
 
     @Test
@@ -107,18 +101,34 @@ class SettingsViewModelTest {
         viewModel.confirmRetention()
         assertEquals(FootageRetention(), kept)
     }
+}
 
-    private object NoPin : AppLockRepository {
-        override fun observeEnabled(): Flow<Boolean> = flowOf(false)
-        override suspend fun setPin(pin: String?) = Unit
-        override suspend fun canRead(): Boolean = true
-        override suspend fun matches(pin: String) = false
-        override suspend fun failures() = 0
-        override suspend fun setFailures(count: Int) = Unit
-    }
+internal fun settingsViewModel(cameras: FakeCameras, settings: FakeSettings, footage: FakeFootage, unsaved: FakeUnsavedRecordings) =
+    SettingsViewModel(
+        observeCameraWall = ObserveCameraWallUseCase(cameras, settings),
+        setShowStreamStats = SetShowStreamStatsUseCase(settings),
+        setWatchInBackground = SetWatchInBackgroundUseCase(settings),
+        setQuietHours = SetQuietHoursUseCase(settings),
+        exportCameras = ExportCamerasUseCase(NoBackup),
+        importCameras = ImportCamerasUseCase(NoBackup),
+        recordingSupport = RecordingSupportUseCase(footage),
+        observeFootageSize = ObserveFootageSizeUseCase(footage, unsaved),
+        setFootageRetention = SetFootageRetentionUseCase(settings),
+        retentionDeletes = RetentionDeletesUseCase(footage, settings),
+        deleteFootage = DeleteFootageUseCase(footage, unsaved),
+        lock = AppLock(NoPin),
+    )
 
-    private object NoBackup : CameraBackupRepository {
-        override suspend fun export() = ""
-        override suspend fun import(backup: String) = 0
-    }
+private object NoPin : AppLockRepository {
+    override fun observeEnabled(): Flow<Boolean> = flowOf(false)
+    override suspend fun setPin(pin: String?) = Unit
+    override suspend fun canRead(): Boolean = true
+    override suspend fun matches(pin: String) = false
+    override suspend fun failures() = 0
+    override suspend fun setFailures(count: Int) = Unit
+}
+
+private object NoBackup : CameraBackupRepository {
+    override suspend fun export() = ""
+    override suspend fun import(backup: String) = 0
 }

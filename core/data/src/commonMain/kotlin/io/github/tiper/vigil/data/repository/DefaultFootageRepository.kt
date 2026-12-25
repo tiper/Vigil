@@ -9,6 +9,7 @@ import io.github.tiper.vigil.data.footage.FootageFile
 import io.github.tiper.vigil.data.media.MediaLibrary
 import io.github.tiper.vigil.data.platform.IoDispatcher
 import io.github.tiper.vigil.data.platform.moveOver
+import io.github.tiper.vigil.domain.catching
 import io.github.tiper.vigil.domain.model.BackgroundRecording
 import io.github.tiper.vigil.domain.model.CameraId
 import io.github.tiper.vigil.domain.model.FootageItem
@@ -116,14 +117,17 @@ internal class DefaultFootageRepository(
 
     override suspend fun delete(segments: List<FootageSegment>) = withContext(io) {
         load()
-        val gone = lock.withLock {
-            segments.mapNotNullTo(HashSet()) { segment ->
-                val key = segment.key.takeIf { it !in recording } ?: return@mapNotNullTo null
-                files.remove(key)?.let { SystemFileSystem.delete(it, mustExist = false) }
-                key
+        // One that can't be deleted stays listed, and doesn't keep the others.
+        val deleted = lock.withLock {
+            segments.map { it.key }.filter { it !in recording }.associateWith { key ->
+                catching {
+                    files[key]?.let { SystemFileSystem.delete(it, mustExist = false) }
+                    files -= key
+                }
             }
         }
-        this@DefaultFootageRepository.segments.update { all -> all.filterNot { it.key in gone } }
+        this@DefaultFootageRepository.segments.update { all -> all.filterNot { deleted[it.key]?.isSuccess == true } }
+        deleted.values.forEach { it.getOrThrow() }
     }
 
     override suspend fun deleteAll(cameraId: CameraId) {

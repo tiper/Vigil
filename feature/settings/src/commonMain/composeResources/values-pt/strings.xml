@@ -46,6 +46,7 @@
     <string name="footage_delete_all">Eliminar todas as gravações</string>
     <string name="footage_delete_all_body">Tudo o que o Vigil gravou sozinho neste dispositivo é eliminado, tal como as gravações que não conseguiu guardar. Os vídeos que guardou ficam.</string>
     <string name="footage_deleted">Gravações eliminadas</string>
+    <string name="footage_not_deleted">Não foi possível eliminar todas as gravações</string>
     <string name="footage_gigabytes">%1$d GB</string>
     <string name="size_megabytes">%1$d MB</string>
     <string name="size_gigabytes">%1$s GB</string>

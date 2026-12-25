@@ -4,9 +4,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntSize
 import io.github.tiper.vigil.domain.catching
 import io.github.tiper.vigil.domain.model.Camera
+import io.github.tiper.vigil.domain.model.Credentials
+import io.github.tiper.vigil.domain.model.OnvifBinding
 import io.github.tiper.vigil.domain.model.PictureOrientation
 import io.github.tiper.vigil.domain.model.PtzPreset
 import io.github.tiper.vigil.domain.model.PtzVelocity
+import io.github.tiper.vigil.domain.model.WebPtz
 import io.github.tiper.vigil.domain.usecase.PictureShift
 import io.github.tiper.vigil.domain.usecase.PtzDrag
 import io.github.tiper.vigil.domain.usecase.PtzUseCase
@@ -25,7 +28,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.transformLatest
@@ -67,7 +70,7 @@ class ViewerPtz internal constructor(
     /** Whether the camera's lens zooms, so that nobody's given buttons that do nothing: `false` until it says so. */
     @OptIn(ExperimentalCoroutinesApi::class)
     val canZoom: StateFlow<Boolean> = cameras
-        .distinctUntilChanged { a, b -> a.isTurnedAs(b) }
+        .distinctUntilChangedBy { it.ptzTarget }
         .transformLatest { camera ->
             emit(false)
             if (useCase.asksAboutZoom(camera)) hasPicture.first { it }
@@ -84,8 +87,8 @@ class ViewerPtz internal constructor(
 
     private val presetsSaved = MutableStateFlow(0)
 
-    /** The positions listed last, and the camera they're of. */
-    private var listed: Pair<Camera, List<PtzPreset>>? = null
+    /** The positions listed last, and where they're saved. */
+    private var listed: Pair<PtzTarget, List<PtzPreset>>? = null
 
     /**
      * The positions saved on the camera; none without PTZ, or when the camera can't list them. They
@@ -93,12 +96,12 @@ class ViewerPtz internal constructor(
      */
     @OptIn(ExperimentalCoroutinesApi::class)
     val presets: StateFlow<List<PtzPreset>> = cameras
-        .distinctUntilChanged { a, b -> a.isTurnedAs(b) }
+        .distinctUntilChangedBy { it.ptzTarget }
         .combine(presetsSaved) { camera, _ -> camera }
         .transformLatest { camera ->
-            emit(listed?.takeIf { (of, _) -> of.isTurnedAs(camera) }?.second.orEmpty())
+            emit(listed?.takeIf { (of, _) -> of == camera.ptzTarget }?.second.orEmpty())
             val presets = catching { useCase.presets(camera) }.getOrDefault(emptyList())
-            listed = camera to presets
+            listed = camera.ptzTarget to presets
             emit(presets)
         }
         .stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -225,7 +228,7 @@ class ViewerPtz internal constructor(
 
     /** Keeps what's been learnt about how [camera] turns for as long as it's the same one, however its picture is shown. */
     private fun picturePtz(camera: Camera): PtzDrag {
-        val turning = pictureTurning?.takeIf { it.camera.isTurnedAs(camera) } ?: PictureTurning(camera).also { pictureTurning = it }
+        val turning = pictureTurning?.takeIf { it.camera.ptzTarget == camera.ptzTarget } ?: PictureTurning(camera).also { pictureTurning = it }
         turning.camera = camera
         return turning.drag
     }
@@ -257,8 +260,13 @@ class ViewerPtz internal constructor(
     }
 }
 
-/** Whether both are turned at the same address, with the same sign-in, whatever they're called. */
-private fun Camera.isTurnedAs(other: Camera): Boolean = onvif == other.onvif && webPtz == other.webPtz && credentials == other.credentials
+/** Where a camera is turned, and with what sign-in. While that's the same, so is the camera, whatever it's called. */
+internal data class PtzTarget(val onvif: OnvifBinding?, val webPtz: WebPtz?, val credentials: Credentials?) {
+    /** Leaves out the password, as what's printed can end up in a log. */
+    override fun toString() = "PtzTarget"
+}
+
+internal val Camera.ptzTarget: PtzTarget get() = PtzTarget(onvif, webPtz, credentials)
 
 private const val DEFAULT_ASPECT = 16f / 9f
 private const val ZOOM_TRIES = 3
