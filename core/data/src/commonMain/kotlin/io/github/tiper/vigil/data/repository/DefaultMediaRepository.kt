@@ -24,6 +24,7 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.number
 import kotlinx.datetime.toLocalDateTime
 import kotlinx.io.RawSink
+import kotlin.random.Random
 import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.ExperimentalTime
@@ -116,7 +117,11 @@ internal class DefaultMediaRepository(
     companion object {
         private const val SPACE_CHECK_FRAMES = 64
 
-        /** "Front door 2026-11-02 08.05.09.jpg" in local time, safe on every file system. */
+        /**
+         * "Front door 2026-11-02 08.05.09 3fa9c1.jpg" in local time, safe on every file system.
+         *
+         * @param unique tells it from others of the same second. A name must never be used again, as an event plays and deletes its video by it.
+         */
         @OptIn(ExperimentalTime::class)
         fun fileName(
             cameraName: String,
@@ -124,11 +129,12 @@ internal class DefaultMediaRepository(
             now: Instant = Clock.System.now(),
             // Browsers without time zone data fall back to UTC.
             timeZone: TimeZone = runCatching { TimeZone.currentSystemDefault() }.getOrDefault(TimeZone.UTC),
+            unique: String = Random.nextBytes(3).toHexString(),
         ): String {
             val safe = cameraName.replace(Regex("""[\\/:*?"<>|\p{Cntrl}]"""), "_").trim().ifEmpty { "Camera" }
             val t = now.toLocalDateTime(timeZone)
             fun Int.pad() = toString().padStart(2, '0')
-            return "$safe ${t.year}-${t.month.number.pad()}-${t.day.pad()} ${t.hour.pad()}.${t.minute.pad()}.${t.second.pad()}.$extension"
+            return "$safe ${t.year}-${t.month.number.pad()}-${t.day.pad()} ${t.hour.pad()}.${t.minute.pad()}.${t.second.pad()} $unique.$extension"
         }
     }
 }
