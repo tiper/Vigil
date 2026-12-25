@@ -19,6 +19,7 @@ import io.github.tiper.vigil.domain.repository.SyncRepository
 import io.github.tiper.vigil.domain.service.KeyframeDecoder
 import io.github.tiper.vigil.domain.service.MinuteOfDay
 import io.github.tiper.vigil.domain.service.SoundDecoder
+import io.github.tiper.vigil.domain.service.VideoSound
 import io.github.tiper.vigil.domain.usecase.AnnounceDeviceCameraUseCase
 import io.github.tiper.vigil.domain.usecase.ObserveCamerasUseCase
 import io.github.tiper.vigil.domain.usecase.ObserveDeviceCameraUseCase
@@ -34,6 +35,7 @@ import io.github.tiper.vigil.domain.usecase.UpdateDeviceCameraUseCase
 import io.github.tiper.vigil.notifications.SmallPicture
 import io.github.tiper.vigil.ui.feed.platformKeyframeDecoder
 import io.github.tiper.vigil.ui.feed.platformSoundDecoder
+import io.github.tiper.vigil.ui.feed.platformVideoSound
 import io.github.tiper.vigil.ui.time.currentMinuteOfDay
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -112,6 +114,9 @@ interface AppGraph : ViewModelGraph {
 
     @Provides
     fun soundDecoder(): SoundDecoder = platformSoundDecoder
+
+    @Provides
+    fun videoSound(): VideoSound = platformVideoSound
 
     @Provides
     fun minuteOfDay(): MinuteOfDay = MinuteOfDay(::currentMinuteOfDay)

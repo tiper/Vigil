@@ -2,12 +2,13 @@ package io.github.tiper.vigil.data.media
 
 import io.github.tiper.vigil.data.PlatformContext
 import io.github.tiper.vigil.domain.model.MediaLocation
+import io.github.tiper.vigil.domain.service.VideoSound
 import kotlin.io.encoding.Base64
 import kotlinx.browser.document
 import kotlinx.io.RawSink
 import org.w3c.dom.HTMLAnchorElement
 
-internal actual fun createMediaLibrary(context: PlatformContext, onVideoClosed: () -> Unit): MediaLibrary = BrowserMediaLibrary
+internal actual fun createMediaLibrary(context: PlatformContext, onVideoClosed: () -> Unit, videoSound: VideoSound): MediaLibrary = BrowserMediaLibrary
 
 /** Snapshots become downloads. There's no file system to stream a recording into. */
 private object BrowserMediaLibrary : MediaLibrary {

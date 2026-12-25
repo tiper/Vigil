@@ -6,14 +6,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import io.github.tiper.vigil.ui.feed.AudioSession
+import io.github.tiper.vigil.ui.feed.AudioUse
 import kotlinx.cinterop.CValue
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.readValue
-import platform.AVFAudio.AVAudioSession
-import platform.AVFAudio.AVAudioSessionCategoryOptionMixWithOthers
-import platform.AVFAudio.AVAudioSessionCategoryPlayback
-import platform.AVFAudio.AVAudioSessionModeMoviePlayback
-import platform.AVFAudio.setActive
 import platform.AVFoundation.AVSampleBufferDisplayLayer
 import platform.AVKit.AVPictureInPictureController
 import platform.AVKit.AVPictureInPictureControllerContentSource
@@ -85,12 +82,8 @@ internal class LayerPictureInPicture : PictureInPicture {
     fun attach(layer: AVSampleBufferDisplayLayer) {
         if (this.layer == layer) return
         controller?.delegate = null
+        if (this.layer == null) AudioSession.shared.begin(AudioUse.PictureInPicture)
         this.layer = layer
-        // The system only shows picture-in-picture for an app that's playing.
-        AVAudioSession.sharedInstance().apply {
-            setCategory(AVAudioSessionCategoryPlayback, AVAudioSessionModeMoviePlayback, AVAudioSessionCategoryOptionMixWithOthers, null)
-            setActive(true, null)
-        }
         controller = AVPictureInPictureController(
             contentSource = AVPictureInPictureControllerContentSource.create(sampleBufferDisplayLayer = layer, playbackDelegate = playback),
         ).apply {
@@ -107,6 +100,7 @@ internal class LayerPictureInPicture : PictureInPicture {
 
     fun release() {
         controller?.stopPictureInPicture()
+        if (layer != null) AudioSession.shared.end(AudioUse.PictureInPicture)
         controller?.delegate = null
         controller = null
         layer = null
