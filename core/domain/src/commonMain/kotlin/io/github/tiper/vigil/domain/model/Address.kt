@@ -7,12 +7,10 @@ import io.github.tiper.vigil.domain.diagnostics.SIGN_IN_FIELDS
  * and port. A password as pasted can hold a `?` or `#`, so those end it only after the last `@`,
  * unless a sign-in's field like `?user=` follows a host, as the `@` may then be in the field.
  */
-fun authority(address: String): String {
-    authorityBeforeFields(address)?.let { return it }
-    val typed = address.substringAfter("://").substringBefore('/')
-    val end = typed.indexOfAny(charArrayOf('?', '#'), startIndex = typed.lastIndexOf('@') + 1)
-    return if (end < 0) typed else typed.substring(0, end)
-}
+fun authority(address: String): String =
+    authorityBeforeFields(address) ?: AUTHORITY.find(address.substringAfter("://"))?.value.orEmpty()
+
+private val AUTHORITY = Regex("""^(?:[^/]*@)?[^/?#]*""")
 
 private fun authorityBeforeFields(address: String): String? = AUTHORITY_BEFORE_FIELDS.find(address.substringAfter("://"))?.value
 
