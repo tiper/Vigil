@@ -2,6 +2,7 @@ package io.github.tiper.vigil.data.sync
 
 import dev.zacsweers.metro.Inject
 import io.github.tiper.vigil.data.local.CameraEntity
+import io.github.tiper.vigil.data.local.splitCredentials
 import io.github.tiper.vigil.sync.SyncRecord
 import kotlinx.serialization.json.Json
 
@@ -85,11 +86,15 @@ internal class CameraRecords(private val json: Json) {
             .flatMap { same -> same.sortedBy { it.id }.drop(1) }
             .mapTo(HashSet()) { it.id }
 
-    /** [url] without its sign-in, case in the scheme and host, or a closing slash. */
+    /**
+     * [url] without its sign-in, case in the scheme and host, or a closing slash. An "@" in the
+     * path or query stays: cut there, two cameras would lose their hosts and pass for one.
+     */
     private fun stream(url: String): String {
-        val scheme = url.substringBefore("://", "").lowercase()
-        val rest = url.substringAfter("://").substringAfter('@').trimEnd('/')
-        val host = rest.substringBefore('/')
+        val address = splitCredentials(url).first.trimEnd('/')
+        val scheme = address.substringBefore("://", "").lowercase()
+        val rest = address.substringAfter("://")
+        val host = rest.takeWhile { it !in "/?#" }
         return "$scheme://${host.lowercase()}${rest.removePrefix(host)}"
     }
 

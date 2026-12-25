@@ -80,6 +80,43 @@ class CameraSyncTest {
     }
 
     @Test
+    fun camerasAtDifferentHostsStayWhateverTheirAddressesHold() = runTest {
+        for (rest in listOf("/x.cgi?user=admin&pwd=p@ss", "?user=admin&pwd=p@ss", "?admin:p@ss", "/live@home")) {
+            cameras.write(listOf(camera(FIRST, "http://192.0.2.5$rest"), camera(SECOND, "http://192.0.2.6$rest")), emptyMap())
+            val repository = DefaultCameraRepository(cameras, sync, CameraRecords(Json))
+
+            repository.apply(emptyList())
+
+            assertEquals(emptyList(), repository.records.first().values.filter { it.removed }.map { it.key }, rest)
+            assertEquals(listOf(FIRST, SECOND), repository.observeCameras().first().map { it.id.value }, rest)
+        }
+    }
+
+    @Test
+    fun aQueryIsComparedWithItsCase() = runTest {
+        repository.apply(
+            listOf(
+                record(camera(FIRST, "http://192.0.2.5?channel=a"), "phone"),
+                record(camera(SECOND, "http://192.0.2.5?channel=A"), "phone"),
+            ),
+        )
+
+        assertEquals(listOf(FIRST, SECOND), repository.observeCameras().first().map { it.id.value }.sorted())
+    }
+
+    @Test
+    fun aCopyIsKnownWhateverItsSignInAndItsHostsCase() = runTest {
+        repository.apply(
+            listOf(
+                record(camera(FIRST, "rtsp://admin:p@ss@Garage.local/live"), "phone"),
+                record(camera(SECOND, "RTSP://garage.local/live/"), "desktop"),
+            ),
+        )
+
+        assertEquals(listOf(FIRST), repository.observeCameras().first().map { it.id.value })
+    }
+
+    @Test
     fun ignoresCamerasWithIdsVigilDoesntMake() = runTest {
         // One is a copy of the good camera, and sorts before it: it mustn't take its place.
         val others = listOf("../evil", "garage", "$FIRST/../x", "", SECOND.uppercase())

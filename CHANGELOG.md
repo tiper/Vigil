@@ -35,6 +35,7 @@ Nothing has been released yet. This is what Vigil does today.
 - Crash reports that stay on the device unless you file them.
 - A camera, or someone on its network, can't run Vigil out of memory with a picture or answer that never ends. A still over 8 MB, or another answer from the camera's web or ONVIF service over 4 MB, is turned away, and an RTSP picture over 8 MB, or cut into over 16384 pieces, is skipped until the next keyframe. An RTSP packet holding an empty piece no longer drops the stream.
 - A phone used as a camera keeps its places for viewers who have signed in: idle connections, or ones that send their requests slowly, no longer take them up. When every place is taken, the next viewer is told there's no room, where the phone used to hang up.
+- Two cameras at different hosts are no longer taken for one, which made sync remove one of them from every device, when their addresses match from an `@` on, as in `http://192.0.2.5/x.cgi?user=…&pwd=p@ss`. Nor are two whose addresses differ only in the case of a query right after the host.
 - Sync keeps room for your own devices: idle connections no longer pile up, only a few attempts to pair wait their turn, and a first message too big to be a greeting is turned away.
 - A pasted address's username and password go in their own fields, and never in a camera's name. Names that already had them lose them.
 - A lower storage limit asks first when it would delete recordings you have.
