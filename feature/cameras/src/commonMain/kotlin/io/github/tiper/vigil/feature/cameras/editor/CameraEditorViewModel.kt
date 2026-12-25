@@ -161,6 +161,8 @@ class CameraEditorViewModel(
         findingWebControls?.cancel()
         return copy(
             form = form.copy(
+                // Back at the first address, the full one typed for another camera goes too.
+                url = form.url.takeIf { isAdvanced }.orEmpty(),
                 previewUrl = form.previewUrl.takeUnless { hostAndPort(it).first.equals(before.host, ignoreCase = true) }.orEmpty(),
                 webPtz = null,
             ),
@@ -173,8 +175,8 @@ class CameraEditorViewModel(
         )
     }
 
-    /** The host of the address in use: the full one, or the one typed to find the camera. */
-    private val CameraEditorUiState.host: String get() = hostAndPort(if (isAdvanced) form.url else form.address).first
+    /** The host of the address in use: the one typed to find the camera, or the full one where that's edited or the only one. */
+    private val CameraEditorUiState.host: String get() = hostAndPort(if (isAdvanced || form.address.isBlank()) form.url else form.address).first
 
     /** Recording on motion where motion can't be spotted, after a change of protocol or address, stops. */
     private fun CameraEditorUiState.recordingWhatItCan(): CameraEditorUiState =
