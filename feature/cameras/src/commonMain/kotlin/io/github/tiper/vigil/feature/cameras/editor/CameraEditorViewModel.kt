@@ -23,6 +23,7 @@ import io.github.tiper.vigil.domain.model.StreamSource
 import io.github.tiper.vigil.domain.model.StreamTrial
 import io.github.tiper.vigil.domain.model.WebPtz
 import io.github.tiper.vigil.domain.model.WebPtzBrand
+import io.github.tiper.vigil.domain.model.authority
 import io.github.tiper.vigil.domain.model.groups
 import io.github.tiper.vigil.domain.model.hostAndPort
 import io.github.tiper.vigil.domain.model.isWorking
@@ -532,7 +533,7 @@ private fun CameraForm.withSignInApart(): CameraForm {
     val pasted = signIn(address) ?: return this
     val scheme = if ("://" in address) address.substringBefore("://") + "://" else ""
     val rest = address.removePrefix(scheme)
-    val authority = rest.substringBefore('/')
+    val authority = authority(address)
     return copy(
         address = scheme + authority.substringAfterLast('@') + rest.removePrefix(authority),
         username = pasted.username,
@@ -547,7 +548,7 @@ private fun CameraForm.fullAddress(): String? {
     if (host.isBlank()) return null
     if ("://" !in typed) return "rtsp://${urlHost(host)}:${port.toIntOrNull() ?: typedPort ?: CameraBrand.DEFAULT_RTSP_PORT}/"
     val rest = typed.substringAfter("://")
-    val authority = rest.substringBefore('/')
+    val authority = authority(typed)
     // An "@" further on may end a password with a "/" in it, which this field would show.
     if ('@' in rest.removePrefix(authority)) return null
     val port = port.takeIf { typedPort == null && it.isNotBlank() }?.let { ":$it" }.orEmpty()

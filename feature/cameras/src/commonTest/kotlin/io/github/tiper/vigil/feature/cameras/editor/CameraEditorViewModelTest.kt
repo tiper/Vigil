@@ -263,6 +263,8 @@ class CameraEditorViewModelTest {
         assertEquals("", full("").url)
         assertEquals("", full("rtsp://admin:pa/ss@192.0.2.5/live").url, "a password it can't tell from the path")
         assertEquals("rtsp://192.0.2.5:8554/live", full("rtsp://192.0.2.5/live", port = "8554").url)
+        assertEquals("rtsp://192.0.2.5:8554?inst=1", full("rtsp://192.0.2.5?inst=1", port = "8554").url)
+        assertEquals("rtsp://192.0.2.5:554?inst=1", full("rtsp://192.0.2.5:554?inst=1", port = "8554").url)
 
         val pasted = full("rtsp://admin:p%40ss@192.0.2.5/live")
         assertEquals("rtsp://192.0.2.5/live", pasted.url)
@@ -272,6 +274,19 @@ class CameraEditorViewModelTest {
         val web = full("http://192.0.2.5:8080/video")
         assertEquals("http://192.0.2.5:8080/video", web.url)
         assertEquals(Protocol.Mjpeg, web.protocol)
+    }
+
+    @Test
+    fun aPastedQuerysPasswordIsNeitherTheNameNorTheSignIn() = runTest {
+        for (address in listOf("http://192.0.2.5?user=admin&pwd=hunter22", "http://192.0.2.5?user=admin&pwd=p@ss")) {
+            val editor = editor()
+            editor.updateForm { it.copy(address = address) }
+            editor.detect()
+            editor.typeStreamUrl(StreamRole.FullScreen, "http://192.0.2.5/video")
+
+            assertEquals("192.0.2.5", editor.state.value.name)
+            assertEquals(listOf(address, "", ""), editor.state.value.form.let { listOf(it.address, it.username, it.password) })
+        }
     }
 
     @Test
