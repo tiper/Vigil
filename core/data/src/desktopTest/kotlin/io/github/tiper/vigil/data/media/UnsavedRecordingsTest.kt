@@ -7,6 +7,7 @@ import io.github.tiper.vigil.domain.model.MediaLocation
 import io.github.tiper.vigil.domain.model.PictureOrientation
 import io.github.tiper.vigil.domain.repository.Recording
 import io.github.tiper.vigil.domain.repository.RecordingKeptException
+import io.github.tiper.vigil.domain.repository.UnsavedRecordingRepository.Retried
 import java.io.File
 import kotlin.io.path.createTempDirectory
 import kotlin.test.AfterTest
@@ -92,6 +93,13 @@ class UnsavedRecordingsTest {
         unsavedFolder.listFiles()!!.forEach { it.renameTo(File(unsavedFolder, "$then-${it.name.substringAfter('-')}")) }
     }
 
+    private fun samples() = unsavedFolder.listFiles()!!.filter { it.name.endsWith(".samples") }
+
+    /** Makes it impossible to delete on any system: a folder with something in it. */
+    private fun File.stick() = assertTrue(delete() && resolve("in use").mkdirs())
+
+    private val Retried.counts get() = Triple(saved.size, kept, lost)
+
     @Test
     fun aRecordingSavedAtOnceLeavesNothingBehind() = runTest {
         start().record().finish(keepUnsaved = true)
@@ -149,8 +157,7 @@ class UnsavedRecordingsTest {
         keepThoughSaved()
         library.free = 0
         library.isFull = true
-        val retried = start().retry()
-        assertEquals(Triple(1, 0, 0), Triple(retried.saved.size, retried.kept, retried.lost))
+        assertEquals(Triple(1, 0, 0), start().retry().counts)
         assertSaved()
     }
 
@@ -159,8 +166,7 @@ class UnsavedRecordingsTest {
         keepThoughSaved()
         age(days = 8)
         library.isFull = true
-        val retried = start().retry()
-        assertEquals(Triple(1, 0, 0), Triple(retried.saved.size, retried.kept, retried.lost))
+        assertEquals(Triple(1, 0, 0), start().retry().counts)
         assertSaved()
     }
 
@@ -173,15 +179,53 @@ class UnsavedRecordingsTest {
     }
 
     @Test
-    fun oneThatIsSavedButCannotBeDeletedCountsAsSaved() = runTest {
+    fun oneThatIsSavedButCannotBeDeletedCountsAsSavedOnce() = runTest {
         start().keep()
-        unsavedFolder.setWritable(false)
-        try {
-            val retried = start().retry()
-            assertEquals(Triple(1, 0, 0), Triple(retried.saved.size, retried.kept, retried.lost))
-        } finally {
-            unsavedFolder.setWritable(true)
-        }
+        val unsaved = start()
+        library.onSaved = { samples().single().stick() }
+        assertEquals(Triple(1, 0, 0), unsaved.retry().counts)
+        assertTrue(samples().single().exists())
+        assertEquals(Triple(0, 0, 0), unsaved.retry().counts)
+    }
+
+    @Test
+    fun oneThatIsLostButCannotBeDeletedCountsAsLostOnce() = runTest {
+        start().keep()
+        age(days = 8)
+        val unsaved = start()
+        samples().single().stick()
+        assertEquals(Triple(0, 0, 1), unsaved.retry().counts)
+        assertEquals(Triple(0, 0, 0), unsaved.retry().counts)
+    }
+
+    @Test
+    fun oneThatCannotBeDeletedCountsUntilItCanAndHoldsUpNoOther() = runTest {
+        val unsaved = start()
+        unsaved.keep()
+        val stuck = samples().single()
+        unsaved.keep()
+        stuck.stick()
+        assertFailsWith<IOException> { unsaved.deleteAll() }
+        assertEquals(listOf(stuck.name), unsavedFolder.list()!!.toList())
+        assertTrue(unsaved.observeSize().first() > 300)
+        stuck.resolve("in use").delete()
+        unsaved.deleteAll()
+        assertEquals(0, unsaved.observeSize().first())
+        assertContentEquals(emptyArray(), unsavedFolder.list())
+    }
+
+    /** As on a full disk. */
+    @Test
+    fun aFolderThatCannotBeMadeCountsAsEmptyUntilItCan() = runTest {
+        start().keep()
+        val aside = folder.resolve("aside")
+        assertTrue(unsavedFolder.renameTo(aside))
+        unsavedFolder.writeText("in the way")
+        val unsaved = start()
+        assertEquals(0, unsaved.observeSize().first())
+        unsaved.deleteAll()
+        assertTrue(unsavedFolder.delete() && aside.renameTo(unsavedFolder))
+        assertEquals(1, unsaved.retry().saved.size)
     }
 
     /** Vigil can be killed while it waits. */
@@ -293,6 +337,7 @@ class UnsavedRecordingsTest {
 
         /** Saving waits for this. */
         var saving: CompletableDeferred<Unit>? = null
+        var onSaved = {}
 
         override val supportsRecording = true
         override suspend fun savePicture(fileName: String, jpeg: ByteArray): MediaLocation = error("unused")
@@ -300,6 +345,7 @@ class UnsavedRecordingsTest {
         override suspend fun saveVideo(fileName: String, mimeType: String, write: (RawSink) -> Unit): MediaLocation {
             saving?.await()
             writeFile(Path(videos.path), fileName) { if (isFull) throw IOException("No space left on device") else write(it) }
+            onSaved()
             return MediaLocation.Folder(videos.path)
         }
 

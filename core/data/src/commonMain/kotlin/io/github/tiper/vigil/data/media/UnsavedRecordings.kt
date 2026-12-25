@@ -50,7 +50,7 @@ internal class UnsavedRecordings(
     /** Only made where there's recording: a browser can't make a path at all. */
     private val root by lazy { Path(location.root, "unsaved") }
 
-    /** The ids of those that couldn't be saved, and their sizes. */
+    /** The ids of those that couldn't be saved and haven't been deleted, and their sizes. */
     private val kept = MutableStateFlow<Map<String, Long>>(emptyMap())
 
     private val loading = Mutex()
@@ -60,7 +60,8 @@ internal class UnsavedRecordings(
     private val saving = Mutex()
 
     override fun observeSize(): Flow<Long> = flow {
-        load()
+        // A full disk can have no room for the folder. Nothing is kept then, and there's other footage to show and delete.
+        catching { load() }
         emitAll(kept.map { it.values.sum() })
     }
 
@@ -99,17 +100,22 @@ internal class UnsavedRecordings(
         var lost = 0
         for (id in kept.value.keys) saving.withLock {
             if (id !in kept.value) return@withLock
+            if (!canBeSaved(id)) {
+                catching { delete(id) }
+                return@withLock
+            }
             catching { saved += save(id, again = true) }.onFailure {
                 if (recordedAt(id)!! <= Clock.System.now() - KEPT_FOR) catching { delete(id) }
-                if (id in kept.value) stillKept++ else lost++
+                if (canBeSaved(id)) stillKept++ else lost++
             }
         }
         Retried(saved, stillKept, lost)
     }
 
     override suspend fun deleteAll() = withContext(io) {
-        load()
-        saving.withLock { kept.value.keys.forEach(::delete) }
+        catching { load() }
+        // One that can't be deleted doesn't keep the others.
+        saving.withLock { kept.value.keys.map { catching { delete(it) } } }.forEach { it.getOrThrow() }
     }
 
     /** @param again it may already be saved, by a Vigil that died before deleting what it was made from. */
@@ -135,9 +141,12 @@ internal class UnsavedRecordings(
     private fun delete(id: String) {
         // The header first: samples without one are never saved again.
         SystemFileSystem.delete(file(id, HEADER), mustExist = false)
-        kept.update { it - id }
         SystemFileSystem.delete(file(id, SAMPLES), mustExist = false)
+        kept.update { it - id }
     }
+
+    /** Not once [delete] has begun, even if it couldn't finish. */
+    private fun canBeSaved(id: String) = SystemFileSystem.exists(file(id, HEADER))
 
     private fun file(id: String, extension: String) = Path(root, id + extension)
 
@@ -175,7 +184,7 @@ internal class UnsavedRecordings(
 
         /** Deletes what there is of it, unless [save] kept it. */
         fun discard() {
-            if (!SystemFileSystem.exists(file(id, HEADER))) samples.delete()
+            if (!canBeSaved(id)) samples.delete()
         }
     }
 
