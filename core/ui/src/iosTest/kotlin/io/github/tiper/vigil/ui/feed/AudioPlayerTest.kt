@@ -26,6 +26,7 @@ class AudioPlayerTest {
         if (it == null) openWhenGivenUp += speaker.isOpen
         usleep(50_000u) // Slow enough that anything not waiting for it runs first.
         setting = it
+        true
     })
 
     @Test

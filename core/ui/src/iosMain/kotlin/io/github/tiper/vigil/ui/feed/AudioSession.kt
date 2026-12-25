@@ -44,7 +44,7 @@ internal data class AudioSetting(val category: String?, val mode: String?, val o
  *
  * Changes come from the main thread and the background, and take turns on [writes]: audio hardware can
  * take a while to answer, or never does, which mustn't stop the app. [write] runs there too, given
- * `null` to give the session up.
+ * `null` to give the session up, and says whether the system did it.
  *
  * The system can take the session away, for a call, an alarm or Siri. It's set again once that's over, if
  * the system says that sound should resume, when the user comes back to Vigil, or when something new
@@ -52,7 +52,7 @@ internal data class AudioSetting(val category: String?, val mode: String?, val o
  */
 @OptIn(ExperimentalForeignApi::class)
 internal class AudioSession(
-    private val write: (AudioSetting?) -> Unit = ::writeToSystem,
+    private val write: (AudioSetting?) -> Boolean = ::writeToSystem,
     notifications: NSNotificationCenter = NSNotificationCenter.defaultCenter,
 ) {
     private val writes = dispatch_queue_create("vigil.audio-session", null)
@@ -66,8 +66,9 @@ internal class AudioSession(
     val interruptions: Flow<Unit> = _interruptions.asSharedFlow()
 
     /**
-     * The time between two interruptions, or `null` during one. iOS doesn't start an Audio Queue again
-     * after an interruption, so sound opens a new one for each.
+     * The time between two interruptions, or `null` from the start of one until the session is set again,
+     * which the system can refuse while a call goes on. iOS doesn't start an Audio Queue again after an
+     * interruption, so sound opens a new one for each.
      */
     @Volatile
     var stretch: Any? = Any()
@@ -85,18 +86,20 @@ internal class AudioSession(
         }
     }
 
-    fun begin(use: AudioUse) = change {
+    fun begin(use: AudioUse) = dispatch_async(writes) {
         uses += use
-        if (stretch == null && !(use == AudioUse.Sound && soundWaits)) stretch = Any()
+        if (stretch != null) write(setting()) else if (use != AudioUse.Sound || !soundWaits) resume()
     }
 
-    fun end(use: AudioUse) = change {
+    fun end(use: AudioUse) = dispatch_async(writes) {
         uses -= use
         when (use) {
             AudioUse.Sound -> soundWaits = AudioUse.Talk in uses
             AudioUse.Talk -> if (stretch != null) soundWaits = false
             AudioUse.PictureInPicture -> Unit
         }
+        // During an interruption the session is only given up, and not while sound may be about to come back to it.
+        if (stretch != null || (uses.isEmpty() && !soundWaits)) write(setting())
     }
 
     /** Waits until every change so far has reached the system, as a recorder needs its category first. */
@@ -104,12 +107,6 @@ internal class AudioSession(
 
     /** [settle] without holding a thread, for a coroutine: hardware that never answers would keep it. */
     suspend fun awaitSettled() = suspendCancellableCoroutine { waiting -> dispatch_async(writes) { waiting.resume(Unit) } }
-
-    private fun change(update: () -> Unit) = dispatch_async(writes) {
-        update()
-        // During an interruption the session is only given up, and not while sound may be about to come back to it.
-        if (stretch != null || (uses.isEmpty() && !soundWaits)) write(setting())
-    }
 
     private fun interruptionChanged(info: Map<Any?, *>) {
         fun value(key: String?) = (info[key] as? NSNumber)?.unsignedLongValue
@@ -123,10 +120,11 @@ internal class AudioSession(
         }
     }
 
+    /** Sets the session again after an interruption. With nothing left in use, only Talk's is still to be given up. */
     private fun resume() {
-        if (uses.isNotEmpty() || soundWaits) write(setting())
+        if (uses.isEmpty() && !soundWaits) return
         soundWaits = false
-        stretch = Any()
+        if (write(setting()) && uses.isNotEmpty()) stretch = Any()
     }
 
     // Playback plays with the ringer switch on silent too, as a video app would. A picture alone leaves
@@ -149,16 +147,15 @@ internal class AudioSession(
 }
 
 @OptIn(ExperimentalForeignApi::class)
-private fun writeToSystem(setting: AudioSetting?) {
-    AVAudioSession.sharedInstance().apply {
-        if (setting == null) {
-            setActive(false, AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation, null)
-            // Whatever plays without a use of its own mustn't be left with Talk's category or movie mode.
-            setCategory(AVAudioSessionCategoryPlayback, AVAudioSessionModeDefault, 0u, null)
-        } else {
-            setCategory(setting.category, setting.mode, setting.options, null)
-            // The system only shows picture-in-picture for an app that's playing.
-            setActive(true, null)
-        }
+private fun writeToSystem(setting: AudioSetting?): Boolean = with(AVAudioSession.sharedInstance()) {
+    if (setting == null) {
+        val givenUp = setActive(false, AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation, null)
+        // Whatever plays without a use of its own mustn't be left with Talk's category or movie mode.
+        setCategory(AVAudioSessionCategoryPlayback, AVAudioSessionModeDefault, 0u, null)
+        givenUp
+    } else {
+        setCategory(setting.category, setting.mode, setting.options, null)
+        // The system only shows picture-in-picture for an app that's playing.
+        setActive(true, null)
     }
 }

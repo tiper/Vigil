@@ -36,7 +36,14 @@ import platform.UIKit.UIApplicationWillEnterForegroundNotification
 class AudioSessionTest {
     private val written = mutableListOf<AudioSetting?>()
     private val notifications = NSNotificationCenter()
-    private val session = AudioSession(write = { written += it }, notifications)
+    private var refused = false
+    private val session = AudioSession(
+        write = {
+            written += it
+            !refused
+        },
+        notifications,
+    )
 
     /** What reached the system, once all of it has. */
     private fun applied(): List<AudioSetting?> {
@@ -221,6 +228,68 @@ class AudioSessionTest {
         interruptTalkOverSound()
         notifications.postNotificationName(UIApplicationWillEnterForegroundNotification, null)
         assertEquals(listOf<AudioSetting?>(soundInPictureInPicture), applied())
+        assertNotNull(session.stretch)
+    }
+
+    /** Coming back in the middle of a call: a queue opened then wouldn't play, and what comes would pile up in it. */
+    @Test
+    fun staysSilentWhenComingBackDuringACallThatKeepsTheSession() {
+        session.begin(Sound)
+        notifications.interrupt()
+        session.settle()
+        refused = true
+        notifications.postNotificationName(UIApplicationWillEnterForegroundNotification, null)
+        session.settle()
+        assertNull(session.stretch)
+
+        refused = false
+        notifications.endInterruption(resume = true)
+        session.settle()
+        assertNotNull(session.stretch)
+    }
+
+    /** As the camera's screen does: its sound ends as Vigil is left, and begins again after coming back. */
+    @Test
+    fun staysSilentWhenSoundBeginsDuringACallThatKeepsTheSession() {
+        session.begin(Sound)
+        notifications.interrupt()
+        session.end(Sound)
+        session.settle()
+        refused = true
+        notifications.postNotificationName(UIApplicationWillEnterForegroundNotification, null)
+        session.begin(Sound)
+        session.settle()
+        assertNull(session.stretch)
+
+        refused = false
+        session.end(Sound)
+        session.begin(Sound)
+        session.settle()
+        assertNotNull(session.stretch)
+    }
+
+    /** A call taken while holding Talk, before the sound came back: giving the session up isn't getting it again. */
+    @Test
+    fun staysSilentWhenOnlyTalksSessionWasGivenUpDuringTheCall() {
+        session.begin(Sound)
+        session.begin(Talk)
+        session.end(Sound)
+        notifications.interrupt()
+        session.end(Talk)
+        notifications.postNotificationName(UIApplicationWillEnterForegroundNotification, null)
+        session.settle()
+        refused = true
+        session.begin(Sound)
+        session.settle()
+        assertNull(session.stretch)
+    }
+
+    /** Only an interruption silences sound: it may play all the same, as it did before Vigil looked. */
+    @Test
+    fun aRefusalWithoutAnInterruptionSilencesNothing() {
+        refused = true
+        session.begin(Sound)
+        session.settle()
         assertNotNull(session.stretch)
     }
 
