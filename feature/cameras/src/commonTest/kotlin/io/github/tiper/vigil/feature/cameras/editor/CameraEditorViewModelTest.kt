@@ -355,6 +355,19 @@ class CameraEditorViewModelTest {
     }
 
     @Test
+    fun anotherHostForASavedCameraEndsTheSearchForWebControls() = runTest {
+        web.found = WebPtz(WebPtzBrand.Hikvision, "http://192.168.1.20")
+        web.takes = 2.seconds
+        cameras.cameras.value = listOf(Camera(CameraId("a"), "Door", StreamSource.Rtsp("rtsp://192.168.1.20/live")))
+        val editor = editor(CameraId("a"))
+        editor.findWebControls()
+        editor.updateForm { it.withUrl("rtsp://192.0.2.6/live") }
+        assertNull(editor.state.value.webPtzSearch)
+        advanceUntilIdle()
+        assertNull(editor.state.value.form.webPtz)
+    }
+
+    @Test
     fun choosingWebControlsEndsTheSearchForThem() = runTest {
         web.found = WebPtz(WebPtzBrand.Hikvision, "http://192.168.1.20")
         web.takes = 2.seconds

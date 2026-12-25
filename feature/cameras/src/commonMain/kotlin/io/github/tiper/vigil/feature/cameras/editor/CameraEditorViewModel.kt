@@ -155,10 +155,14 @@ class CameraEditorViewModel(
     private fun edit(transform: (CameraEditorUiState) -> CameraEditorUiState) =
         _state.update { transform(it).forgettingTheCameraBefore(it).recordingWhatItCan() }
 
-    /** While adding, another host in the address in use is another camera: what came with the first one goes. */
+    /**
+     * Another host in the address in use ends a search for web controls, which asks the one before.
+     * While adding, it's another camera: what came with the first one goes.
+     */
     private fun CameraEditorUiState.forgettingTheCameraBefore(before: CameraEditorUiState): CameraEditorUiState {
-        if (!isNew || host == before.host) return this
+        if (host == before.host) return this
         findingWebControls?.cancel()
+        if (!isNew) return copy(webPtzSearch = null)
         return copy(
             form = form.copy(
                 // Back at the first address, the full one typed for another camera goes too.
