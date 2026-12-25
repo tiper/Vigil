@@ -1,11 +1,13 @@
 package io.github.tiper.vigil.feature.settings
 
+import io.github.tiper.vigil.domain.diagnostics.Diagnostics
 import io.github.tiper.vigil.domain.lock.AppLock
 import io.github.tiper.vigil.domain.model.CameraId
 import io.github.tiper.vigil.domain.model.FootageRetention
 import io.github.tiper.vigil.domain.model.FootageSegment
 import io.github.tiper.vigil.domain.repository.AppLockRepository
 import io.github.tiper.vigil.domain.repository.CameraBackupRepository
+import io.github.tiper.vigil.domain.repository.InvalidBackupException
 import io.github.tiper.vigil.domain.usecase.DeleteFootageUseCase
 import io.github.tiper.vigil.domain.usecase.ExportCamerasUseCase
 import io.github.tiper.vigil.domain.usecase.ImportCamerasUseCase
@@ -26,6 +28,7 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Clock
@@ -76,6 +79,27 @@ class SettingsViewModelTest {
         assertEquals(1, viewModel.state.first { it.footage?.bytes != null }.footage?.bytes)
     }
 
+    private fun importing(failure: Exception) = settingsViewModel(
+        cameras, settings, footage, unsaved,
+        backup = object : CameraBackupRepository by NoBackup {
+            override suspend fun import(backup: String) = throw failure
+        },
+    )
+
+    @Test
+    fun camerasThatCannotBeSavedAreNotedForTheLog() = runTest {
+        assertTrue(importing(IllegalStateException("/Users/garden/cameras.tmp")).restore("").isFailure)
+        assertTrue(Diagnostics.recent.any { "Cameras not imported: IllegalStateException" in it })
+        assertFalse(Diagnostics.recent.any { "/Users/garden" in it })
+    }
+
+    @Test
+    fun aFileThatIsNotACameraListStaysOutOfTheLog() = runTest {
+        val restored = importing(InvalidBackupException("JSON input: Back garden")).restore("")
+        assertIs<InvalidBackupException>(restored.exceptionOrNull())
+        assertFalse(Diagnostics.recent.any { "Back garden" in it })
+    }
+
     @Test
     fun keepingMoreIsDoneAtOnce() = runTest {
         viewModel.chooseRetention(FootageRetention(maxGigabytes = 50))
@@ -103,14 +127,20 @@ class SettingsViewModelTest {
     }
 }
 
-internal fun settingsViewModel(cameras: FakeCameras, settings: FakeSettings, footage: FakeFootage, unsaved: FakeUnsavedRecordings) =
+internal fun settingsViewModel(
+    cameras: FakeCameras,
+    settings: FakeSettings,
+    footage: FakeFootage,
+    unsaved: FakeUnsavedRecordings,
+    backup: CameraBackupRepository = NoBackup,
+) =
     SettingsViewModel(
         observeCameraWall = ObserveCameraWallUseCase(cameras, settings),
         setShowStreamStats = SetShowStreamStatsUseCase(settings),
         setWatchInBackground = SetWatchInBackgroundUseCase(settings),
         setQuietHours = SetQuietHoursUseCase(settings),
-        exportCameras = ExportCamerasUseCase(NoBackup),
-        importCameras = ImportCamerasUseCase(NoBackup),
+        exportCameras = ExportCamerasUseCase(backup),
+        importCameras = ImportCamerasUseCase(backup),
         recordingSupport = RecordingSupportUseCase(footage),
         observeFootageSize = ObserveFootageSizeUseCase(footage, unsaved),
         setFootageRetention = SetFootageRetentionUseCase(settings),

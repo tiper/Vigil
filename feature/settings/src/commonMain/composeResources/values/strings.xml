@@ -9,6 +9,7 @@
     <string name="camera_list_saved">Camera list saved</string>
     <string name="camera_list_not_saved">The camera list wasn't saved</string>
     <string name="camera_list_invalid">That file isn't a Vigil camera list</string>
+    <string name="cameras_not_imported">The cameras weren't imported</string>
     <plurals name="cameras_imported">
         <item quantity="one">%1$d camera imported</item>
         <item quantity="other">%1$d cameras imported</item>

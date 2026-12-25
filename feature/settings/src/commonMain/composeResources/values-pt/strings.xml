@@ -9,6 +9,7 @@
     <string name="camera_list_saved">Lista de câmaras guardada</string>
     <string name="camera_list_not_saved">A lista de câmaras não foi guardada</string>
     <string name="camera_list_invalid">Esse ficheiro não é uma lista de câmaras do Vigil</string>
+    <string name="cameras_not_imported">As câmaras não foram importadas</string>
     <plurals name="cameras_imported">
         <item quantity="one">%1$d câmara importada</item>
         <item quantity="other">%1$d câmaras importadas</item>
