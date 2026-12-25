@@ -30,10 +30,10 @@ class VideoActivity : ComponentActivity() {
         setContent { SavedVideo(video, onBack = ::finish, onOpenElsewhere = ::openElsewhere.takeIf { video.scheme == "content" }) }
     }
 
-    /** The app switcher mustn't show a video the app lock is hiding. */
+    /** Keeps the video out of the app switcher: always from Android 13 on, and before that while the app lock is on. */
     private fun hidePreview() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) return setRecentsScreenshotEnabled(false)
-        // Older Android has only this, which stops screenshots of the video too, so it waits for the lock to be on.
+        // Older Android has only this, which stops screenshots of the video too, so it's only for when the lock is on.
         lifecycleScope.launch {
             if ((application as VigilApplication).graph.appLock.isEnabled.first()) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }
