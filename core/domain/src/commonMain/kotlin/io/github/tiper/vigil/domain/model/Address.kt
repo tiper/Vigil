@@ -5,7 +5,7 @@ import io.github.tiper.vigil.domain.diagnostics.SIGN_IN_FIELDS
 /**
  * What comes before the path or query of [address], after any scheme: its host, with any sign-in
  * and port. A password as pasted can hold a `?` or `#`, so those end it only after the last `@`,
- * unless a field like `?user=` follows a host, as the `@` may then be in the field.
+ * unless a sign-in's field like `?user=` follows a host, as the `@` may then be in the field.
  */
 fun authority(address: String): String {
     authorityBeforeFields(address)?.let { return it }
@@ -16,8 +16,8 @@ fun authority(address: String): String {
 
 private fun authorityBeforeFields(address: String): String? = AUTHORITY_BEFORE_FIELDS.find(address.substringAfter("://"))?.value
 
-/** A host, with any sign-in and port, whose path or query has a field in it before any "@", like "192.0.2.5:80?user=". */
-private val AUTHORITY_BEFORE_FIELDS = Regex("""^(?:[^/?#]*@)?(?:\[[^\]/?#]*\]|[^/?#@:]+)(?::\d+)?(?=[/?](?:[^@]*[/?&])?[\w.-]+=)""")
+/** A host, with any sign-in and port, whose path or query has a sign-in's field in it before any "@", like "192.0.2.5:80?user=". */
+private val AUTHORITY_BEFORE_FIELDS = Regex("""^(?:[^/?#]*@)?(?:\[[^\]/?#]*\]|[^/?#@:]+)(?::\d+)?(?=[/?](?:[^@]*[/?&;])?(?:$SIGN_IN_FIELDS)=)""", RegexOption.IGNORE_CASE)
 
 /** The host and any port from what the user typed, e.g. `http://192.168.1.20:8000/`. */
 fun hostAndPort(address: String): Pair<String, Int?> {

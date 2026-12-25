@@ -37,7 +37,7 @@ class AddressTest {
 
     @Test
     fun aPasswordCanHoldTheMarksThatEndAHost() {
-        for (password in listOf("p?ss", "p#ss", "p?s=s", "p@s?s#", "12?34")) {
+        for (password in listOf("p?ss", "p#ss", "p?s=s", "p@s?s#", "12?34", "12?x=34", "p@s?x=1")) {
             val address = "rtsp://admin:$password@192.0.2.5:554/live"
             assertEquals("192.0.2.5" to 554, hostAndPort(address), address)
             assertEquals(Credentials("admin", password), signIn(address), address)
@@ -94,13 +94,15 @@ class AddressTest {
         assertEquals("192.0.2.5", nameWithoutSignIn("rtsp://192.0.2.5:554/user=admin_password=hunter22_channel=1"))
         assertEquals("192.0.2.5", nameWithoutSignIn("http://192.0.2.5?user=admin&pwd=hunter22"))
         assertEquals("192.0.2.5", nameWithoutSignIn("rtsp://admin:p?ss@192.0.2.5/live"))
+        assertEquals("192.0.2.5", nameWithoutSignIn("rtsp://admin:p@s/x=1@192.0.2.5"))
+        assertEquals("192.0.2.5", nameWithoutSignIn("admin:12?x=34@192.0.2.5"))
         assertEquals("192.0.2.5", nameWithoutSignIn("http://192.0.2.5/snap.cgi?user=admin&pwd=p@ss"))
         assertEquals("192.0.2.5", nameWithoutSignIn("rtsp://192.0.2.5:554/user=admin_password=p@ss_channel=1"))
         // As Vigil named a camera after an address with no path.
         assertEquals("192.0.2.5", nameWithoutSignIn("192.0.2.5?user=admin&pwd=hunter22"))
         assertEquals("cam 2", nameWithoutSignIn("cam?user=admin&pwd=hunter22 2"))
         assertEquals("192.0.2.5 2", nameWithoutSignIn("rtsp://admin:hunter22@192.0.2.5/live 2"))
-        for (name in listOf("Front door", "Shop @ night", "me@home", "Gate: left @ back", "Gate:left@back", "Garden 2", "Who is it?", "Gate?side=left", "192.0.2.5")) {
+        for (name in listOf("Front door", "Shop @ night", "me@home", "Gate: left @ back", "Gate:left@back", "Garden 2", "Garden?", "Who is it?", "Gate?side=left", "192.0.2.5")) {
             assertEquals(name, nameWithoutSignIn(name))
         }
     }
