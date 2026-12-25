@@ -4,11 +4,15 @@ import android.content.Intent
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.lifecycle.lifecycleScope
 import io.github.tiper.vigil.ui.feed.SavedVideo
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 /**
  * Plays one saved video, full screen. It ends when Vigil is left, so that coming back goes through
@@ -16,14 +20,25 @@ import io.github.tiper.vigil.ui.feed.SavedVideo
  */
 class VideoActivity : ComponentActivity() {
 
+    private val appLock get() = (application as VigilApplication).graph.appLock
+
     override fun onCreate(savedInstanceState: Bundle?) {
         // Light icons, over black whatever the phone's theme.
         enableEdgeToEdge(SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT))
         super.onCreate(savedInstanceState)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) setRecentsScreenshotEnabled(false)
+        hidePreview()
         val video = intent.data ?: return finish()
         // A file in Vigil's own folder, before Android 10, has no address to hand to another app.
         setContent { SavedVideo(video, onBack = ::finish, onOpenElsewhere = ::openElsewhere.takeIf { video.scheme == "content" }) }
+    }
+
+    /** Keeps the video out of the app switcher: always from Android 13 on, and before that while the app lock is on. */
+    private fun hidePreview() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) return setRecentsScreenshotEnabled(false)
+        lifecycleScope.launch {
+            // Older Android has only this, which stops screenshots of the video too.
+            if (appLock.isEnabled.first()) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
     }
 
     private fun openElsewhere() {
@@ -33,7 +48,7 @@ class VideoActivity : ComponentActivity() {
 
     override fun onPause() {
         super.onPause()
-        (application as VigilApplication).graph.appLock.onCovered()
+        appLock.onCovered()
     }
 
     override fun onStop() {
