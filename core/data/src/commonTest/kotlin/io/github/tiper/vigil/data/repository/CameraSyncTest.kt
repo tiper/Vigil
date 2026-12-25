@@ -105,6 +105,18 @@ class CameraSyncTest {
     }
 
     @Test
+    fun aSlashThatEndsAQueryCounts() = runTest {
+        repository.apply(
+            listOf(
+                record(camera(FIRST, "http://192.0.2.5/x?channel=a"), "phone"),
+                record(camera(SECOND, "http://192.0.2.5/x?channel=a/"), "phone"),
+            ),
+        )
+
+        assertEquals(listOf(FIRST, SECOND), repository.observeCameras().first().map { it.id.value }.sorted())
+    }
+
+    @Test
     fun aCopyIsKnownWhateverItsSignInAndItsHostsCase() = runTest {
         repository.apply(
             listOf(

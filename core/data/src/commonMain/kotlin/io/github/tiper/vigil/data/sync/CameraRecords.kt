@@ -87,11 +87,11 @@ internal class CameraRecords(private val json: Json) {
             .mapTo(HashSet()) { it.id }
 
     /**
-     * [url] without its sign-in, case in the scheme and host, or a closing slash. An "@" in the
+     * [url] without its sign-in, case in the scheme and host, or a path's closing slash. An "@" in the
      * path or query stays: cut there, two cameras would lose their hosts and pass for one.
      */
     private fun stream(url: String): String {
-        val address = splitCredentials(url).first.trimEnd('/')
+        val address = splitCredentials(url).first.let { if ('?' in it || '#' in it) it else it.trimEnd('/') }
         val scheme = address.substringBefore("://", "").lowercase()
         val rest = address.substringAfter("://")
         val host = rest.takeWhile { it !in "/?#" }
