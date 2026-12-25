@@ -50,6 +50,7 @@ import kotlin.time.ExperimentalTime
 import kotlin.time.Instant
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.launch
 
 /**
  * Opens [cameraId]'s viewer from anywhere, replacing a viewer that's already open. One of the same
@@ -147,6 +148,7 @@ fun App(graph: AppGraph, cameraRequests: Flow<String> = emptyFlow()) {
                         RecordingResultHost(
                             results = graph.recordingResults,
                             onPlay = { graph.playVideo(it) },
+                            onRetry = { graph.appScope.launch { graph.retryUnsavedRecordings() } },
                             overViewer = backStack.lastOrNull() is Route.CameraViewer,
                             overRecordings = backStack.lastOrNull() is Route.Recordings,
                             onSaying = { saying = it },

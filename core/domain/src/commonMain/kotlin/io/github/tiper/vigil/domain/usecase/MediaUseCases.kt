@@ -18,6 +18,8 @@ import io.github.tiper.vigil.domain.repository.CameraFeedRepository
 import io.github.tiper.vigil.domain.repository.CameraControlsRepository
 import io.github.tiper.vigil.domain.repository.CameraSpeakerRepository
 import io.github.tiper.vigil.domain.repository.MediaRepository
+import io.github.tiper.vigil.domain.repository.RecordingKeptException
+import io.github.tiper.vigil.domain.repository.UnsavedRecordingRepository
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -123,7 +125,9 @@ class RecordCameraUseCase(
                 when {
                     recording.hasContent -> results.report(
                         try {
-                            RecordingResult.Saved(recording.finish(), storageFull = recording.isFull)
+                            RecordingResult.Saved(recording.finish(keepUnsaved = true), storageFull = recording.isFull)
+                        } catch (_: RecordingKeptException) {
+                            RecordingResult.Kept
                         } catch (_: Exception) {
                             RecordingResult.Failed
                         },
@@ -138,10 +142,24 @@ class RecordCameraUseCase(
     }
 }
 
+/** Tries again to save the recordings that couldn't be, and reports how it went through [RecordingResults]. */
+@Inject
+class RetryUnsavedRecordingsUseCase(private val unsaved: UnsavedRecordingRepository, private val results: RecordingResults) {
+    suspend operator fun invoke() {
+        val retried = catching { unsaved.retry() }.getOrElse { return }
+        retried.saved.forEach { results.report(RecordingResult.Saved(it)) }
+        if (retried.lost > 0) results.report(RecordingResult.Failed)
+        if (retried.kept > 0) results.report(RecordingResult.Kept)
+    }
+}
+
 /** How a recording ended. */
 sealed interface RecordingResult {
     /** @param storageFull it stopped by itself, to leave room to save it. */
     data class Saved(val media: SavedMedia, val storageFull: Boolean = false) : RecordingResult
+
+    /** It couldn't be saved, but can be tried again: see [RetryUnsavedRecordingsUseCase]. */
+    data object Kept : RecordingResult
     data object Failed : RecordingResult
 }
 
@@ -149,7 +167,7 @@ sealed interface RecordingResult {
 @Inject
 @SingleIn(AppScope::class)
 class RecordingResults {
-    private val channel = Channel<RecordingResult>(Channel.BUFFERED)
+    private val channel = Channel<RecordingResult>(Channel.UNLIMITED)
     val results: Flow<RecordingResult> = channel.receiveAsFlow()
 
     fun report(result: RecordingResult) {

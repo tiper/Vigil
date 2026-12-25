@@ -8,6 +8,7 @@ import dev.zacsweers.metro.SingleIn
 import io.github.tiper.vigil.data.PlatformContext
 import io.github.tiper.vigil.data.StorageLocation
 import io.github.tiper.vigil.data.media.MediaLibrary
+import io.github.tiper.vigil.data.media.UnsavedRecordings
 import io.github.tiper.vigil.data.media.createMediaLibrary
 import io.github.tiper.vigil.data.network.NetworkChanges
 import io.github.tiper.vigil.data.network.networkChanges
@@ -27,6 +28,7 @@ import io.github.tiper.vigil.data.platform.platformIoDispatcher
 import io.github.tiper.vigil.data.platform.secureBytes
 import io.github.tiper.vigil.data.rtsp.rtspConnector
 import io.github.tiper.vigil.domain.lock.AppLock
+import io.github.tiper.vigil.domain.repository.UnsavedRecordingRepository
 import io.github.tiper.vigil.domain.service.VideoSound
 import io.github.tiper.vigil.rtsp.RtspConnector
 import io.ktor.client.HttpClient
@@ -73,6 +75,10 @@ object DataProviders {
     @SingleIn(AppScope::class)
     private fun provideMediaLibrary(context: PlatformContext, appLock: AppLock, videoSound: VideoSound): MediaLibrary =
         createMediaLibrary(context, appLock::onCovered, videoSound)
+
+    /** Bound here since recordings in progress need the class itself, which a contributed binding hides. */
+    @Provides
+    private fun provideUnsavedRecordingRepository(recordings: UnsavedRecordings): UnsavedRecordingRepository = recordings
 
     @Provides
     @SingleIn(AppScope::class)

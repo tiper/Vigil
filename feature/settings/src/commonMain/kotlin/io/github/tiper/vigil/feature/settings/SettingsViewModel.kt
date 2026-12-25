@@ -112,7 +112,7 @@ class SettingsViewModel(
         _retentionToConfirm.value = null
     }
 
-    /** Deletes everything this device recorded by itself. */
+    /** Deletes everything this device recorded by itself, and the recordings that couldn't be saved. */
     suspend fun deleteFootage() = deleteFootage.all()
 
     fun quietHours(hours: QuietHours?) {

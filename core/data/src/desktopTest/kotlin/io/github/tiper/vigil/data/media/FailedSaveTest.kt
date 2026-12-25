@@ -1,5 +1,6 @@
 package io.github.tiper.vigil.data.media
 
+import io.github.tiper.vigil.data.StorageLocation
 import io.github.tiper.vigil.data.repository.DefaultMediaRepository
 import io.github.tiper.vigil.domain.model.MediaLocation
 import io.github.tiper.vigil.domain.model.PictureOrientation
@@ -29,7 +30,7 @@ class FailedSaveTest {
         folder.deleteRecursively()
     }
 
-    private suspend fun recording() = DefaultMediaRepository(library, Dispatchers.Unconfined).startRecording("Door", PictureOrientation())
+    private suspend fun recording() = DefaultMediaRepository(library, UnsavedRecordings(StorageLocation(folder.path), library, Dispatchers.Unconfined), Dispatchers.Unconfined).startRecording("Door", PictureOrientation())
         .also { it.addFrame(ByteArray(10), Duration.ZERO) }
 
     @Test
@@ -58,6 +59,7 @@ class FailedSaveTest {
         library.savesTo = MediaLocation.Folder(folder.path)
         library.scratchStuck = true
         assertEquals(library.savesTo, recording().finish().location)
+        assertEquals(library.savesTo, recording().finish(keepUnsaved = true).location)
     }
 
     @Test
@@ -110,7 +112,7 @@ class FailedSaveTest {
 
         /** Closed as well as deleted: writing to a file that's only deleted still works. */
         fun assertScratchGone() {
-            assertContentEquals(emptyArray(), folder.list())
+            assertContentEquals(emptyArray(), folder.resolve("unsaved").list())
             assertFailsWith<IllegalStateException> { file.write(Buffer().apply { writeByte(0) }, 1) }
         }
 
@@ -119,11 +121,12 @@ class FailedSaveTest {
         override suspend fun saveVideo(fileName: String, mimeType: String, write: (RawSink) -> Unit): MediaLocation = savesTo ?: throw IOException(NOT_CREATED)
         override fun playVideo(fileName: String) = false
         override fun deleteVideo(fileName: String) = Unit
+        override fun findVideo(fileName: String, bytes: Long) = null
         override fun freeSpace() = Long.MAX_VALUE
-        override fun scratchSpace() = scratchSpace
+        override fun freeSpace(directory: String) = scratchSpace
 
-        override fun createScratch(): Scratch {
-            val scratch = FileScratch(Path(folder.path, "scratch.tmp"))
+        override fun createScratch(path: Path): Scratch {
+            val scratch = FileScratch(path)
             return object : Scratch by scratch {
                 override fun sink(): RawSink {
                     file = scratch.sink()

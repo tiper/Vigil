@@ -44,7 +44,7 @@
     <string name="footage_days">Keep recordings for</string>
     <string name="footage_days_forever">As long as there's room</string>
     <string name="footage_delete_all">Delete all recordings</string>
-    <string name="footage_delete_all_body">This deletes everything Vigil recorded on its own on this device. Videos you saved stay.</string>
+    <string name="footage_delete_all_body">This deletes everything Vigil recorded on its own on this device, and recordings it couldn't save. Videos you saved stay.</string>
     <string name="footage_deleted">Recordings deleted</string>
     <string name="footage_gigabytes">%1$d GB</string>
     <string name="size_megabytes">%1$d MB</string>

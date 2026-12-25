@@ -1,0 +1,378 @@
+package io.github.tiper.vigil.data.media
+
+import io.github.tiper.vigil.data.PlatformContext
+import io.github.tiper.vigil.data.StorageLocation
+import io.github.tiper.vigil.data.repository.DefaultMediaRepository
+import io.github.tiper.vigil.domain.model.MediaLocation
+import io.github.tiper.vigil.domain.model.PictureOrientation
+import io.github.tiper.vigil.domain.repository.Recording
+import io.github.tiper.vigil.domain.repository.RecordingKeptException
+import io.github.tiper.vigil.domain.repository.UnsavedRecordingRepository.Retried
+import java.io.File
+import kotlin.io.path.createTempDirectory
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.ExperimentalTime
+import kotlin.time.Instant
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.io.Buffer
+import kotlinx.io.IOException
+import kotlinx.io.RawSink
+import kotlinx.io.files.Path
+import kotlinx.io.readByteArray
+
+@OptIn(ExperimentalTime::class, ExperimentalCoroutinesApi::class)
+class UnsavedRecordingsTest {
+    private val folder = createTempDirectory("vigil").toFile()
+    private val unsavedFolder = folder.resolve("unsaved")
+    private val videos = folder.resolve("videos").apply { mkdir() }
+    private val library = Library()
+
+    /** Kept, as Vigil keeps its own: the lock goes with it. */
+    private val computer = createMediaLibrary(object : PlatformContext() {}) {}
+
+    @AfterTest
+    fun cleanUp() {
+        folder.deleteRecursively()
+    }
+
+    /** What Vigil has each time it starts. */
+    private fun start() = UnsavedRecordings(StorageLocation(folder.path), library, Dispatchers.Unconfined)
+
+    private suspend fun UnsavedRecordings.record(at: Instant? = null, first: Int = 0): Recording = DefaultMediaRepository(library, this, Dispatchers.Unconfined)
+        .startRecording("Door", PictureOrientation(), at)
+        .also { recording -> repeat(3) { recording.addFrame(ByteArray(100) { _ -> (first + it).toByte() }, (it * 40).milliseconds) } }
+
+    private suspend fun UnsavedRecordings.keep() {
+        library.isFull = true
+        assertFailsWith<RecordingKeptException> { record().finish(keepUnsaved = true) }
+        library.isFull = false
+    }
+
+    /** One that was saved, by a Vigil killed before it could delete what the movie was made from. */
+    private suspend fun keepThoughSaved() {
+        start().keep()
+        val copy = folder.resolve("copy")
+        unsavedFolder.copyRecursively(copy)
+        assertEquals(1, start().retry().saved.size)
+        copy.copyRecursively(unsavedFolder)
+    }
+
+    /** The movie the frames of [record] make. */
+    private val movie: ByteArray = Buffer().also { out ->
+        val samples = Buffer()
+        val writer = MjpegMovWriter(samples, PictureOrientation())
+        repeat(3) { writer.addFrame(ByteArray(100) { _ -> it.toByte() }, (it * 40).milliseconds) }
+        writer.finish(out)
+        samples.transferTo(out)
+    }.readByteArray()
+
+    private fun assertSaved() {
+        assertContentEquals(movie, videos.listFiles()!!.single().readBytes())
+        assertContentEquals(emptyArray(), unsavedFolder.list())
+    }
+
+    /** Makes everything kept as old as if recorded [days] ago. */
+    private fun age(days: Int) {
+        val then = (Clock.System.now() - days.days).toEpochMilliseconds()
+        unsavedFolder.listFiles()!!.forEach { it.renameTo(File(unsavedFolder, "$then-${it.name.substringAfter('-')}")) }
+    }
+
+    private fun samples() = unsavedFolder.listFiles()!!.filter { it.name.endsWith(".samples") }
+
+    /** Makes it impossible to delete on any system: a folder with something in it. */
+    private fun File.stick() = assertTrue(delete() && resolve("in use").mkdirs())
+
+    private val Retried.counts get() = Triple(saved.size, kept, lost)
+
+    @Test
+    fun aRecordingSavedAtOnceLeavesNothingBehind() = runTest {
+        start().record().finish(keepUnsaved = true)
+        assertSaved()
+    }
+
+    @Test
+    fun aRecordingThatCannotBeSavedCanBeTriedAgain() = runTest {
+        val unsaved = start()
+        unsaved.keep()
+        assertEquals(emptyList(), videos.list()!!.toList())
+        val retried = unsaved.retry()
+        assertEquals(videos.list()!!.toList(), retried.saved.map { it.fileName })
+        assertEquals(0, retried.kept)
+        assertSaved()
+    }
+
+    @Test
+    fun aRecordingIsStillThereTheNextTimeVigilStarts() = runTest {
+        start().keep()
+        assertEquals(1, start().retry().saved.size)
+        assertSaved()
+    }
+
+    @Test
+    fun oneThatStillCannotBeSavedStays() = runTest {
+        start().keep()
+        library.isFull = true
+        assertEquals(1, start().retry().kept)
+        library.isFull = false
+        library.free = 1_000_000
+        assertEquals(1, start().retry().kept, "tried without room for it")
+        library.free = Long.MAX_VALUE
+        assertEquals(1, start().retry().saved.size)
+    }
+
+    @Test
+    fun aWeekOldRecordingIsTriedOnceMoreThenDeleted() = runTest {
+        start().keep()
+        age(days = 6)
+        library.isFull = true
+        assertEquals(1, start().retry().kept)
+        age(days = 8)
+        val retried = start().retry()
+        assertEquals(0 to 1, retried.kept to retried.lost)
+        assertContentEquals(emptyArray(), unsavedFolder.list())
+
+        start().keep()
+        age(days = 8)
+        assertEquals(1, start().retry().saved.size)
+    }
+
+    @Test
+    fun aMovieAlreadySavedIsNotSavedAgain() = runTest {
+        keepThoughSaved()
+        library.free = 0
+        library.isFull = true
+        assertEquals(Triple(1, 0, 0), start().retry().counts)
+        assertSaved()
+    }
+
+    @Test
+    fun aMovieAlreadySavedOutlivesTheWeek() = runTest {
+        keepThoughSaved()
+        age(days = 8)
+        library.isFull = true
+        assertEquals(Triple(1, 0, 0), start().retry().counts)
+        assertSaved()
+    }
+
+    @Test
+    fun aNewRecordingIsNeverTakenForAnotherMovie() = runTest {
+        val at = Clock.System.now()
+        start().record(at, first = 10).finish(keepUnsaved = true)
+        start().record(at).finish(keepUnsaved = true)
+        assertSaved()
+    }
+
+    @Test
+    fun oneThatIsSavedButCannotBeDeletedCountsAsSavedOnce() = runTest {
+        start().keep()
+        val unsaved = start()
+        library.onSaved = { samples().single().stick() }
+        assertEquals(Triple(1, 0, 0), unsaved.retry().counts)
+        assertTrue(samples().single().exists())
+        assertEquals(Triple(0, 0, 0), unsaved.retry().counts)
+    }
+
+    @Test
+    fun oneThatIsLostButCannotBeDeletedCountsAsLostOnce() = runTest {
+        start().keep()
+        age(days = 8)
+        val unsaved = start()
+        samples().single().stick()
+        assertEquals(Triple(0, 0, 1), unsaved.retry().counts)
+        assertEquals(Triple(0, 0, 0), unsaved.retry().counts)
+    }
+
+    @Test
+    fun oneThatCannotBeDeletedCountsUntilItCanAndHoldsUpNoOther() = runTest {
+        val unsaved = start()
+        unsaved.keep()
+        val stuck = samples().single()
+        unsaved.keep()
+        stuck.stick()
+        assertFailsWith<IOException> { unsaved.deleteAll() }
+        assertEquals(listOf(stuck.name), unsavedFolder.list()!!.toList())
+        assertTrue(unsaved.observeSize().first() > 300)
+        stuck.resolve("in use").delete()
+        unsaved.deleteAll()
+        assertEquals(0, unsaved.observeSize().first())
+        assertContentEquals(emptyArray(), unsavedFolder.list())
+    }
+
+    /** As on a full disk. */
+    @Test
+    fun aFolderThatCannotBeMadeCountsAsEmptyUntilItCan() = runTest {
+        start().keep()
+        val aside = folder.resolve("aside")
+        assertTrue(unsavedFolder.renameTo(aside))
+        unsavedFolder.writeText("in the way")
+        val unsaved = start()
+        assertEquals(0, unsaved.observeSize().first())
+        unsaved.deleteAll()
+        assertTrue(unsavedFolder.delete() && aside.renameTo(unsavedFolder))
+        assertEquals(1, unsaved.retry().saved.size)
+    }
+
+    /** Vigil can be killed while it waits. */
+    @Test
+    fun aRecordingThatEndsWhileAnotherIsSavedCanAlreadyBeKept() = runTest {
+        val unsaved = start()
+        unsaved.keep()
+        val recording = unsaved.record()
+        library.saving = CompletableDeferred()
+        val retry = launch { unsaved.retry() }
+        val finish = launch { recording.finish(keepUnsaved = true) }
+        runCurrent()
+        assertEquals(2, unsavedFolder.list()!!.count { it.endsWith(".header") })
+        library.saving!!.complete(Unit)
+        joinAll(retry, finish)
+        assertContentEquals(emptyArray(), unsavedFolder.list())
+    }
+
+    @Test
+    fun whatIsLeftOfARecordingCutOffIsDeleted() = runTest {
+        start().record()
+        assertEquals(1, unsavedFolder.list()!!.size)
+        start().retry()
+        assertContentEquals(emptyArray(), unsavedFolder.list())
+    }
+
+    @Test
+    fun aRecordingStillGoingIsLeftAlone() = runTest {
+        val unsaved = start()
+        val recording = unsaved.record()
+        unsaved.retry()
+        unsaved.deleteAll()
+        library.isAlone = false
+        val another = start()
+        another.retry()
+        another.deleteAll()
+        recording.finish()
+        assertSaved()
+    }
+
+    @Test
+    fun onlyRecordingsAskedToBeAreKept() = runTest {
+        val unsaved = start()
+        library.isFull = true
+        assertFailsWith<IOException> { unsaved.record().finish() }
+        assertContentEquals(emptyArray(), unsavedFolder.list())
+        assertEquals(0, unsaved.retry().kept)
+    }
+
+    @Test
+    fun theirSizeIsKnownUntilTheyAreDeleted() = runTest {
+        start().keep()
+        val unsaved = start()
+        assertEquals(unsavedFolder.listFiles()!!.sumOf { it.length() }, unsaved.observeSize().first())
+        assertTrue(unsaved.observeSize().first() > 300)
+        unsaved.deleteAll()
+        assertEquals(0, unsaved.observeSize().first())
+        assertContentEquals(emptyArray(), unsavedFolder.list())
+        assertEquals(0, unsaved.retry().saved.size)
+    }
+
+    @Test
+    fun theyStayOutOfBackups() = runTest {
+        start().record()
+        assertEquals(listOf(unsavedFolder.path), library.outOfBackups)
+    }
+
+    /** With the computer's own library, in a home folder of the test's. */
+    @Test
+    fun aComputerFindsASavedVideo() = runTest {
+        val home = System.setProperty("user.home", folder.path)
+        val library = try {
+            createMediaLibrary(object : PlatformContext() {}) {}
+        } finally {
+            System.setProperty("user.home", home)
+        }
+        assertNull(library.findVideo("Door.mov", 3))
+        val saved = library.saveVideo("Door.mov", MOVIE) { it.write(Buffer().apply { write(ByteArray(3)) }, 3) }
+        assertEquals(saved, library.findVideo("Door.mov", 3))
+        assertNull(library.findVideo("Door.mov", 4))
+    }
+
+    @Test
+    fun aSecondVigilIsNotAlone() {
+        assertEquals("alone", askAnotherVigil())
+        assertTrue(AnotherVigil.isAlone(computer, unsavedFolder.path))
+        assertEquals("not alone", askAnotherVigil())
+    }
+
+    @Test
+    fun aSecondVigilIsNotAloneEvenIfTheFirstCouldNotLoad() {
+        assertFailsWith<IOException> {
+            computer.ifAlone(unsavedFolder.path) { throw IOException("Can't list the folder") }
+        }
+        assertEquals("not alone", askAnotherVigil())
+    }
+
+    private fun askAnotherVigil(): String {
+        val java = File(System.getProperty("java.home"), "bin/java").path
+        return ProcessBuilder(java, "-cp", System.getProperty("java.class.path"), AnotherVigil::class.java.name, unsavedFolder.path)
+            .redirectErrorStream(true).start().inputStream.bufferedReader().readText().trim()
+    }
+
+    private inner class Library : MediaLibrary {
+        var isFull = false
+        var isAlone = true
+        var free = Long.MAX_VALUE
+        val outOfBackups = mutableListOf<String>()
+
+        /** Saving waits for this. */
+        var saving: CompletableDeferred<Unit>? = null
+        var onSaved = {}
+
+        override val supportsRecording = true
+        override suspend fun savePicture(fileName: String, jpeg: ByteArray): MediaLocation = error("unused")
+
+        override suspend fun saveVideo(fileName: String, mimeType: String, write: (RawSink) -> Unit): MediaLocation {
+            saving?.await()
+            writeFile(Path(videos.path), fileName) { if (isFull) throw IOException("No space left on device") else write(it) }
+            onSaved()
+            return MediaLocation.Folder(videos.path)
+        }
+
+        override fun findVideo(fileName: String, bytes: Long) =
+            if (hasFile(Path(videos.path), fileName, bytes)) MediaLocation.Folder(videos.path) else null
+
+        override fun playVideo(fileName: String) = false
+        override fun deleteVideo(fileName: String) = Unit
+        override fun freeSpace() = free
+        override fun ifAlone(directory: String, action: () -> Unit) {
+            if (isAlone) action()
+        }
+
+        override fun keepOutOfBackups(directory: String) {
+            outOfBackups += directory
+        }
+    }
+}
+
+/** Says whether it's alone in a folder, from a process of its own. */
+internal object AnotherVigil {
+    @JvmStatic
+    fun main(args: Array<String>) = println(if (isAlone(createMediaLibrary(object : PlatformContext() {}) {}, args.single())) "alone" else "not alone")
+
+    fun isAlone(library: MediaLibrary, folder: String): Boolean {
+        var alone = false
+        library.ifAlone(folder) { alone = true }
+        return alone
+    }
+}

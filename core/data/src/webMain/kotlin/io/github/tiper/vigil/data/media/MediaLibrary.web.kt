@@ -29,7 +29,7 @@ private object BrowserMediaLibrary : MediaLibrary {
 
     override fun deleteVideo(fileName: String) = Unit
 
-    override fun createScratch(): Scratch = throw UnsupportedOperationException("Recording isn't available in the browser")
+    override fun findVideo(fileName: String, bytes: Long): MediaLocation? = null
 
     override fun freeSpace(): Long = Long.MAX_VALUE
 }

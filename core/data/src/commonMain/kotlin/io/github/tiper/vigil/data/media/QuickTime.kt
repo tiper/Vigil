@@ -4,11 +4,13 @@ import io.github.tiper.vigil.domain.model.PictureOrientation
 import io.github.tiper.vigil.domain.model.Rotation
 import kotlinx.io.Buffer
 import kotlinx.io.RawSink
-import kotlinx.io.RawSource
 import kotlinx.io.Sink
 import kotlinx.io.buffered
 import kotlinx.io.readByteArray
 import kotlinx.io.writeString
+
+/** The type of the files made here. */
+internal const val MOVIE = "video/quicktime"
 
 /** The parts of a QuickTime file every movie Vigil writes shares. */
 internal val IDENTITY = intArrayOf(0x10000, 0, 0, 0, 0x10000, 0, 0, 0, 0x40000000)
@@ -41,8 +43,8 @@ internal fun Buffer.writeMatrix(matrix: IntArray) = matrix.forEach(::writeInt)
 /** Past 32-bit sizes, the file needs the larger forms of two boxes. */
 internal const val LARGE_MDAT = 0xF0000000L
 
-/** Writes a whole movie to [out]: the header [moov] makes, given where the samples start, then the samples from [mdatData]. */
-internal fun writeMovie(out: RawSink, mdatData: RawSource, mdatSize: Long, moov: (dataOffset: Long) -> Box) {
+/** Writes all of a movie that goes before its [mdatSize] bytes of samples: the header [moov] makes, given where they start. */
+internal fun writeHeader(out: RawSink, mdatSize: Long, moov: (dataOffset: Long) -> Box) {
     val ftyp = box("ftyp") { writeString("qt  "); writeInt(0x200); writeString("qt  ") }
     val large = mdatSize >= LARGE_MDAT
     // The samples follow the header, whose size doesn't depend on where they start.
@@ -58,8 +60,7 @@ internal fun writeMovie(out: RawSink, mdatData: RawSource, mdatSize: Long, moov:
         sink.writeInt((8 + mdatSize).toInt())
         sink.writeString("mdat")
     }
-    sink.write(mdatData.buffered(), mdatSize)
-    sink.close()
+    sink.flush()
 }
 
 internal fun mvhd(timescale: Int, duration: Int, nextTrack: Int) = fullBox("mvhd") {
