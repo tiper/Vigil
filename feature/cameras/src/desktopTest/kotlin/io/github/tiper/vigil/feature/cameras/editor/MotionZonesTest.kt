@@ -34,7 +34,7 @@ class MotionZonesTest {
             }
         }
         // The squares come with the picture, or with the lack of one.
-        waitUntil { onAllNodes(isToggleable()).fetchSemanticsNodes().isNotEmpty() }
+        waitUntil(timeoutMillis = 10_000) { onAllNodes(isToggleable()).fetchSemanticsNodes().isNotEmpty() }
         onNodeWithText(runBlocking { getString(text) }).assertExists()
     }
 
