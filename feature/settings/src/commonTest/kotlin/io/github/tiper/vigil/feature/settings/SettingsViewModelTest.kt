@@ -88,8 +88,9 @@ class SettingsViewModelTest {
 
     @Test
     fun camerasThatCannotBeSavedAreNotedForTheLog() = runTest {
-        assertTrue(importing(IllegalStateException("No room for the cameras")).restore("").isFailure)
-        assertTrue(Diagnostics.recent.any { "No room for the cameras" in it })
+        assertTrue(importing(IllegalStateException("/Users/garden/cameras.tmp")).restore("").isFailure)
+        assertTrue(Diagnostics.recent.any { "Cameras not imported: IllegalStateException" in it })
+        assertFalse(Diagnostics.recent.any { "/Users/garden" in it })
     }
 
     @Test

@@ -8,6 +8,7 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metrox.viewmodel.ViewModelKey
 import io.github.tiper.vigil.domain.catching
 import io.github.tiper.vigil.domain.diagnostics.Diagnostics
+import io.github.tiper.vigil.domain.diagnostics.cause
 import io.github.tiper.vigil.domain.lock.AppLock
 import io.github.tiper.vigil.domain.model.FootageRetention
 import io.github.tiper.vigil.domain.model.QuietHours
@@ -123,9 +124,10 @@ class SettingsViewModel(
     /** Every camera, as a file's text. */
     suspend fun backup(): String = exportCameras()
 
-    /** Adds the cameras in a file. @return how many, or an [InvalidBackupException] if it isn't a camera list. */
+    /** Adds the cameras in a file. @return how many, or what went wrong: an [InvalidBackupException] if it isn't a camera list. */
     suspend fun restore(backup: String): Result<Int> = catching { importCameras(backup) }.onFailure {
         // What's wrong with a file isn't logged, as it can quote the file, sign-ins included.
-        if (it !is InvalidBackupException) Diagnostics.problem(it, "ui")
+        // Of the rest only the kind, as the message can name a folder, and with it whose computer this is.
+        if (it !is InvalidBackupException) Diagnostics.note("ui", "Cameras not imported: ${cause(it)}")
     }
 }
