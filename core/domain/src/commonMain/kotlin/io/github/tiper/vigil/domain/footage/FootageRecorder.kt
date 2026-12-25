@@ -247,8 +247,9 @@ class FootageRecorder(
         while (true) {
             val shortBy = (MIN_FREE_BYTES - footage.freeSpace()).coerceAtLeast(0)
             val expired = retention.expired(segments, now(), shortBy).ifEmpty { return@withLock }
-            catching { footage.delete(expired) }.onSuccess { return@withLock }.onFailure(::noteUndeleted)
-            // What can't be deleted doesn't stop recording. It's left out of the limit, but on a nearly full disk the next oldest goes instead.
+            catching { footage.delete(expired) }.onFailure(::noteUndeleted)
+            if (footage.observeSegments().first().none(expired::contains)) return@withLock
+            // What can't be deleted, or is still open as its camera went offline, doesn't stop recording. It's left out of the limit, but on a nearly full disk the next oldest goes instead.
             segments -= expired.toSet()
         }
     }
