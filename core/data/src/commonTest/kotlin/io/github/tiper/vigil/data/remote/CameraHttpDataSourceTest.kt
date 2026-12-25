@@ -88,6 +88,53 @@ class CameraHttpDataSourceTest {
     }
 
     @Test
+    fun keepsThePasswordOutOfSightWhereverDigestIsOffered() = runTest {
+        val digest = """Digest realm="cam", nonce="n", qop="auth""""
+        val basic = """Basic realm="cam""""
+        for (challenges in listOf(listOf(basic, digest), listOf(digest, basic), listOf("$basic, $digest"), listOf("$digest, $basic"))) {
+            assertEquals(listOf(null, "Digest"), schemesSentTo(challenges), "$challenges")
+        }
+    }
+
+    @Test
+    fun aRefusedSignInIsSentOnce() = runTest {
+        // Another try could lock the account, and Basic would show the password to a camera that never asked for it.
+        val digest = """Digest realm="cam", nonce="n", qop="auth""""
+        assertEquals(listOf(null, "Digest"), schemesSentTo(listOf(digest)))
+        assertEquals(listOf(null, "Digest"), schemesSentTo(listOf("$digest, stale=true")))
+        assertEquals(listOf(null, "Basic"), schemesSentTo(listOf("""Basic realm="cam"""")))
+        assertEquals(listOf<String?>(null), schemesSentTo(listOf("""Bearer realm="cam"""")))
+        assertEquals(listOf<String?>(null), schemesSentTo(emptyList()))
+    }
+
+    /** The scheme of each request's sign-in, `null` for none, to a camera that asks with [challenges] and lets nobody in. */
+    private suspend fun schemesSentTo(challenges: List<String>): List<String?> {
+        val sent = mutableListOf<String?>()
+        val camera = http { request ->
+            sent += request.headers[HttpHeaders.Authorization]?.substringBefore(' ')
+            respond("", HttpStatusCode.Unauthorized, headersOf(HttpHeaders.WWWAuthenticate, challenges))
+        }
+        assertEquals(401, camera.request(HttpMethod.Get, STILL, Credentials("viewer", "secret")).status)
+        return sent
+    }
+
+    @Test
+    fun signsInAgainWhereACameraSendsItElsewhere() = runTest {
+        val seen = mutableListOf<Pair<String, String?>>()
+        val camera = http { request ->
+            val signedFor = request.headers[HttpHeaders.Authorization]?.substringAfter("uri=\"")?.substringBefore('"')
+            seen += request.url.encodedPathAndQuery to signedFor
+            when {
+                signedFor == null -> respond("", HttpStatusCode.Unauthorized, headersOf(HttpHeaders.WWWAuthenticate, """Digest realm="cam", nonce="n""""))
+                request.url.encodedPath == "/snapshot.jpg" -> respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, "/still.jpg?a=1"))
+                else -> respond(JPEG)
+            }
+        }
+        assertContentEquals(JPEG, camera.snapshot(STILL, Credentials("viewer", "secret")))
+        assertEquals(listOf("/snapshot.jpg", "/still.jpg?a=1").flatMap { listOf(it to null, it to it) }, seen)
+    }
+
+    @Test
     fun stopsReadingAnAnswerThatWouldNeverEnd() = runTest {
         // A camera that sends more than any picture or reply needs would otherwise fill the memory.
         var sent = 0
