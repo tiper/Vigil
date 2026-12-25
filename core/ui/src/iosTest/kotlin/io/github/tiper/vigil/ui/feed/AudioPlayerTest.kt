@@ -11,6 +11,7 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import platform.Foundation.NSNotificationCenter
 import platform.posix.usleep
 
 class AudioPlayerTest {
@@ -20,7 +21,8 @@ class AudioPlayerTest {
     /** Whether the speaker was still open each time the session was given up. */
     private val openWhenGivenUp = mutableListOf<Boolean>()
 
-    private val session = AudioSession(write = {
+    private val notifications = NSNotificationCenter()
+    private val session = AudioSession(notifications = notifications, write = {
         if (it == null) openWhenGivenUp += speaker.isOpen
         usleep(50_000u) // Slow enough that anything not waiting for it runs first.
         setting = it
@@ -57,6 +59,29 @@ class AudioPlayerTest {
         playSound(flow { emit(CHUNK) }, speaker, session)
         session.settle()
         assertEquals(listOf(false), openWhenGivenUp)
+    }
+
+    /** The queue an interruption stopped doesn't play again, and what comes meanwhile would pile up in it. */
+    @Test
+    fun isSilentDuringAnInterruptionAndPlaysAfterIt() = runTest {
+        val open = mutableListOf<Boolean>()
+        playSound(
+            flow {
+                emit(CHUNK)
+                open += speaker.isOpen
+                notifications.interrupt()
+                session.settle()
+                emit(CHUNK)
+                open += speaker.isOpen
+                notifications.endInterruption(resume = true)
+                session.settle()
+                emit(CHUNK)
+                open += speaker.isOpen
+            },
+            speaker,
+            session,
+        )
+        assertEquals(listOf(true, false, true), open)
     }
 
     private companion object {

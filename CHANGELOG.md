@@ -17,6 +17,7 @@ Nothing has been released yet. This is what Vigil does today.
 - When a camera's address or sign-in changes while it's open, Talk goes away until Vigil has found its speaker again, so neither what you say nor the new password goes to the old address. A clip caught by the change isn't sent.
 - On iOS, having a camera's picture ready for picture-in-picture no longer stops other apps' sound after hold to talk or camera sound has been used.
 - When a camera's address or sign-in changes while it's open, the menu of its saved positions closes, and so does its question about deleting one or the name for a new one. Before, answering could delete a position on the camera at the new address, or save one there.
+- On iPhone and iPad, camera sound comes back after an alarm, Siri or a call you turn down, when iOS says it should; before, it stayed silent until you turned it off and on. One that comes while you hold Talk stops it: the camera is sent nothing, and Vigil says that it couldn't use the microphone.
 - When the cameras on screen are on another network and none there can be reached, a line at the bottom of the home screen says so and what to do, on Android, iOS and desktop.
 - The camera search asks each address only on Wi-Fi and cable, not on mobile data or a VPN. The README explains how to watch from away through a VPN.
 - On Android, the camera search keeps Wi-Fi taking in multicast while it looks, for as long as it looks, so a phone that drops it to save power still hears cameras that answer the whole group, as Hikvision's often do.

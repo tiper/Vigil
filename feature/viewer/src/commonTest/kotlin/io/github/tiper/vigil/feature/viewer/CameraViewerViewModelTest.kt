@@ -71,6 +71,9 @@ import kotlin.time.Instant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
@@ -181,13 +184,14 @@ class CameraViewerViewModelTest {
         assertTrue(viewer.ptz.canZoom.value)
     }
 
-    private fun TestScope.talking(viewer: CameraViewerViewModel) = Talking(
+    private fun TestScope.talking(viewer: CameraViewerViewModel, interruptions: Flow<Unit> = emptyFlow()) = Talking(
         talk = viewer.talk,
         microphone = object : Microphone {
             override val isAllowed = true
             override fun request(onRefused: () -> Unit) = Unit
             override fun openSettings() = Unit
             override fun start() = true
+            override val interruptions = interruptions
             override fun stop() = ByteArray(8_000)
         },
         chrome = ChromeState(),
@@ -383,6 +387,31 @@ class CameraViewerViewModelTest {
         talking.buttonGone()
         runCurrent()
         assertTrue(talking.recording)
+    }
+
+    /** A call coming in as Talk is held: the finger lifting later isn't sending what was said before it. */
+    @Test
+    fun anInterruptedTalkStopsAndSendsNothing() = runTest {
+        val viewer = viewer()
+        val messages = messagesOf(viewer)
+        val interruptions = MutableSharedFlow<Unit>()
+        val talking = talking(viewer, interruptions)
+        backgroundScope.launch { talking.stopWhenInterrupted() }
+        runCurrent()
+        interruptions.emit(Unit)
+        runCurrent()
+        assertEquals(emptyList(), messages)
+
+        talking.start(held = true)
+        interruptions.emit(Unit)
+        runCurrent()
+        assertFalse(talking.recording)
+        assertFalse(viewer.talk.speaking.value)
+
+        talking.stop(send = true)
+        runCurrent()
+        assertEquals(emptyList(), speaker.played)
+        assertEquals(listOf<ViewerMessage>(ViewerMessage.MicrophoneFailed), messages)
     }
 
     /** Holds Talk, says [clip] and lets go. */

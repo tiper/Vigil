@@ -46,12 +46,21 @@ internal actual fun PlatformAudioPlayer(audio: Flow<AudioChunk>) {
     }
 }
 
-/** Plays [audio] until it's cancelled, with [session] set before [speaker] starts and until it has stopped. */
+/**
+ * Plays [audio] until it's cancelled, with [session] set before [speaker] starts and until it has stopped.
+ * What comes during an interruption isn't played, and [speaker] starts afresh after it.
+ */
 internal suspend fun playSound(audio: Flow<AudioChunk>, speaker: Speaker = Speaker(), session: AudioSession = AudioSession.shared) {
     session.begin(AudioUse.Sound)
     try {
         session.awaitSettled()
-        audio.collect(speaker::play)
+        var stretch = session.stretch
+        audio.collect { chunk ->
+            val now = session.stretch
+            if (now !== stretch) speaker.close()
+            stretch = now
+            if (now != null) speaker.play(chunk)
+        }
     } finally {
         speaker.close()
         session.end(AudioUse.Sound)
