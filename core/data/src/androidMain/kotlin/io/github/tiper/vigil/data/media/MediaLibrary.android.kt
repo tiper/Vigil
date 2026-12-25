@@ -1,5 +1,6 @@
 package io.github.tiper.vigil.data.media
 
+import android.annotation.TargetApi
 import android.content.ActivityNotFoundException
 import android.content.ContentUris
 import android.content.ContentValues
@@ -62,33 +63,39 @@ private class AndroidMediaLibrary(private val context: Context) : MediaLibrary {
         videoUri(fileName)?.let { runCatching { context.contentResolver.delete(it, null, null) } }
     }
 
-    private fun videoUri(fileName: String): Uri? {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return ownVideo(fileName).takeIf(File::exists)?.let(Uri::fromFile)
+    override fun findVideo(fileName: String, bytes: Long): MediaLocation? {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) return galleryVideo(fileName, bytes)?.let { MediaLocation.Folder(GALLERY_VIDEOS) }
+        val folder = ownVideos().path
+        return if (hasFile(Path(folder), fileName, bytes)) MediaLocation.Folder(folder) else null
+    }
+
+    private fun videoUri(fileName: String): Uri? =
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) ownVideo(fileName).takeIf(File::exists)?.let(Uri::fromFile) else galleryVideo(fileName)
+
+    /** @param bytes how long it has to be, and all there. */
+    @TargetApi(Build.VERSION_CODES.Q)
+    private fun galleryVideo(fileName: String, bytes: Long? = null): Uri? {
         val videos = MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-        val query = "${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND ${MediaStore.MediaColumns.RELATIVE_PATH} = ?"
-        val where = arrayOf(fileName, "${Environment.DIRECTORY_MOVIES}/Vigil/")
+        val named = "${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND ${MediaStore.MediaColumns.RELATIVE_PATH} = ?"
+        val query = if (bytes == null) named else "$named AND ${MediaStore.MediaColumns.SIZE} = $bytes AND ${MediaStore.MediaColumns.IS_PENDING} = 0"
+        val where = arrayOf(fileName, "$GALLERY_VIDEOS/")
         return context.contentResolver.query(videos, arrayOf(MediaStore.MediaColumns._ID), query, where, null)?.use {
             if (it.moveToFirst()) ContentUris.withAppendedId(videos, it.getLong(0)) else null
         }
     }
 
-    /** Where a video goes before Android 10. */
-    private fun ownVideo(fileName: String) = File(File(context.getExternalFilesDir(Environment.DIRECTORY_MOVIES), "Vigil"), fileName)
+    /** Where videos go before Android 10. */
+    private fun ownVideos() = File(context.getExternalFilesDir(Environment.DIRECTORY_MOVIES), "Vigil")
 
-    override fun createScratch(): Scratch {
-        // Whatever a process that died mid-recording left behind. A live recording is still being written.
-        val abandoned = System.currentTimeMillis() - ABANDONED_AFTER_MS
-        context.cacheDir.listFiles { file -> file.name.startsWith("recording") && file.lastModified() < abandoned }?.forEach(File::delete)
-        return FileScratch(Path(File.createTempFile("recording", ".tmp", context.cacheDir).path))
-    }
+    private fun ownVideo(fileName: String) = File(ownVideos(), fileName)
 
     override fun freeSpace(): Long = context.cacheDir.usableSpace
 
     private enum class Collection { Images, Video }
 
     private companion object {
+        val GALLERY_VIDEOS = "${Environment.DIRECTORY_MOVIES}/Vigil"
         const val VIDEO_ACTIVITY = "io.github.tiper.vigil.android.VideoActivity"
-        const val ABANDONED_AFTER_MS = 60 * 60 * 1000L
     }
 
     private fun save(fileName: String, mimeType: String, directory: String, collection: Collection, write: (RawSink) -> Unit): MediaLocation {
@@ -111,7 +118,8 @@ private class AndroidMediaLibrary(private val context: Context) : MediaLibrary {
         val item = resolver.insert(uri, values) ?: throw IOException("MediaStore refused $fileName")
         try {
             (resolver.openOutputStream(item) ?: throw IOException("Can't write $fileName")).asSink().use(write)
-            resolver.update(item, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+            val shown = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
+            if (resolver.update(item, shown, null, null) == 0) throw IOException("$fileName has gone from the gallery")
         } catch (e: Throwable) {
             runCatching { resolver.delete(item, null, null) }.onFailure(e::addSuppressed)
             throw e

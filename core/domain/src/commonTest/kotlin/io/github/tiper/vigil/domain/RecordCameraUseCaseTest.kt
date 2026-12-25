@@ -12,9 +12,13 @@ import io.github.tiper.vigil.domain.model.StreamStats
 import io.github.tiper.vigil.domain.repository.CameraFeedRepository
 import io.github.tiper.vigil.domain.repository.MediaRepository
 import io.github.tiper.vigil.domain.repository.Recording
+import io.github.tiper.vigil.domain.repository.RecordingKeptException
+import io.github.tiper.vigil.domain.repository.UnsavedRecordingRepository
+import io.github.tiper.vigil.domain.repository.UnsavedRecordingRepository.Retried
 import io.github.tiper.vigil.domain.usecase.RecordCameraUseCase
 import io.github.tiper.vigil.domain.usecase.RecordingResult
 import io.github.tiper.vigil.domain.usecase.RecordingResults
+import io.github.tiper.vigil.domain.usecase.RetryUnsavedRecordingsUseCase
 import io.github.tiper.vigil.video.AudioFormat
 import io.github.tiper.vigil.video.VideoFrame
 import kotlin.test.Test
@@ -29,10 +33,13 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.takeWhile
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeoutOrNull
 
 @OptIn(kotlin.time.ExperimentalTime::class)
 class RecordCameraUseCaseTest {
@@ -98,6 +105,38 @@ class RecordCameraUseCaseTest {
     }
 
     @Test
+    fun aRecordingKeptToTryAgainIsReportedAsKept() = runTest {
+        recording.saves = false
+        recording.keeps = true
+        record(flow { emit(CameraFeed.Frame(ByteArray(1))) })(camera)
+        assertEquals(RecordingResult.Kept, results.results.first())
+    }
+
+    @Test
+    fun tryingAgainSaysHowEachWent() = runTest {
+        suspend fun retry(retried: Retried): List<RecordingResult> {
+            val unsaved = object : UnsavedRecordingRepository {
+                override fun observeSize(): Flow<Long> = emptyFlow()
+                override suspend fun retry() = retried
+                override suspend fun deleteAll() = Unit
+            }
+            RetryUnsavedRecordingsUseCase(unsaved, results)()
+            results.report(RecordingResult.Saved(saved, storageFull = true)) // The end.
+            return results.results.takeWhile { it != RecordingResult.Saved(saved, storageFull = true) }.toList()
+        }
+        assertEquals(emptyList(), retry(Retried()))
+        assertEquals(listOf(RecordingResult.Saved(saved), RecordingResult.Kept), retry(Retried(listOf(saved), kept = 2)))
+        assertEquals(listOf<RecordingResult>(RecordingResult.Failed), retry(Retried(lost = 1)))
+    }
+
+    @Test
+    fun resultsWaitHoweverManyThereAre() = runTest {
+        repeat(1_000) { results.report(RecordingResult.Saved(saved)) }
+        results.report(RecordingResult.Kept)
+        assertEquals(RecordingResult.Kept, withTimeoutOrNull(1.seconds) { results.results.first { it is RecordingResult.Kept } })
+    }
+
+    @Test
     fun aFeedFailingBeforeAnyPictureSavesNothing() = runTest {
         record(flow { error("gone") })(camera)
         assertTrue(recording.discarded)
@@ -125,6 +164,7 @@ class RecordCameraUseCaseTest {
         var sounds = 0
         var holdsSounds = Int.MAX_VALUE
         var saves = true
+        var keeps = false
         var discards = true
         var discarded = false
         override val hasContent get() = frames > 0
@@ -132,7 +172,11 @@ class RecordCameraUseCaseTest {
         override suspend fun addFrame(jpeg: ByteArray, timestamp: Duration) = (frames < holds).also { if (it) frames++ }
         override suspend fun addVideo(frame: VideoFrame) = true
         override suspend fun addSound(chunk: AudioChunk) = (sounds < holdsSounds).also { if (it) sounds++ }
-        override suspend fun finish() = if (saves) saved else error("no room")
+        override suspend fun finish(keepUnsaved: Boolean) = when {
+            saves -> saved
+            keeps && keepUnsaved -> throw RecordingKeptException(IllegalStateException("no room"))
+            else -> error("no room")
+        }
         override suspend fun discard() { if (discards) discarded = true else error("in use") }
     }
 

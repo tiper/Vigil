@@ -191,7 +191,7 @@ class MotionClipsTest {
         override suspend fun addSound(chunk: AudioChunk) = true
         override val hasContent get() = seconds.isNotEmpty()
         override val isFull = false
-        override suspend fun finish(): SavedMedia {
+        override suspend fun finish(keepUnsaved: Boolean): SavedMedia {
             currentCoroutineContext().ensureActive()
             return SavedMedia("clip.mov", MediaLocation.Downloads)
         }

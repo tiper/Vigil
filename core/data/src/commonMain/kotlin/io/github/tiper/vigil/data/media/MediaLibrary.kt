@@ -5,6 +5,7 @@ import io.github.tiper.vigil.domain.model.BackgroundRecording
 import io.github.tiper.vigil.domain.model.MediaLocation
 import kotlinx.io.RawSink
 import kotlinx.io.RawSource
+import kotlinx.io.files.Path
 
 /** Where snapshots and recordings end up: the platform's photo and video locations. */
 internal interface MediaLibrary {
@@ -21,14 +22,20 @@ internal interface MediaLibrary {
     /** Deletes a saved video, if it's still there and still this app's to delete. */
     fun deleteVideo(fileName: String)
 
-    /** Temporary storage for a recording in progress. */
-    fun createScratch(): Scratch
+    /** Where a video called [fileName] and [bytes] long is already saved, if it is. */
+    fun findVideo(fileName: String, bytes: Long): MediaLocation?
+
+    /** The file at [path], for a recording in progress. */
+    fun createScratch(path: Path): Scratch = FileScratch(path)
 
     /** Bytes free where recordings are kept. */
     fun freeSpace(): Long
 
-    /** Bytes free where a recording in progress is, which can be another disk. */
-    fun scratchSpace(): Long = freeSpace()
+    /** Bytes free where [directory] is, among Vigil's own files, which can be another disk. */
+    fun freeSpace(directory: String): Long = freeSpace()
+
+    /** Does [action] unless another Vigil that's running has called this for [directory] too. */
+    fun ifAlone(directory: String, action: () -> Unit) = action()
 
     /** When cameras can go on being recorded by themselves. */
     val backgroundRecording: BackgroundRecording get() = BackgroundRecording.Never

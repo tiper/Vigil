@@ -67,6 +67,9 @@ private class IosMediaLibrary(private val onVideoClosed: () -> Unit) : MediaLibr
         return MediaLocation.AppFiles(RECORDINGS)
     }
 
+    override fun findVideo(fileName: String, bytes: Long): MediaLocation? =
+        if (hasFile(Path(documents(), RECORDINGS), fileName, bytes)) MediaLocation.AppFiles(RECORDINGS) else null
+
     @OptIn(ExperimentalForeignApi::class)
     override fun playVideo(fileName: String): Boolean {
         val path = Path(documents(), RECORDINGS, fileName).toString()
@@ -85,15 +88,13 @@ private class IosMediaLibrary(private val onVideoClosed: () -> Unit) : MediaLibr
         NSFileManager.defaultManager.removeItemAtPath(Path(documents(), RECORDINGS, fileName).toString(), null)
     }
 
-    override fun createScratch(): Scratch = FileScratch()
-
     @OptIn(ExperimentalForeignApi::class)
     override fun freeSpace(): Long {
         val attributes = NSFileManager.defaultManager.attributesOfFileSystemForPath(NSTemporaryDirectory(), null)
         return (attributes?.get(NSFileSystemFreeSize) as? NSNumber)?.longLongValue ?: Long.MAX_VALUE
     }
 
-    /** Footage is in Application Support, which iCloud and computer backups would otherwise take. */
+    /** Footage and unsaved recordings are in Application Support, which iCloud and computer backups would otherwise take. */
     @OptIn(ExperimentalForeignApi::class)
     override fun keepOutOfBackups(directory: String) {
         NSURL.fileURLWithPath(directory, isDirectory = true).setResourceValue(NSNumber(bool = true), forKey = NSURLIsExcludedFromBackupKey, error = null)

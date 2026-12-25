@@ -7,6 +7,7 @@ import io.github.tiper.vigil.video.VideoFrame
 import kotlin.time.Duration
 import kotlin.time.ExperimentalTime
 import kotlin.time.Instant
+import kotlinx.coroutines.flow.Flow
 
 @OptIn(ExperimentalTime::class)
 interface MediaRepository {
@@ -59,7 +60,30 @@ interface Recording {
     /** Whether to stop here: much more and there'd be no room left to save what's been recorded. */
     val isFull: Boolean
 
-    suspend fun finish(): SavedMedia
+    /**
+     * Saves it among the user's videos.
+     *
+     * @param keepUnsaved whether to keep it if that fails, for [UnsavedRecordingRepository.retry]; it's deleted otherwise.
+     * @throws RecordingKeptException if it failed and was kept.
+     */
+    suspend fun finish(keepUnsaved: Boolean = false): SavedMedia
 
     suspend fun discard()
+}
+
+/** A recording couldn't be saved, but wasn't lost. */
+class RecordingKeptException(cause: Throwable) : Exception(cause)
+
+/** Recordings that couldn't be saved among the user's videos, kept on the device for a week so it can be tried again. */
+interface UnsavedRecordingRepository {
+    /** How many bytes they take. */
+    fun observeSize(): Flow<Long>
+
+    /** Tries to save each again, and deletes any over a week old that still can't be. */
+    suspend fun retry(): Retried
+
+    suspend fun deleteAll()
+
+    /** What came of it: those [saved], and how many are still [kept] and how many were [lost]. */
+    class Retried(val saved: List<SavedMedia> = emptyList(), val kept: Int = 0, val lost: Int = 0)
 }

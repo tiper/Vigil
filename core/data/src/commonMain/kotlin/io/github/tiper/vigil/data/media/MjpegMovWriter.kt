@@ -3,7 +3,6 @@ package io.github.tiper.vigil.data.media
 import io.github.tiper.vigil.domain.model.PictureOrientation
 import kotlinx.io.Buffer
 import kotlinx.io.RawSink
-import kotlinx.io.RawSource
 import kotlinx.io.Sink
 import kotlinx.io.buffered
 import kotlin.time.Duration
@@ -15,7 +14,7 @@ import kotlin.time.Duration
  * picture as they show it, without re-encoding.
  *
  * Frame data goes to [mdat] as it arrives. [finish] then writes the header, which needs every
- * frame's size and time, followed by that data.
+ * frame's size and time, and which that data follows.
  */
 internal class MjpegMovWriter(
     mdat: RawSink,
@@ -57,14 +56,14 @@ internal class MjpegMovWriter(
         return true
     }
 
-    /** Flushes buffered frame data; call before reading the scratch back for [finish]. */
+    /** Flushes buffered frame data, to know whether it all fitted before anything is saved. */
     fun flush() = mdat.flush()
 
-    /** Writes the complete file to [out], copying the frame data from [mdatData]. Call it once. */
-    fun finish(out: RawSink, mdatData: RawSource) {
+    /** Writes the movie's header to [out], for the samples to follow. Call it once. */
+    fun finish(out: RawSink) {
         mdat.close()
         endFrame()
-        writeMovie(out, mdatData, mdatSize, ::moov)
+        writeHeader(out, mdatSize, ::moov)
     }
 
     /** Each frame lasts until the next; the last one as long as the one before it. */

@@ -27,6 +27,7 @@ import io.github.tiper.vigil.domain.usecase.ObserveVisibleCamerasUseCase
 import io.github.tiper.vigil.domain.usecase.PlayVideoUseCase
 import io.github.tiper.vigil.domain.usecase.RecordingResults
 import io.github.tiper.vigil.domain.usecase.ReportDeviceCameraUseCase
+import io.github.tiper.vigil.domain.usecase.RetryUnsavedRecordingsUseCase
 import io.github.tiper.vigil.domain.usecase.SetWatchInBackgroundUseCase
 import io.github.tiper.vigil.domain.usecase.TakeCameraPictureUseCase
 import io.github.tiper.vigil.domain.usecase.UpdateDeviceCameraUseCase
@@ -59,6 +60,9 @@ interface AppGraph : ViewModelGraph {
 
     /** Told about by the app itself: a recording can end after its screen has gone. */
     val recordingResults: RecordingResults
+
+    /** Run as the process starts, and when the app is asked to try again. */
+    val retryUnsavedRecordings: RetryUnsavedRecordingsUseCase
 
     /** Shows the video a recording was saved as. */
     val playVideo: PlayVideoUseCase

@@ -15,6 +15,7 @@ import io.github.tiper.vigil.domain.repository.FootageRepository
 import io.github.tiper.vigil.domain.repository.MediaRepository
 import io.github.tiper.vigil.domain.repository.Recording
 import io.github.tiper.vigil.domain.repository.SettingsRepository
+import io.github.tiper.vigil.domain.repository.UnsavedRecordingRepository
 import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.ExperimentalTime
@@ -22,6 +23,7 @@ import kotlin.time.Instant
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -71,10 +73,11 @@ class ObserveFootageUseCase(private val footage: FootageRepository) {
         footage.observeSegments().map { all -> all.filter { it.cameraId == camera } }.distinctUntilChanged().map(::FootageTimeline)
 }
 
-/** How many bytes all footage takes. */
+/** How many bytes all footage takes, with the recordings that couldn't be saved. */
 @Inject
-class ObserveFootageSizeUseCase(private val footage: FootageRepository) {
-    operator fun invoke(): Flow<Long> = footage.observeSegments().map { all -> all.sumOf { it.bytes } }.distinctUntilChanged()
+class ObserveFootageSizeUseCase(private val footage: FootageRepository, private val unsaved: UnsavedRecordingRepository) {
+    operator fun invoke(): Flow<Long> =
+        combine(footage.observeSegments(), unsaved.observeSize()) { all, kept -> all.sumOf { it.bytes } + kept }.distinctUntilChanged()
 }
 
 @Inject
@@ -82,12 +85,15 @@ class ReadFootageUseCase(private val footage: FootageRepository) {
     operator fun invoke(segment: FootageSegment, from: Duration = Duration.ZERO): Flow<FootageItem> = footage.read(segment, from)
 }
 
-/** Deletes one camera's footage, or everyone's. */
+/** Deletes one camera's footage, or everyone's along with the recordings that couldn't be saved. */
 @Inject
-class DeleteFootageUseCase(private val footage: FootageRepository) {
+class DeleteFootageUseCase(private val footage: FootageRepository, private val unsaved: UnsavedRecordingRepository) {
     suspend operator fun invoke(camera: CameraId) = footage.deleteAll(camera)
 
-    suspend fun all() = footage.delete(footage.observeSegments().first())
+    suspend fun all() {
+        footage.delete(footage.observeSegments().first())
+        unsaved.deleteAll()
+    }
 }
 
 /**

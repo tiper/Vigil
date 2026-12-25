@@ -20,6 +20,7 @@ import io.github.tiper.vigil.domain.usecase.SetWatchInBackgroundUseCase
 import io.github.tiper.vigil.testing.FakeCameras
 import io.github.tiper.vigil.testing.FakeFootage
 import io.github.tiper.vigil.testing.FakeSettings
+import io.github.tiper.vigil.testing.FakeUnsavedRecordings
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -32,6 +33,7 @@ import kotlin.time.ExperimentalTime
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -45,6 +47,7 @@ class SettingsViewModelTest {
     private val footage = FakeFootage().apply {
         segments.value = listOf(FootageSegment(CameraId("a"), Clock.System.now() - 5.days, 2.minutes, bytes = 1))
     }
+    private val unsaved = FakeUnsavedRecordings(bytes = 2)
     private val viewModel by lazy {
         SettingsViewModel(
             observeCameraWall = ObserveCameraWallUseCase(cameras, settings),
@@ -54,10 +57,10 @@ class SettingsViewModelTest {
             exportCameras = ExportCamerasUseCase(NoBackup),
             importCameras = ImportCamerasUseCase(NoBackup),
             recordingSupport = RecordingSupportUseCase(footage),
-            observeFootageSize = ObserveFootageSizeUseCase(footage),
+            observeFootageSize = ObserveFootageSizeUseCase(footage, unsaved),
             setFootageRetention = SetFootageRetentionUseCase(settings),
             retentionDeletes = RetentionDeletesUseCase(footage, settings),
-            deleteFootage = DeleteFootageUseCase(footage),
+            deleteFootage = DeleteFootageUseCase(footage, unsaved),
             lock = AppLock(NoPin),
         )
     }
@@ -71,6 +74,13 @@ class SettingsViewModelTest {
 
     @AfterTest
     fun tearDown() = Dispatchers.resetMain()
+
+    @Test
+    fun recordingsThatCouldNotBeSavedCountAndAreDeletedToo() = runTest {
+        assertEquals(3, viewModel.state.first { it.footage?.bytes != null }.footage?.bytes)
+        viewModel.deleteFootage()
+        assertEquals(0, viewModel.state.first { it.footage?.bytes != 3L }.footage?.bytes)
+    }
 
     @Test
     fun keepingMoreIsDoneAtOnce() = runTest {

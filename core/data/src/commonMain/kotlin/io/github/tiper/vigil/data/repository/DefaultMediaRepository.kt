@@ -5,9 +5,12 @@ import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import io.github.tiper.vigil.data.media.MediaLibrary
 import io.github.tiper.vigil.data.media.Jpeg
+import io.github.tiper.vigil.data.media.MOVIE
 import io.github.tiper.vigil.data.media.MjpegMovWriter
-import io.github.tiper.vigil.data.media.Scratch
+import io.github.tiper.vigil.data.media.UnsavedRecordings
+import io.github.tiper.vigil.data.media.UnsavedRecordings.Companion.SPACE_MARGIN
 import io.github.tiper.vigil.data.media.VideoMovWriter
+import io.github.tiper.vigil.data.media.append
 import io.github.tiper.vigil.data.platform.IoDispatcher
 import io.github.tiper.vigil.domain.model.AudioChunk
 import io.github.tiper.vigil.domain.model.PictureOrientation
@@ -20,6 +23,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.number
 import kotlinx.datetime.toLocalDateTime
+import kotlinx.io.RawSink
 import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.ExperimentalTime
@@ -29,6 +33,7 @@ import kotlin.time.Instant
 @ContributesBinding(AppScope::class)
 internal class DefaultMediaRepository(
     private val library: MediaLibrary,
+    private val unsaved: UnsavedRecordings,
     @IoDispatcher private val io: CoroutineDispatcher,
 ) : MediaRepository {
 
@@ -41,7 +46,7 @@ internal class DefaultMediaRepository(
 
     @OptIn(ExperimentalTime::class)
     override suspend fun startRecording(cameraName: String, orientation: PictureOrientation, at: Instant?): Recording = withContext(io) {
-        MovRecording(fileName(cameraName, "mov", at ?: Clock.System.now()), library.createScratch(), orientation)
+        MovRecording(fileName(cameraName, "mov", at ?: Clock.System.now()), unsaved.create(), orientation)
     }
 
     override suspend fun playVideo(fileName: String): Boolean = withContext(io) { library.playVideo(fileName) }
@@ -51,9 +56,10 @@ internal class DefaultMediaRepository(
     /** Takes its kind of movie from what arrives first. */
     private inner class MovRecording(
         private val name: String,
-        private val scratch: Scratch,
+        private val draft: UnsavedRecordings.Draft,
         private val orientation: PictureOrientation,
     ) : Recording {
+        private val scratch = draft.samples
         private var jpegs: MjpegMovWriter? = null
         private var video: VideoMovWriter? = null
         private var written = 0
@@ -76,36 +82,39 @@ internal class DefaultMediaRepository(
 
         private fun checkSpace() {
             if (written++ % SPACE_CHECK_FRAMES != 0) return
-            isFull = library.freeSpace() < scratch.size + SPACE_MARGIN || library.scratchSpace() < SPACE_MARGIN
+            isFull = library.freeSpace() < scratch.size + SPACE_MARGIN || unsaved.freeSpace() < SPACE_MARGIN
         }
 
         override suspend fun addSound(chunk: AudioChunk) = withContext(io) {
             video?.addSound(chunk) ?: true
         }
 
-        override suspend fun finish(): SavedMedia = withContext(io) {
+        override suspend fun finish(keepUnsaved: Boolean): SavedMedia = withContext(io) {
             try {
                 jpegs?.flush()
                 video?.flush()
-                val location = library.saveVideo(name, "video/quicktime") { out ->
-                    scratch.source().use { source ->
-                        jpegs?.finish(out, source)
-                        video?.finish(out, source)
-                    }
+                if (keepUnsaved) return@withContext draft.save(name, ::writeHeader)
+                val location = library.saveVideo(name, MOVIE) { out ->
+                    writeHeader(out)
+                    scratch.source().use(out::append)
                 }
                 SavedMedia(name, location)
             } finally {
                 // Whether it was saved is what counts, not whether this can be deleted.
-                runCatching { scratch.delete() }
+                runCatching { draft.discard() }
             }
         }
 
-        override suspend fun discard() = withContext(io) { scratch.delete() }
+        private fun writeHeader(out: RawSink) {
+            jpegs?.finish(out)
+            video?.finish(out)
+        }
+
+        override suspend fun discard() = withContext(io) { draft.discard() }
     }
 
     companion object {
         private const val SPACE_CHECK_FRAMES = 64
-        private const val SPACE_MARGIN = 64L * 1024 * 1024
 
         /** "Front door 2026-11-02 08.05.09.jpg" in local time, safe on every file system. */
         @OptIn(ExperimentalTime::class)

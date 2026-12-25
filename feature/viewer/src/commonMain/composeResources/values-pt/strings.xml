@@ -12,6 +12,7 @@
     <string name="snapshot_saved">Fotografia guardada em %1$s</string>
     <string name="recording_saved">Gravação guardada em %1$s</string>
     <string name="recording_stopped_full">O armazenamento está quase cheio. A gravação parou e foi guardada em %1$s</string>
+    <string name="recording_kept">Não foi possível guardar a gravação. Fica no Vigil durante 7 dias a contar de quando foi feita.</string>
     <string name="save_failed">Não foi possível guardar o ficheiro</string>
     <string name="edit_camera">Editar câmara</string>
     <string name="sound_alerts">Alertas de som</string>

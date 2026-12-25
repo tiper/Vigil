@@ -9,7 +9,6 @@ import io.github.tiper.vigil.video.VideoFrame
 import io.github.tiper.vigil.video.pictureSize
 import kotlinx.io.Buffer
 import kotlinx.io.RawSink
-import kotlinx.io.RawSource
 import kotlinx.io.Sink
 import kotlinx.io.buffered
 
@@ -19,7 +18,7 @@ import kotlinx.io.buffered
  * in as it came and PCM as 16-bit samples. The track's matrix carries [orientation].
  *
  * Starts at the first keyframe. Samples go to [mdat] as they arrive; [finish] then writes the
- * header, which needs every sample's size and place, followed by that data.
+ * header, which needs every sample's size and place, and which that data follows.
  */
 internal class VideoMovWriter(
     mdat: RawSink,
@@ -109,14 +108,14 @@ internal class VideoMovWriter(
         return true
     }
 
-    /** Flushes buffered samples; call before reading the scratch back for [finish]. */
+    /** Flushes buffered samples, to know whether they all fitted before anything is saved. */
     fun flush() = mdat.flush()
 
-    /** Writes the complete file to [out], copying the samples from [mdatData]. Call it once. */
-    fun finish(out: RawSink, mdatData: RawSource) {
+    /** Writes the movie's header to [out], for the samples to follow. Call it once. */
+    fun finish(out: RawSink) {
         mdat.close()
         endFrame()
-        writeMovie(out, mdatData, mdatSize, ::moov)
+        writeHeader(out, mdatSize, ::moov)
     }
 
     /** Each frame lasts until the next, the last as long as the one before it. */
