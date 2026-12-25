@@ -155,10 +155,9 @@ class ViewerPtz internal constructor(
     }
 
     private var turnJob: Job? = null
-    private var dragged = PictureShift(0f, 0f)
 
-    /** How the picture was shown when it was last dragged. */
-    private var draggedIn = PictureOrientation()
+    /** The drags still to be turned, each with how the picture was shown. */
+    private val dragged = ArrayDeque<Pair<PictureOrientation, PictureShift>>()
     private var pictureTurning: PictureTurning? = null
 
     private val _aiming = MutableStateFlow(false)
@@ -170,15 +169,22 @@ class ViewerPtz internal constructor(
     fun dragPicture(by: Offset, size: IntSize) {
         val camera = shown() ?: return
         val (width, height) = shownPicture(size, camera.orientation)
-        dragged += PictureShift(by.x / width, by.y / height)
-        draggedIn = camera.orientation
+        val shift = PictureShift(by.x / width, by.y / height)
+        // One turn takes in all that was dragged while the camera was busy, as long as the picture was shown the same way.
+        val waiting = dragged.lastOrNull()
+        if (waiting?.first == camera.orientation) {
+            dragged[dragged.lastIndex] = waiting.copy(second = waiting.second + shift)
+        } else {
+            dragged += camera.orientation to shift
+        }
         if (turnJob?.isActive == true) return
-        turnJob = scope.launch {
-            while (dragged != PictureShift(0f, 0f)) {
-                val shift = dragged
-                dragged = PictureShift(0f, 0f)
-                picturePtz(asItIsNow(camera, draggedIn)).turn(shift)
-            }
+        turnJob = scope.launch { turnAsDragged(camera) }
+    }
+
+    private suspend fun turnAsDragged(camera: Camera) {
+        while (true) {
+            val (shownAs, shift) = dragged.removeFirstOrNull() ?: return
+            picturePtz(asItIsNow(camera, shownAs)).turn(shift)
         }
     }
 
@@ -197,6 +203,7 @@ class ViewerPtz internal constructor(
             } finally {
                 _aiming.value = false
             }
+            turnAsDragged(camera)
         }
     }
 
