@@ -21,6 +21,7 @@ import io.github.tiper.vigil.domain.service.PcmOnly
 import io.github.tiper.vigil.domain.service.SoundDecoder
 import io.github.tiper.vigil.video.VideoFrame
 import kotlin.time.Duration
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 
@@ -49,9 +50,15 @@ class FakeOnvif(var device: OnvifDevice? = null) : OnvifRepository {
     /** @param velocity which way, or `null` to stop. */
     data class Turn(val binding: OnvifBinding, val credentials: Credentials?, val velocity: PtzVelocity?)
 
+    /** Every address asked what device it is. */
+    val inspected = mutableListOf<String>()
+
     override val isDiscoverySupported = false
     override suspend fun discover(timeout: Duration): List<DiscoveredDevice> = emptyList()
-    override suspend fun inspect(deviceServiceUrl: String, credentials: Credentials?): OnvifDevice = device ?: error("No answer")
+    override suspend fun inspect(deviceServiceUrl: String, credentials: Credentials?): OnvifDevice {
+        inspected += deviceServiceUrl
+        return device ?: error("No answer")
+    }
 
     override suspend fun restart(binding: OnvifBinding, credentials: Credentials?) {
         if (failing) error("No answer")
@@ -98,13 +105,20 @@ class FakeRtspProbe : RtspProbeRepository {
     override suspend fun probe(url: String, credentials: Credentials?): RtspProbeResult = RtspProbeResult.NotFound
 }
 
-/** Web controls that answer with [found], or that fail to answer while [failing]. */
-class FakeWebPtz(var found: WebPtz? = null, var failing: Boolean = false) : WebPtzRepository {
+/** Web controls that answer with [found] once a search [takes] its time, or that fail to answer while [failing]. */
+class FakeWebPtz(var found: WebPtz? = null, var failing: Boolean = false, var takes: Duration = Duration.ZERO) : WebPtzRepository {
+    /** Every host searched. */
+    val searched = mutableListOf<String>()
+
     override suspend fun move(ptz: WebPtz, credentials: Credentials?, velocity: PtzVelocity) = error("Not used")
     override suspend fun stop(ptz: WebPtz, credentials: Credentials?) = error("Not used")
     override suspend fun presets(ptz: WebPtz, credentials: Credentials?): List<PtzPreset> = error("Not used")
     override suspend fun goToPreset(ptz: WebPtz, credentials: Credentials?, preset: PtzPreset) = error("Not used")
-    override suspend fun find(host: String, port: Int?, secure: Boolean, credentials: Credentials?): WebPtz? = if (failing) error("No network") else found
+    override suspend fun find(host: String, port: Int?, secure: Boolean, credentials: Credentials?): WebPtz? {
+        searched += host
+        delay(takes)
+        return if (failing) error("No network") else found
+    }
 }
 
 /** A decoder that's there or not, and turns nothing into pictures. */

@@ -6,6 +6,7 @@ import io.github.tiper.vigil.domain.model.CameraFeed
 import io.github.tiper.vigil.domain.model.CameraId
 import io.github.tiper.vigil.domain.model.CameraModel
 import io.github.tiper.vigil.domain.model.Credentials
+import io.github.tiper.vigil.domain.model.DiscoveredDevice
 import io.github.tiper.vigil.domain.model.FeedFailure
 import io.github.tiper.vigil.domain.model.MotionSettings
 import io.github.tiper.vigil.domain.model.OnvifBinding
@@ -20,6 +21,7 @@ import io.github.tiper.vigil.domain.model.StreamSource
 import io.github.tiper.vigil.domain.model.StreamTrial
 import io.github.tiper.vigil.domain.model.WebPtz
 import io.github.tiper.vigil.domain.model.WebPtzBrand
+import io.github.tiper.vigil.domain.model.hostAndPort
 import io.github.tiper.vigil.domain.repository.RtspProbeRepository
 import io.github.tiper.vigil.domain.usecase.AddCameraChannelsUseCase
 import io.github.tiper.vigil.domain.usecase.DeleteCameraUseCase
@@ -68,6 +70,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
@@ -97,9 +100,9 @@ class CameraEditorViewModelTest {
     @AfterTest
     fun tearDown() = Dispatchers.resetMain()
 
-    private fun editor(cameraId: CameraId? = null) = CameraEditorViewModel(
+    private fun editor(cameraId: CameraId? = null, found: DiscoveredDevice? = null) = CameraEditorViewModel(
         cameraId = cameraId,
-        found = null,
+        found = found,
         observeCamera = ObserveCameraUseCase(cameras),
         saveCamera = SaveCameraUseCase(cameras),
         deleteCamera = DeleteCameraUseCase(cameras),
@@ -165,6 +168,222 @@ class CameraEditorViewModelTest {
         editor.updateForm { it.copy(password = "secret") }
         assertEquals("Acme Dome", editor.state.value.name)
         editor.updateForm { it.copy(address = "192.0.2.6") }
+        assertEquals("", editor.state.value.name)
+    }
+
+    @Test
+    fun anotherAddressTypedOverAFoundCamerasIsTheOnlyOneAsked() = runTest {
+        val editor = editor(found = DiscoveredDevice("http://192.0.2.10/onvif/device_service", name = "Porch"))
+        editor.updateForm { it.copy(address = "192.0.2.20", username = "admin", password = "secret") }
+        editor.detect()
+        advanceUntilIdle()
+        assertEquals(setOf("192.0.2.20"), onvif.inspected.map { hostAndPort(it).first }.toSet())
+    }
+
+    @Test
+    fun aFoundCameraIsAskedWhereItWasFoundWhileItsHostStays() = runTest {
+        fun firstAsked(url: String, change: (CameraForm) -> CameraForm): String {
+            onvif.inspected.clear()
+            val editor = editor(found = DiscoveredDevice(url))
+            editor.updateForm(change)
+            editor.detect()
+            return onvif.inspected.first()
+        }
+        val url = "http://camera.example:8899/onvif/service"
+        assertEquals(url, firstAsked(url) { it.copy(password = "secret") })
+        assertEquals(url, firstAsked(url) { it.copy(port = "554") }, "another port")
+        assertEquals(url, firstAsked(url) { it.copy(address = "rtsp://Camera.example/live") }, "written another way")
+        val ipv6 = "http://[2001:db8::10]:8899/onvif/service"
+        assertEquals(ipv6, firstAsked(ipv6) { it.copy(password = "secret") }, "over IPv6")
+    }
+
+    @Test
+    fun anotherAddressIsntTurnedThroughTheWebControlsOfTheCameraBeforeIt() = runTest {
+        web.found = WebPtz(WebPtzBrand.Hikvision, "http://192.168.1.20")
+        val editor = foundCamera()
+        editor.findWebControls()
+        editor.updateForm { it.copy(password = "secret") }
+        assertEquals(web.found, editor.state.value.form.webPtz, "the same camera")
+        editor.updateForm { it.copy(address = "192.0.2.6") }
+        assertNull(editor.state.value.form.webPtz)
+    }
+
+    @Test
+    fun anotherAddressEndsTheSearchForWebControls() = runTest {
+        web.found = WebPtz(WebPtzBrand.Hikvision, "http://192.168.1.20")
+        web.takes = 2.seconds
+        val editor = foundCamera()
+        editor.findWebControls()
+        editor.updateForm { it.copy(address = "192.0.2.6") }
+        assertNull(editor.state.value.webPtzSearch)
+        advanceUntilIdle()
+        assertNull(editor.state.value.form.webPtz)
+    }
+
+    @Test
+    fun aSearchUnderWayDoesntReplaceTheFullAddressTyped() = runTest {
+        onvif.device = device
+        rtsp = Playing {
+            delay(4.seconds)
+            played(1920, 1080)
+        }
+        val editor = editor()
+        editor.updateForm { it.copy(address = "192.168.1.20") }
+        editor.detect()
+        editor.setAdvanced(true)
+        editor.updateForm { it.withUrl("rtsp://192.0.2.6/live") }
+        advanceUntilIdle()
+        assertEquals("rtsp://192.0.2.6/live", editor.state.value.form.url)
+        assertFalse(editor.state.value.isDetecting)
+    }
+
+    @Test
+    fun anotherHostInTheFullAddressForgetsTheCameraBeforeIt() = runTest {
+        web.found = WebPtz(WebPtzBrand.Hikvision, "http://192.168.1.20")
+        val editor = foundCamera()
+        editor.selectStream(found(editor).first().copy(trial = StreamTrial.NoPicture))
+        editor.findWebControls()
+        editor.setAdvanced(true)
+        val before = editor.state.value
+        editor.updateForm { it.withUrl("rtsp://192.168.1.20:8554/other") }
+        assertEquals(before.copy(form = before.form.copy(url = "rtsp://192.168.1.20:8554/other")), editor.state.value, "another port and path")
+
+        editor.updateForm { it.withUrl("rtsp://192.0.2.6/live") }
+        val state = editor.state.value
+        assertEquals("rtsp://192.0.2.6/live", state.form.url)
+        assertEquals("", state.form.previewUrl)
+        assertNull(state.form.webPtz)
+        assertNull(state.onvif)
+        assertNull(state.detection)
+        assertNull(state.selectedStream)
+        assertEquals("", state.name)
+    }
+
+    @Test
+    fun aGridStreamTypedForTheNewHostStays() = runTest {
+        val editor = editor()
+        editor.updateForm { it.copy(address = "192.0.2.5") }
+        editor.setAdvanced(true)
+        editor.updateForm { it.copy(previewUrl = "rtsp://192.0.2.6/sub") }
+        editor.updateForm { it.withUrl("rtsp://192.0.2.6/main") }
+        assertEquals("rtsp://192.0.2.6/sub", editor.state.value.form.previewUrl)
+    }
+
+    @Test
+    fun webControlsLeftFromTheCameraBeforeGoWithItsHost() = runTest {
+        web.found = WebPtz(WebPtzBrand.Hikvision, "http://192.168.1.20")
+        val editor = foundCamera()
+        editor.findWebControls()
+        editor.findAnother()
+        editor.setAdvanced(true)
+        editor.updateForm { it.withUrl("rtsp://192.0.2.6/live") }
+        assertNull(editor.state.value.form.webPtz)
+
+        // And the other way round: found at the full address, then back to the first one's.
+        web.found = WebPtz(WebPtzBrand.Hikvision, "http://192.0.2.6")
+        editor.findWebControls()
+        editor.setAdvanced(false)
+        assertNull(editor.state.value.form.webPtz)
+        assertEquals("", editor.state.value.form.url)
+    }
+
+    @Test
+    fun goingBackToAFoundCamerasAddressDropsTheFullOneTypedForAnother() = runTest {
+        val editor = editor(found = DiscoveredDevice("http://192.0.2.10/onvif/device_service"))
+        editor.setAdvanced(true)
+        editor.updateForm { it.withUrl("rtsp://192.0.2.6/live").copy(previewUrl = "rtsp://192.0.2.6/sub") }
+        editor.setAdvanced(false)
+        val state = editor.state.value
+        assertEquals("192.0.2.10", state.form.address)
+        assertEquals("", state.form.url)
+        assertEquals("", state.form.previewUrl)
+        assertFalse(state.isConnected)
+    }
+
+    @Test
+    fun goingBackToABlankAddressKeepsTheCameraTyped() = runTest {
+        val editor = editor()
+        editor.setAdvanced(true)
+        editor.updateForm { it.withUrl("rtsp://192.0.2.6/live") }
+        editor.chooseWebPtz(WebPtzBrand.Hikvision)
+        val typed = editor.state.value
+        editor.setAdvanced(false)
+        assertEquals(typed.copy(isAdvanced = false), editor.state.value)
+    }
+
+    @Test
+    fun aChosenStreamOnAnotherHostStaysWithItsCamera() = runTest {
+        // The host in use is the address typed, whatever host the stream chosen is on.
+        onvif.device = device
+        val editor = editor()
+        editor.updateForm { it.copy(address = "camera.example") }
+        editor.detect()
+        advanceUntilIdle()
+        editor.selectStream(found(editor).single { it.isSubStream })
+        assertEquals("rtsp://192.168.1.20/sub", editor.state.value.form.url)
+        assertEquals("sub", editor.state.value.onvif?.profileToken)
+    }
+
+    @Test
+    fun webControlsAreLookedForAtTheFullAddressTyped() = runTest {
+        val editor = editor()
+        editor.updateForm { it.copy(address = "https://192.0.2.5") }
+        // A brand's address is on RTSP: the HTTPS typed for the same camera still counts.
+        editor.chooseBrand(null)
+        editor.findWebControls()
+        editor.chooseWebPtz(WebPtzBrand.Foscam)
+        assertEquals("https://192.0.2.5", editor.state.value.form.webPtz?.url)
+
+        editor.updateForm { it.withUrl("rtsp://192.0.2.6/live") }
+        editor.findWebControls()
+        editor.chooseWebPtz(WebPtzBrand.Hikvision)
+        assertEquals("http://192.0.2.6", editor.state.value.form.webPtz?.url)
+        assertEquals(listOf("192.0.2.5", "192.0.2.6"), web.searched)
+    }
+
+    @Test
+    fun anotherHostInTheFullAddressEndsTheSearchForWebControls() = runTest {
+        web.found = WebPtz(WebPtzBrand.Hikvision, "http://192.168.1.20")
+        web.takes = 2.seconds
+        val editor = foundCamera()
+        editor.findWebControls()
+        editor.setAdvanced(true)
+        editor.updateForm { it.withUrl("rtsp://192.0.2.6/live") }
+        assertNull(editor.state.value.webPtzSearch)
+        advanceUntilIdle()
+        assertNull(editor.state.value.form.webPtz)
+    }
+
+    @Test
+    fun anotherHostForASavedCameraEndsTheSearchForWebControls() = runTest {
+        web.found = WebPtz(WebPtzBrand.Hikvision, "http://192.168.1.20")
+        web.takes = 2.seconds
+        cameras.cameras.value = listOf(Camera(CameraId("a"), "Door", StreamSource.Rtsp("rtsp://192.168.1.20/live")))
+        val editor = editor(CameraId("a"))
+        editor.findWebControls()
+        editor.updateForm { it.withUrl("rtsp://192.0.2.6/live") }
+        assertNull(editor.state.value.webPtzSearch)
+        advanceUntilIdle()
+        assertNull(editor.state.value.form.webPtz)
+    }
+
+    @Test
+    fun choosingWebControlsEndsTheSearchForThem() = runTest {
+        web.found = WebPtz(WebPtzBrand.Hikvision, "http://192.168.1.20")
+        web.takes = 2.seconds
+        val editor = foundCamera()
+        editor.findWebControls()
+        editor.chooseWebPtz(WebPtzBrand.Axis)
+        advanceUntilIdle()
+        assertEquals(WebPtzBrand.Axis, editor.state.value.form.webPtz?.brand)
+    }
+
+    @Test
+    fun aScannedCamerasNameGoesWithItsHost() = runTest {
+        val editor = editor(found = DiscoveredDevice("http://192.0.2.10/onvif/device_service", name = "Porch"))
+        editor.setAdvanced(true)
+        assertEquals("Porch", editor.state.value.name)
+        editor.updateForm { it.withUrl("rtsp://192.0.2.6/live") }
         assertEquals("", editor.state.value.name)
     }
 

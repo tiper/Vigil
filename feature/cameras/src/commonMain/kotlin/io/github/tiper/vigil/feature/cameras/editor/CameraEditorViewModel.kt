@@ -106,7 +106,7 @@ class CameraEditorViewModel(
             recordsBy = recordingSupport.background.takeIf { recordingSupport.isSupported },
             form = found?.let {
                 val (host, port) = hostAndPort(it.url)
-                CameraForm(address = host, port = port?.toString().orEmpty())
+                CameraForm(address = urlHost(host), port = port?.toString().orEmpty())
             } ?: CameraForm(),
             suggestedName = found?.let { it.name ?: it.hardware },
         ),
@@ -153,13 +153,42 @@ class CameraEditorViewModel(
     }
 
     /** Every change to the state goes through here, so the rules below hold whatever changed. */
-    private fun edit(transform: (CameraEditorUiState) -> CameraEditorUiState) = _state.update { transform(it).recordingWhatItCan() }
+    private fun edit(transform: (CameraEditorUiState) -> CameraEditorUiState) =
+        _state.update { transform(it).forgettingTheCameraBefore(it).recordingWhatItCan() }
+
+    /**
+     * Another host in the address in use ends a search for web controls, which asks the one before.
+     * While adding, it's another camera: what came with the first one goes.
+     */
+    private fun CameraEditorUiState.forgettingTheCameraBefore(before: CameraEditorUiState): CameraEditorUiState {
+        if (host == before.host) return this
+        findingWebControls?.cancel()
+        if (!isNew) return copy(webPtzSearch = null)
+        return copy(
+            form = form.copy(
+                // Back at the first address, the full one typed for another camera goes too.
+                url = form.url.takeIf { isAdvanced }.orEmpty(),
+                previewUrl = form.previewUrl.takeUnless { hostOf(it) == before.host }.orEmpty(),
+                webPtz = null,
+            ),
+            suggestedName = null,
+            webPtzSearch = null,
+        ).withoutWhatWasFound()
+    }
+
+    /** Without what the search found: it belongs to the address and sign-in it was made with. */
+    private fun CameraEditorUiState.withoutWhatWasFound(): CameraEditorUiState =
+        copy(detection = null, selectedStream = null, onvif = null, unfound = emptySet())
+
+    /** The host of the address in use: the one typed to find the camera, or the full one where that's edited or the only one. */
+    private val CameraEditorUiState.host: String get() = hostOf(if (isAdvanced || form.address.isBlank()) form.url else form.address)
 
     /** Recording on motion where motion can't be spotted, after a change of protocol or address, stops. */
     private fun CameraEditorUiState.recordingWhatItCan(): CameraEditorUiState =
         if (form.recording == RecordingMode.Motion && !canSpotMotion) copy(form = form.copy(recording = RecordingMode.Off)) else this
 
     private var detecting: Job? = null
+    private var findingWebControls: Job? = null
 
     fun updateForm(transform: (CameraForm) -> CameraForm) {
         edit { state ->
@@ -174,13 +203,7 @@ class CameraEditorViewModel(
                     errors = emptySet(),
                     isDetecting = false,
                     trying = null,
-                    detection = null,
-                    selectedStream = null,
-                    // A different address may be a different camera.
-                    suggestedName = state.suggestedName.takeIf { form.address == state.form.address },
-                    onvif = null,
-                    unfound = emptySet(),
-                )
+                ).withoutWhatWasFound()
             }
         }
     }
@@ -201,16 +224,14 @@ class CameraEditorViewModel(
             it.copy(
                 form = it.form.copy(url = "", previewUrl = ""),
                 suggestedName = null,
-                detection = null,
-                selectedStream = null,
-                onvif = null,
-                unfound = emptySet(),
                 errors = emptySet(),
-            )
+            ).withoutWhatWasFound()
         }
     }
 
     fun setAdvanced(advanced: Boolean) {
+        // It would put the stream it finds over the full address typed.
+        stopDetecting()
         edit {
             val form = it.form.withSignInApart()
             val start = form.fullAddress()
@@ -251,7 +272,7 @@ class CameraEditorViewModel(
         }
         detecting = viewModelScope.launch {
             val detection = catching {
-                detectStreams(form.address, form.port.toIntOrNull(), Credentials(form.username.trim(), form.password), found?.url?.takeIf { found.isOnvif }) { number, of ->
+                detectStreams(form.address, form.port.toIntOrNull(), Credentials(form.username.trim(), form.password), form.foundDeviceService) { number, of ->
                     edit { it.copy(trying = Trying(number, of)) }
                 }
             }.getOrElse {
@@ -277,6 +298,10 @@ class CameraEditorViewModel(
             }
         }
     }
+
+    /** The ONVIF address the scan [found], unless another host was typed since: that's another camera, not to be sent this one's sign-in. */
+    private val CameraForm.foundDeviceService: String?
+        get() = found?.takeIf { it.isOnvif && hostOf(it.url) == hostOf(address) }?.url
 
     /**
      * For a stream detection couldn't find, typed into the field left for it: picks the protocol
@@ -404,7 +429,8 @@ class CameraEditorViewModel(
 
     /** Turns the camera through [brand]'s web interface, where it usually is for the camera's address; `null` for none. */
     fun chooseWebPtz(brand: WebPtzBrand?) {
-        val address = _state.value.form.cameraAddress
+        findingWebControls?.cancel()
+        val address = _state.value.cameraAddress
         edit {
             it.copy(
                 form = it.form.copy(webPtz = brand?.let { findWebPtz.usual(brand, address) }),
@@ -420,18 +446,21 @@ class CameraEditorViewModel(
     /** Tries each brand's web interface at the camera's address. */
     fun findWebControls() {
         val form = _state.value.form
-        if (form.cameraAddress.isBlank()) return
+        val address = _state.value.cameraAddress
+        if (address.isBlank()) return
+        findingWebControls?.cancel()
         edit { it.copy(webPtzSearch = WebPtzSearch.Searching) }
-        viewModelScope.launch {
-            val found = catching { findWebPtz(form.cameraAddress, Credentials(form.username.trim(), form.password)) }.getOrNull()
+        findingWebControls = viewModelScope.launch {
+            val found = catching { findWebPtz(address, Credentials(form.username.trim(), form.password)) }.getOrNull()
             edit {
                 if (found == null) it.copy(webPtzSearch = WebPtzSearch.NotFound) else it.copy(form = it.form.copy(webPtz = found), webPtzSearch = null)
             }
         }
     }
 
-    /** Where the camera is: the address typed to find it, or its stream's. */
-    private val CameraForm.cameraAddress get() = address.ifBlank { url }
+    /** Where the camera is: the address typed to find it, which may say it's on HTTPS, or its stream's where that's another host. */
+    private val CameraEditorUiState.cameraAddress: String
+        get() = form.address.takeIf { it.isNotBlank() && hostOf(it) == host } ?: form.url
 
     fun delete() {
         val id = cameraId ?: return
@@ -521,6 +550,9 @@ class CameraEditorViewModel(
         fun create(cameraId: CameraId?, found: DiscoveredDevice?): CameraEditorViewModel
     }
 }
+
+/** The host in [address], to compare: its case doesn't count. */
+private fun hostOf(address: String): String = hostAndPort(address).first.lowercase()
 
 /** Longer than people pause while typing a password, so the camera is only asked once they're done. */
 private val SIGN_IN_PAUSE = 3.seconds
