@@ -56,7 +56,7 @@ internal class MjpegMovWriter(
         return true
     }
 
-    /** Flushes buffered frame data, to know whether they all fitted before anything is saved. */
+    /** Flushes buffered frame data, to know whether it all fitted before anything is saved. */
     fun flush() = mdat.flush()
 
     /** Writes the movie's header to [out], for the samples to follow. Call it once. */

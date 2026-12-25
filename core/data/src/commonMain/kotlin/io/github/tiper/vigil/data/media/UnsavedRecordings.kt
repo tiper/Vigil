@@ -124,12 +124,11 @@ internal class UnsavedRecordings(
             val name = header.readString(header.readInt().toLong())
             val bytes = size(id) - Int.SIZE_BYTES - name.encodeToByteArray().size
             // Looked for first: with it there no room is needed, and writing it again could lose it.
-            val location = (if (again) library.findVideo(name, bytes) else null) ?: run {
-                check(!again || library.freeSpace() >= bytes + SPACE_MARGIN) { "No room to save a recording" }
-                library.saveVideo(name, MOVIE) { out ->
-                    out.append(header)
-                    SystemFileSystem.source(file(id, SAMPLES)).use(out::append)
-                }
+            val found = if (again) library.findVideo(name, bytes) else null
+            if (again && found == null) check(library.freeSpace() >= bytes + SPACE_MARGIN) { "No room to save a recording" }
+            val location = found ?: library.saveVideo(name, MOVIE) { out ->
+                out.append(header)
+                SystemFileSystem.source(file(id, SAMPLES)).use(out::append)
             }
             SavedMedia(name, location)
         }
