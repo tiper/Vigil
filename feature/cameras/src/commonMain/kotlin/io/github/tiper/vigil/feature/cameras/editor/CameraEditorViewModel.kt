@@ -105,7 +105,7 @@ class CameraEditorViewModel(
             recordsBy = recordingSupport.background.takeIf { recordingSupport.isSupported },
             form = found?.let {
                 val (host, port) = hostAndPort(it.url)
-                CameraForm(address = host, port = port?.toString().orEmpty())
+                CameraForm(address = urlHost(host), port = port?.toString().orEmpty())
             } ?: CameraForm(),
             suggestedName = found?.let { it.name ?: it.hardware },
         ),
@@ -159,6 +159,7 @@ class CameraEditorViewModel(
         if (form.recording == RecordingMode.Motion && !canSpotMotion) copy(form = form.copy(recording = RecordingMode.Off)) else this
 
     private var detecting: Job? = null
+    private var findingWebControls: Job? = null
 
     fun updateForm(transform: (CameraForm) -> CameraForm) {
         edit { state ->
@@ -168,15 +169,18 @@ class CameraEditorViewModel(
             } else {
                 // What was found belongs to the old address or sign-in.
                 detecting?.cancel()
+                // A different address may be a different camera.
+                val sameAddress = form.address == state.form.address
+                if (!sameAddress) findingWebControls?.cancel()
                 state.copy(
-                    form = form.copy(url = "", previewUrl = ""),
+                    form = form.copy(url = "", previewUrl = "", webPtz = form.webPtz.takeIf { sameAddress }),
                     errors = emptySet(),
                     isDetecting = false,
                     trying = null,
                     detection = null,
                     selectedStream = null,
-                    // A different address may be a different camera.
-                    suggestedName = state.suggestedName.takeIf { form.address == state.form.address },
+                    suggestedName = state.suggestedName.takeIf { sameAddress },
+                    webPtzSearch = state.webPtzSearch.takeIf { sameAddress },
                     onvif = null,
                     unfound = emptySet(),
                 )
@@ -210,6 +214,8 @@ class CameraEditorViewModel(
     }
 
     fun setAdvanced(advanced: Boolean) {
+        // It would put the stream it finds over the full address typed.
+        stopDetecting()
         edit {
             val form = it.form.withSignInApart()
             val start = form.fullAddress()
@@ -250,7 +256,7 @@ class CameraEditorViewModel(
         }
         detecting = viewModelScope.launch {
             val detection = catching {
-                detectStreams(form.address, form.port.toIntOrNull(), Credentials(form.username.trim(), form.password), found?.url?.takeIf { found.isOnvif }) { number, of ->
+                detectStreams(form.address, form.port.toIntOrNull(), Credentials(form.username.trim(), form.password), form.foundDeviceService) { number, of ->
                     edit { it.copy(trying = Trying(number, of)) }
                 }
             }.getOrElse {
@@ -276,6 +282,10 @@ class CameraEditorViewModel(
             }
         }
     }
+
+    /** The ONVIF address the scan [found], unless another host was typed since: that's another camera, not to be sent this one's sign-in. */
+    private val CameraForm.foundDeviceService: String?
+        get() = found?.takeIf { it.isOnvif && it.host.equals(hostAndPort(address).first, ignoreCase = true) }?.url
 
     /**
      * For a stream detection couldn't find, typed into the field left for it: picks the protocol
@@ -420,8 +430,9 @@ class CameraEditorViewModel(
     fun findWebControls() {
         val form = _state.value.form
         if (form.cameraAddress.isBlank()) return
+        findingWebControls?.cancel()
         edit { it.copy(webPtzSearch = WebPtzSearch.Searching) }
-        viewModelScope.launch {
+        findingWebControls = viewModelScope.launch {
             val found = catching { findWebPtz(form.cameraAddress, Credentials(form.username.trim(), form.password)) }.getOrNull()
             edit {
                 if (found == null) it.copy(webPtzSearch = WebPtzSearch.NotFound) else it.copy(form = it.form.copy(webPtz = found), webPtzSearch = null)
