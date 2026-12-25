@@ -18,7 +18,6 @@ import io.github.tiper.vigil.video.VideoFrame
 import io.ktor.client.request.get
 import java.net.ConnectException
 import java.net.NoRouteToHostException
-import java.net.ServerSocket
 import java.net.SocketException
 import java.net.SocketTimeoutException
 import javax.net.ssl.SSLHandshakeException
@@ -32,17 +31,14 @@ import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 
-/** Against this machine's own closed ports and a name that can't exist (RFC 6761): no camera needed. */
+/** Against this machine's own closed port and a name that can't exist (RFC 6761): no camera needed. */
 class ConnectFailureTest {
     private val connector = KtorRtspConnector(Dispatchers.IO)
     private val http = DataProviders.provideHttpClient()
 
-    /** A port that was just open, so nothing else is likely to be listening on it. */
-    private val closedPort = ServerSocket(0).use { it.localPort }
-
     @Test
     fun aClosedPortRefusesRtsp() = runBlocking {
-        val failure = assertFailsWith<RtspException> { connector.connect("127.0.0.1", closedPort, secure = false, certificate = null) }
+        val failure = assertFailsWith<RtspException> { connector.connect("127.0.0.1", CLOSED_PORT, secure = false, certificate = null) }
         assertEquals(RtspException.Reason.Refused, failure.reason)
         assertEquals(FeedFailure.Refused, failure.connectFailure())
     }
@@ -54,7 +50,7 @@ class ConnectFailureTest {
 
     @Test
     fun aClosedPortRefusesRtspOverTls() = runBlocking {
-        val failure = assertFailsWith<RtspException> { connector.connect("127.0.0.1", closedPort, secure = true, certificate = null) }
+        val failure = assertFailsWith<RtspException> { connector.connect("127.0.0.1", CLOSED_PORT, secure = true, certificate = null) }
         assertEquals(RtspException.Reason.Refused, failure.reason)
     }
 
@@ -66,7 +62,7 @@ class ConnectFailureTest {
 
     @Test
     fun aClosedPortRefusesHttp() = runBlocking {
-        val failure = assertFailsWith<Exception> { http.get("http://127.0.0.1:$closedPort/video") }
+        val failure = assertFailsWith<Exception> { http.get("http://127.0.0.1:$CLOSED_PORT/video") }
         assertEquals(FeedFailure.Refused, failure.connectFailure())
     }
 
@@ -82,9 +78,9 @@ class ConnectFailureTest {
         suspend fun failure(source: StreamSource) =
             feeds.frames(Camera(CameraId(source.url), "Test", source)).filterIsInstance<CameraFeed.Failed>().first()
 
-        assertEquals(CameraFeed.Failed(FeedFailure.Refused), failure(StreamSource.Rtsp("rtsp://127.0.0.1:$closedPort/live")))
-        assertEquals(CameraFeed.Failed(FeedFailure.Refused), failure(StreamSource.Mjpeg("http://127.0.0.1:$closedPort/video")))
-        assertEquals(CameraFeed.Failed(FeedFailure.Refused), failure(StreamSource.Snapshot("http://127.0.0.1:$closedPort/snapshot.jpg")))
+        assertEquals(CameraFeed.Failed(FeedFailure.Refused), failure(StreamSource.Rtsp("rtsp://127.0.0.1:$CLOSED_PORT/live")))
+        assertEquals(CameraFeed.Failed(FeedFailure.Refused), failure(StreamSource.Mjpeg("http://127.0.0.1:$CLOSED_PORT/video")))
+        assertEquals(CameraFeed.Failed(FeedFailure.Refused), failure(StreamSource.Snapshot("http://127.0.0.1:$CLOSED_PORT/snapshot.jpg")))
         assertEquals(CameraFeed.Failed(FeedFailure.UnknownHost), failure(StreamSource.Rtsp("rtsp://camera.invalid/live")))
         assertEquals(CameraFeed.Failed(FeedFailure.UnknownHost), failure(StreamSource.Mjpeg("http://camera.invalid/video")))
     }
@@ -92,7 +88,7 @@ class ConnectFailureTest {
     @Test
     fun aProbeSaysWhyThereIsNoConnection() = runBlocking {
         val probes = DefaultRtspProbeRepository(connector, Dispatchers.IO, NoKeyframes)
-        assertEquals(FeedFailure.Refused, (probes.probe("rtsp://127.0.0.1:$closedPort/live", null) as RtspProbeResult.Unreachable).failure)
+        assertEquals(FeedFailure.Refused, (probes.probe("rtsp://127.0.0.1:$CLOSED_PORT/live", null) as RtspProbeResult.Unreachable).failure)
         assertEquals(FeedFailure.UnknownHost, (probes.probe("rtsp://camera.invalid/live", null) as RtspProbeResult.Unreachable).failure)
     }
 
@@ -118,5 +114,13 @@ class ConnectFailureTest {
         val addresses = deviceAddresses()
         assertTrue(addresses.all { Regex("""\d+\.\d+\.\d+\.\d+/\d+""").matches(it) }, addresses.toString())
         assertTrue(addresses.none { it.startsWith("127.") }, addresses.toString())
+    }
+
+    private companion object {
+        /**
+         * tcpmux, which nothing listens on. Not one the system picks: macOS may pick one that a
+         * program already has on the loopback address, which then answers.
+         */
+        const val CLOSED_PORT = 1
     }
 }
