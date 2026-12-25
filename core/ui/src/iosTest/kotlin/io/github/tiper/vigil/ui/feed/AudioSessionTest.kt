@@ -16,7 +16,7 @@ import platform.AVFAudio.AVAudioSessionModeMoviePlayback
 
 class AudioSessionTest {
     private val written = mutableListOf<AudioSetting?>()
-    private val session = AudioSession(apply = { written += it })
+    private val session = AudioSession(write = { written += it })
 
     /** What reached the system, once all of it has. */
     private fun applied(): List<AudioSetting?> {

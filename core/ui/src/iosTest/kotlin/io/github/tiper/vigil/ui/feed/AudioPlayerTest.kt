@@ -20,7 +20,7 @@ class AudioPlayerTest {
     /** Whether the speaker was still open each time the session was given up. */
     private val openWhenGivenUp = mutableListOf<Boolean>()
 
-    private val session = AudioSession(apply = {
+    private val session = AudioSession(write = {
         if (it == null) openWhenGivenUp += speaker.isOpen
         usleep(50_000u) // Slow enough that anything not waiting for it runs first.
         setting = it

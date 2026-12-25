@@ -34,6 +34,7 @@ import io.github.tiper.vigil.domain.usecase.UpdateDeviceCameraUseCase
 import io.github.tiper.vigil.notifications.SmallPicture
 import io.github.tiper.vigil.ui.feed.platformKeyframeDecoder
 import io.github.tiper.vigil.ui.feed.platformSoundDecoder
+import io.github.tiper.vigil.ui.feed.platformVideoSound
 import io.github.tiper.vigil.ui.time.currentMinuteOfDay
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -111,15 +112,14 @@ interface AppGraph : ViewModelGraph {
     fun soundDecoder(): SoundDecoder = platformSoundDecoder
 
     @Provides
+    fun videoSound(): VideoSound = platformVideoSound
+
+    @Provides
     fun minuteOfDay(): MinuteOfDay = MinuteOfDay(::currentMinuteOfDay)
 
     @DependencyGraph.Factory
     fun interface Factory {
-        fun create(
-            @Provides storageLocation: StorageLocation,
-            @Provides platformContext: PlatformContext,
-            @Provides videoSound: VideoSound,
-        ): AppGraph
+        fun create(@Provides storageLocation: StorageLocation, @Provides platformContext: PlatformContext): AppGraph
     }
 }
 
@@ -129,8 +129,8 @@ interface AppGraph : ViewModelGraph {
  *
  * @param storageRoot directory for app data; a `localStorage` key prefix on the web.
  */
-internal fun buildAppGraph(storageRoot: String, context: PlatformContext, videoSound: VideoSound = VideoSound.Separate): AppGraph =
-    createGraphFactory<AppGraph.Factory>().create(StorageLocation(storageRoot), context, videoSound).also { graph ->
+internal fun buildAppGraph(storageRoot: String, context: PlatformContext): AppGraph =
+    createGraphFactory<AppGraph.Factory>().create(StorageLocation(storageRoot), context).also { graph ->
         catchCrashes(context) { trace, version, platform ->
             graph.crashes.keep(CrashReport.describe(trace, version, platform, Diagnostics.recent))
         }

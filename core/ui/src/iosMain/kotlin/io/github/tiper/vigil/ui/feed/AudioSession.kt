@@ -1,6 +1,5 @@
 package io.github.tiper.vigil.ui.feed
 
-import io.github.tiper.vigil.domain.service.VideoSound
 import kotlin.coroutines.resume
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -30,11 +29,11 @@ internal data class AudioSetting(val category: String?, val mode: String?, val o
  * they can play again.
  *
  * Changes come from the main thread and the background, and take turns on [writes]: audio hardware can
- * take a while to answer, or never does, which mustn't stop the app. [apply] runs there too, given
+ * take a while to answer, or never does, which mustn't stop the app. [write] runs there too, given
  * `null` to give the session up.
  */
 @OptIn(ExperimentalForeignApi::class)
-internal class AudioSession(private val apply: (AudioSetting?) -> Unit = ::applyToSystem) {
+internal class AudioSession(private val write: (AudioSetting?) -> Unit = ::writeToSystem) {
     private val writes = dispatch_queue_create("vigil.audio-session", null)
 
     /** One entry for each [begin] not yet [end]ed: two players can overlap as screens change. */
@@ -52,7 +51,7 @@ internal class AudioSession(private val apply: (AudioSetting?) -> Unit = ::apply
 
     private fun change(update: () -> Unit) = dispatch_async(writes) {
         update()
-        apply(setting())
+        write(setting())
     }
 
     // Playback plays with the ringer switch on silent too, as a video app would. A picture alone leaves
@@ -74,15 +73,8 @@ internal class AudioSession(private val apply: (AudioSetting?) -> Unit = ::apply
     }
 }
 
-/** A saved video's sound, on the session the cameras' sound uses. */
-object SharedVideoSound : VideoSound {
-    override fun begin() = AudioSession.shared.begin(AudioUse.Sound)
-
-    override fun end() = AudioSession.shared.end(AudioUse.Sound)
-}
-
 @OptIn(ExperimentalForeignApi::class)
-private fun applyToSystem(setting: AudioSetting?) {
+private fun writeToSystem(setting: AudioSetting?) {
     AVAudioSession.sharedInstance().apply {
         if (setting == null) {
             setActive(false, AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation, null)

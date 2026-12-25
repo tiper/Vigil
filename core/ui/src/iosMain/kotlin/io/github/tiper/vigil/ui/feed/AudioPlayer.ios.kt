@@ -39,7 +39,6 @@ import platform.CoreAudioTypes.kLinearPCMFormatFlagIsPacked
 import platform.CoreAudioTypes.kLinearPCMFormatFlagIsSignedInteger
 import platform.posix.memcpy
 
-@OptIn(ExperimentalForeignApi::class)
 @Composable
 internal actual fun PlatformAudioPlayer(audio: Flow<AudioChunk>) {
     LaunchedEffect(audio) {
