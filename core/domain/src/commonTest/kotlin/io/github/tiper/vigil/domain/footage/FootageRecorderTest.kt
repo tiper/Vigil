@@ -1,6 +1,7 @@
 package io.github.tiper.vigil.domain.footage
 
 import io.github.tiper.vigil.domain.FakeCameraRepository
+import io.github.tiper.vigil.domain.diagnostics.Diagnostics
 import io.github.tiper.vigil.domain.model.AudioChunk
 import io.github.tiper.vigil.domain.model.BackgroundRecording
 import io.github.tiper.vigil.domain.model.Camera
@@ -277,6 +278,34 @@ class FootageRecorderTest {
 
         send(120)
         assertEquals(2, footage.tapes.size, "nor does it interrupt what's recorded next")
+    }
+
+    @Test
+    fun footageThatCannotBeDeletedIsLeftOutOfTheLimit() = runTest {
+        val old = FootageSegment(camera.id, epoch - 1_000.seconds, 120.seconds, 900_000_000)
+        val stuck = FootageSegment(camera.id, epoch - 2_000.seconds, 120.seconds, 900_000_000)
+        footage.segments.value = listOf(stuck, old)
+        footage.stuck = stuck
+        settings.settings.update { it.copy(retention = FootageRetention(maxGigabytes = 1)) }
+        recorder(RecordingMode.Always)
+        send(0)
+        send(120)
+        assertEquals(2, footage.tapes.size, "recording goes on")
+        assertEquals(listOf(stuck, old), footage.segments.value, "what can't be deleted doesn't cost the rest")
+    }
+
+    @Test
+    fun footageThatCannotBeDeletedIsNotedOnce() = runTest {
+        fun noted() = Diagnostics.recent.count { "footage PROBLEM" in it }
+        val before = noted()
+        val stuck = FootageSegment(camera.id, epoch - 1_000.seconds, 120.seconds, 1_900_000_000)
+        footage.segments.value = listOf(stuck)
+        footage.stuck = stuck
+        settings.settings.update { it.copy(retention = FootageRetention(maxGigabytes = 1)) }
+        recorder(RecordingMode.Always)
+        send(0)
+        send(120)
+        assertEquals(before + 1, noted())
     }
 
     private fun FakeFootage.seconds() = tapes.flatMap { tape -> tape.items.map { (tape.start + it.at - epoch).inWholeSeconds.toInt() } }

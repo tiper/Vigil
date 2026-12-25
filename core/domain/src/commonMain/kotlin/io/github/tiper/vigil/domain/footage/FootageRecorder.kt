@@ -4,6 +4,7 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import io.github.tiper.vigil.domain.catching
+import io.github.tiper.vigil.domain.diagnostics.Diagnostics
 import io.github.tiper.vigil.domain.model.AudioChunk
 import io.github.tiper.vigil.domain.model.Camera
 import io.github.tiper.vigil.domain.model.CameraFeed
@@ -76,6 +77,7 @@ class FootageRecorder(
 
     private var job: Job? = null
     private val pruning = Mutex()
+    private var undeletedNoted = false
 
     /** Starts recording for as long as [allowed]; calling it again does nothing. */
     fun start(scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default), allowed: Flow<Boolean> = flowOf(true)) {
@@ -245,9 +247,16 @@ class FootageRecorder(
         do {
             val shortBy = (MIN_FREE_BYTES - footage.freeSpace()).coerceAtLeast(0)
             val expired = retention.expired(segments, now(), shortBy)
-            // Where some can't be deleted, the next oldest may still have to go, and recording goes on.
+            // What can't be deleted doesn't stop recording. It's left out of the limit, but on a nearly full disk the next oldest goes instead.
             segments -= expired.toSet()
-        } while (expired.isNotEmpty() && catching { footage.delete(expired) }.isFailure)
+        } while (expired.isNotEmpty() && catching { footage.delete(expired) }.onFailure(::noteUndeleted).isFailure)
+    }
+
+    /** Only the first: what can't be deleted is tried again after every segment, and would fill the log. */
+    private fun noteUndeleted(error: Throwable) {
+        if (undeletedNoted) return
+        undeletedNoted = true
+        Diagnostics.problem(error, "footage")
     }
 
     internal companion object {
