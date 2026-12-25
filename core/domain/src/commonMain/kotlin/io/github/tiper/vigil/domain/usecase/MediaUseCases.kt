@@ -167,7 +167,7 @@ sealed interface RecordingResult {
 @Inject
 @SingleIn(AppScope::class)
 class RecordingResults {
-    private val channel = Channel<RecordingResult>(Channel.BUFFERED)
+    private val channel = Channel<RecordingResult>(Channel.UNLIMITED)
     val results: Flow<RecordingResult> = channel.receiveAsFlow()
 
     fun report(result: RecordingResult) {

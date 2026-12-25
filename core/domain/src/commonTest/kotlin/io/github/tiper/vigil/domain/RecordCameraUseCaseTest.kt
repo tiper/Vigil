@@ -39,6 +39,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeoutOrNull
 
 @OptIn(kotlin.time.ExperimentalTime::class)
 class RecordCameraUseCaseTest {
@@ -126,6 +127,13 @@ class RecordCameraUseCaseTest {
         assertEquals(emptyList(), retry(Retried()))
         assertEquals(listOf(RecordingResult.Saved(saved), RecordingResult.Kept), retry(Retried(listOf(saved), kept = 2)))
         assertEquals(listOf<RecordingResult>(RecordingResult.Failed), retry(Retried(lost = 1)))
+    }
+
+    @Test
+    fun resultsWaitHoweverManyThereAre() = runTest {
+        repeat(1_000) { results.report(RecordingResult.Saved(saved)) }
+        results.report(RecordingResult.Kept)
+        assertEquals(RecordingResult.Kept, withTimeoutOrNull(1.seconds) { results.results.first { it is RecordingResult.Kept } })
     }
 
     @Test
