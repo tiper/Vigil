@@ -10,6 +10,7 @@ import io.ktor.client.plugins.api.Send
 import io.ktor.client.plugins.api.createClientPlugin
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
+import io.ktor.util.AttributeKey
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -34,14 +35,17 @@ internal class AuthenticatedHttpClients(private val client: HttpClient) {
  * Answers a camera that asks for a sign-in, and leaves it at that if it's refused: more tries with
  * the same password can lock the account. Ktor's own `Auth` goes by the order the camera lists its
  * challenges in, and tries Basic after a refused Digest even where the camera never offered it,
- * which shows the password to anyone on the network.
+ * which shows the password to anyone on the network. A redirect to another host isn't signed in to,
+ * as the password is the camera's.
  */
 private fun signIn(credentials: Credentials) = createClientPlugin("CameraSignIn") {
     on(Send) { request ->
-        // A redirect copies the request before it, whose sign-in was for another path.
+        // A redirect copies the request before it, attributes included, so this stays the host first asked.
+        val camera = request.attributes.computeIfAbsent(CAMERA_HOST) { request.url.host }
+        // The sign-in it copies was for another path.
         request.headers.remove(HttpHeaders.Authorization)
         val call = proceed(request)
-        if (call.response.status != HttpStatusCode.Unauthorized) return@on call
+        if (call.response.status != HttpStatusCode.Unauthorized || !request.url.host.equals(camera, ignoreCase = true)) return@on call
         request.headers[HttpHeaders.Authorization] = httpAuthorization(
             challenges = call.response.headers.getAll(HttpHeaders.WWWAuthenticate).orEmpty(),
             username = credentials.username,
@@ -54,3 +58,5 @@ private fun signIn(credentials: Credentials) = createClientPlugin("CameraSignIn"
         proceed(request)
     }
 }
+
+private val CAMERA_HOST = AttributeKey<String>("CameraHost")

@@ -135,6 +135,38 @@ class CameraHttpDataSourceTest {
     }
 
     @Test
+    fun neverSignsInWhereTheCameraSendsItElsewhere() = runTest {
+        for (challenge in listOf("""Basic realm="cam"""", """Digest realm="cam", nonce="n"""")) {
+            // Another port or HTTPS is still the camera; another host may be anyone's.
+            for ((target, isCamera) in listOf("http://10.0.0.5/still" to true, "https://10.0.0.5/still" to true, "http://192.0.2.66:8556/still" to false)) {
+                val signedIn = mutableListOf<String>()
+                val camera = http { request ->
+                    if (request.headers[HttpHeaders.Authorization] != null) signedIn += request.url.toString()
+                    when {
+                        request.url.toString() == STILL -> respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, target))
+                        request.headers[HttpHeaders.Authorization] == null -> respond("", HttpStatusCode.Unauthorized, headersOf(HttpHeaders.WWWAuthenticate, challenge))
+                        else -> respond(JPEG)
+                    }
+                }
+                val status = camera.request(HttpMethod.Get, STILL, Credentials("viewer", "secret")).status
+                assertEquals(if (isCamera) 200 to listOf(target) else 401 to emptyList(), status to signedIn, "$challenge, $target")
+            }
+        }
+    }
+
+    @Test
+    fun aRedirectMaySpellTheCamerasNameItsOwnWay() = runTest {
+        val camera = http { request ->
+            when {
+                request.url.encodedPath == "/snapshot.jpg" -> respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, "http://camera.local/still"))
+                request.headers[HttpHeaders.Authorization] == null -> respond("", HttpStatusCode.Unauthorized, headersOf(HttpHeaders.WWWAuthenticate, """Basic realm="cam""""))
+                else -> respond(JPEG)
+            }
+        }
+        assertContentEquals(JPEG, camera.snapshot("http://Camera.local/snapshot.jpg", Credentials("viewer", "secret")))
+    }
+
+    @Test
     fun stopsReadingAnAnswerThatWouldNeverEnd() = runTest {
         // A camera that sends more than any picture or reply needs would otherwise fill the memory.
         var sent = 0
