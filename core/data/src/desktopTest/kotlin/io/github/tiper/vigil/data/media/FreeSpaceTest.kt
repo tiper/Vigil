@@ -8,24 +8,30 @@ import kotlin.io.path.createDirectory
 import kotlin.io.path.createSymbolicLinkPointingTo
 import kotlin.io.path.createTempDirectory
 import kotlin.io.path.deleteRecursively
+import kotlin.io.path.exists
 import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
+import org.junit.Assume.assumeTrue
 
 /** Which disk the computer's own library asks, with a home folder of the test's. */
 class FreeSpaceTest {
     private val home = createTempDirectory("vigil")
 
-    /** Another file system than [home]'s, on any Mac or Linux. Nothing is written there. */
+    /** Another file system than [home]'s, on any Mac or Linux; Windows has none to test with. Nothing is written there. */
     private val otherDisk = Path("/dev")
 
     private val library = computersLibrary(home.toFile())
 
     /** One of them is where videos go, depending on the system. */
     private val videos = listOf(home.resolve("Movies"), home.resolve("Videos"))
+
+    @BeforeTest
+    fun needsAnotherDisk() = assumeTrue("No $otherDisk here", otherDisk.exists())
 
     /** Not the one of File, which would follow a link and delete what's in [otherDisk]. */
     @OptIn(ExperimentalPathApi::class)
