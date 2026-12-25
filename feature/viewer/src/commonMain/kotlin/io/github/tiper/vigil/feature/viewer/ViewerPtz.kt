@@ -27,7 +27,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.flow.update
@@ -68,7 +67,7 @@ class ViewerPtz internal constructor(
     /** Whether the camera's lens zooms, so that nobody's given buttons that do nothing: `false` until it says so. */
     @OptIn(ExperimentalCoroutinesApi::class)
     val canZoom: StateFlow<Boolean> = cameras
-        .distinctUntilChanged { a, b -> a.onvif == b.onvif && a.webPtz == b.webPtz && a.credentials == b.credentials }
+        .distinctUntilChanged { a, b -> a.isTurnedAs(b) }
         .transformLatest { camera ->
             emit(false)
             if (useCase.asksAboutZoom(camera)) hasPicture.first { it }
@@ -85,12 +84,23 @@ class ViewerPtz internal constructor(
 
     private val presetsSaved = MutableStateFlow(0)
 
-    /** The positions saved on the camera; none without PTZ, or when the camera can't list them. */
+    /** The positions listed last, and the camera they're of. */
+    private var listed: Pair<Camera, List<PtzPreset>>? = null
+
+    /**
+     * The positions saved on the camera; none without PTZ, or when the camera can't list them. They
+     * stay while the same camera is asked again, and go at once when it may be another.
+     */
     @OptIn(ExperimentalCoroutinesApi::class)
     val presets: StateFlow<List<PtzPreset>> = cameras
-        .distinctUntilChanged { a, b -> a.onvif == b.onvif && a.credentials == b.credentials }
+        .distinctUntilChanged { a, b -> a.isTurnedAs(b) }
         .combine(presetsSaved) { camera, _ -> camera }
-        .mapLatest { camera -> catching { useCase.presets(camera) }.getOrDefault(emptyList()) }
+        .transformLatest { camera ->
+            emit(listed?.takeIf { (of, _) -> of.isTurnedAs(camera) }?.second.orEmpty())
+            val presets = catching { useCase.presets(camera) }.getOrDefault(emptyList())
+            listed = camera to presets
+            emit(presets)
+        }
         .stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /** Turns the camera to [preset], after any move or stop still on its way. */
@@ -121,12 +131,16 @@ class ViewerPtz internal constructor(
         }
     }
 
+    /** The camera a move was begun on, until [stopMoving]: if it's changed meanwhile, it's still the one to stop. */
+    private var moving: Camera? = null
+
     /**
      * Starts a continuous move; the camera keeps going until [stopMoving]. Moves sent faster than
      * the camera answers don't pile up: only the latest is sent once it has answered.
      */
     fun move(velocity: PtzVelocity) {
-        val camera = shown() ?: return
+        val camera = moving ?: shown() ?: return
+        moving = camera
         val alreadyWaiting = waitingMove != null
         waitingMove = velocity
         if (alreadyWaiting) return
@@ -141,8 +155,10 @@ class ViewerPtz internal constructor(
     }
 
     private var turnJob: Job? = null
-    private var dragged = PictureShift(0f, 0f)
-    private var picturePtzDrag: PtzDrag? = null
+
+    /** The drags still to be turned, each with how the picture was shown. */
+    private val dragged = ArrayDeque<Pair<PictureOrientation, PictureShift>>()
+    private var pictureTurning: PictureTurning? = null
 
     private val _aiming = MutableStateFlow(false)
 
@@ -153,14 +169,22 @@ class ViewerPtz internal constructor(
     fun dragPicture(by: Offset, size: IntSize) {
         val camera = shown() ?: return
         val (width, height) = shownPicture(size, camera.orientation)
-        dragged += PictureShift(by.x / width, by.y / height)
+        val shift = PictureShift(by.x / width, by.y / height)
+        // One turn takes in all that was dragged while the camera was busy, as long as the picture was shown the same way.
+        val waiting = dragged.lastOrNull()
+        if (waiting?.first == camera.orientation) {
+            dragged[dragged.lastIndex] = waiting.copy(second = waiting.second + shift)
+        } else {
+            dragged += camera.orientation to shift
+        }
         if (turnJob?.isActive == true) return
-        turnJob = scope.launch {
-            while (dragged != PictureShift(0f, 0f)) {
-                val shift = dragged
-                dragged = PictureShift(0f, 0f)
-                picturePtz(camera).turn(shift)
-            }
+        turnJob = scope.launch { turnAsDragged(camera) }
+    }
+
+    private suspend fun turnAsDragged(camera: Camera) {
+        while (true) {
+            val (shownAs, shift) = dragged.removeFirstOrNull() ?: return
+            picturePtz(asItIsNow(camera, shownAs)).turn(shift)
         }
     }
 
@@ -175,22 +199,36 @@ class ViewerPtz internal constructor(
             previous?.join()
             _aiming.value = true
             try {
-                picturePtz(camera).turn(-point)
+                picturePtz(asItIsNow(camera, camera.orientation)).turn(-point)
             } finally {
                 _aiming.value = false
             }
+            turnAsDragged(camera)
         }
     }
 
-    private fun picturePtz(camera: Camera) = picturePtzDrag ?: PtzDrag(
-        step = { amount ->
-            var taken = true
-            ptzCommand { taken = useCase.step(camera, amount) }
-            taken
-        },
-        move = { ptzCommand { useCase.move(camera, it) } },
-        stop = { ptzCommand { useCase.stop(camera) } },
-    ).also { picturePtzDrag = it }
+    /** The [camera] at its current address, as a turn can wait for the one before, but with the picture as it was when touched. */
+    private fun asItIsNow(camera: Camera, touchedIn: PictureOrientation) = (shown() ?: camera).copy(orientation = touchedIn)
+
+    /** Turns [camera], which only changes between turns, so that each is stopped where it began. */
+    private inner class PictureTurning(var camera: Camera) {
+        val drag = PtzDrag(
+            step = { amount ->
+                var taken = true
+                ptzCommand { taken = useCase.step(camera, amount) }
+                taken
+            },
+            move = { ptzCommand { useCase.move(camera, it) } },
+            stop = { ptzCommand { useCase.stop(camera) } },
+        )
+    }
+
+    /** Keeps what's been learnt about how [camera] turns for as long as it's the same one, however its picture is shown. */
+    private fun picturePtz(camera: Camera): PtzDrag {
+        val turning = pictureTurning?.takeIf { it.camera.isTurnedAs(camera) } ?: PictureTurning(camera).also { pictureTurning = it }
+        turning.camera = camera
+        return turning.drag
+    }
 
     /** The size of the picture fitted inside [size]. */
     private fun shownPicture(size: IntSize, orientation: PictureOrientation): Pair<Float, Float> {
@@ -201,7 +239,8 @@ class ViewerPtz internal constructor(
 
     @OptIn(DelicateCoroutinesApi::class)
     fun stopMoving() {
-        val camera = shown() ?: return
+        val camera = moving ?: shown() ?: return
+        moving = null
         waitingMove = null
         val previous = ptzJob
         // Runs even while the screen is closing: a camera left moving would keep turning.
@@ -217,6 +256,9 @@ class ViewerPtz internal constructor(
         _ptzFailed.value = catching { command() }.isFailure
     }
 }
+
+/** Whether both are turned at the same address, with the same sign-in, whatever they're called. */
+private fun Camera.isTurnedAs(other: Camera): Boolean = onvif == other.onvif && webPtz == other.webPtz && credentials == other.credentials
 
 private const val DEFAULT_ASPECT = 16f / 9f
 private const val ZOOM_TRIES = 3

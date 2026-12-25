@@ -59,6 +59,7 @@ internal suspend fun serveOnvif(
     still: suspend () -> ByteArray? = { null },
     server: ServerSocket = listenForViewers(DEVICE_CAMERA_ONVIF_PORT),
 ) = coroutineScope {
+    val newcomers = Newcomers(this, REQUEST_TIMEOUT)
     try {
         while (true) {
             val socket = closingOnCancel(server::close) { server.accept() }
@@ -66,10 +67,12 @@ internal suspend fun serveOnvif(
                 socket.close()
                 continue
             }
-            // On the threads that block; one short request each, so they don't pile up.
+            newcomers.add(socket)
+            // On the threads that block. A request holds one while it arrives and while its answer is
+            // sent, not while its recorder waits for the next event.
             launch(Dispatchers.IO) {
                 try {
-                    socket.use { answerOneCall(it, responder, stillSignIn, still) }
+                    socket.use { answerOneCall(it, responder, stillSignIn, still, arrived = { newcomers.remove(socket) }) }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: IOException) {
@@ -77,6 +80,8 @@ internal suspend fun serveOnvif(
                 } catch (e: Exception) {
                     // One odd request mustn't stop the service for every recorder after it.
                     warn("Couldn't answer an ONVIF request", e)
+                } finally {
+                    newcomers.remove(socket)
                 }
             }
         }
@@ -90,9 +95,17 @@ internal suspend fun serveOnvif(
 /**
  * One HTTP request in, one answer out: a SOAP reply to an ONVIF client's POST, or a JPEG to
  * anything that asks for [STILL_PATH] — which is most things that can show a camera at all.
+ *
+ * @param arrived called once the request is one to answer, which can take a while; returns whether
+ * the connection is still there to answer on.
  */
-private suspend fun answerOneCall(socket: Socket, responder: OnvifResponder, stillSignIn: HttpDigest, still: suspend () -> ByteArray?) {
-    socket.soTimeout = REQUEST_TIMEOUT_MS
+private suspend fun answerOneCall(
+    socket: Socket,
+    responder: OnvifResponder,
+    stillSignIn: HttpDigest,
+    still: suspend () -> ByteArray?,
+    arrived: () -> Boolean,
+) {
     // Buffered: unbuffered, reading the head costs one system call per byte.
     val input = BufferedInputStream(socket.getInputStream(), HEAD_BUFFER)
     val head = StringBuilder()
@@ -106,7 +119,10 @@ private suspend fun answerOneCall(socket: Socket, responder: OnvifResponder, sti
     if (path == STILL_PATH) {
         // Signed in before anything else: a still is the camera's picture, and asking for one wakes it.
         when (stillSignIn.check(request.firstOrNull().orEmpty(), AUTHORIZATION.find(head)?.groupValues?.get(1))) {
-            true -> sendStill(socket, still())
+            true -> {
+                if (!arrived()) return
+                sendStill(socket, still())
+            }
             false -> {
                 // Guessing gets slow.
                 delay(REFUSAL_DELAY)
@@ -125,6 +141,7 @@ private suspend fun answerOneCall(socket: Socket, responder: OnvifResponder, sti
         if (got < 0) return
         read += got
     }
+    if (!arrived()) return
     // The address the recorder reached us at is the one to put in what we hand back.
     val host = socket.localAddress.hostAddress ?: return
     val answer = responder.answer(body.decodeToString(), host, path ?: DEVICE_SERVICE_PATH)
@@ -133,11 +150,7 @@ private suspend fun answerOneCall(socket: Socket, responder: OnvifResponder, sti
         "Content-Type: application/soap+xml; charset=utf-8\r\n" +
         "Content-Length: ${payload.size}\r\n" +
         "Connection: close\r\n\r\n"
-    socket.getOutputStream().apply {
-        write(header.encodeToByteArray())
-        write(payload)
-        flush()
-    }
+    socket.send(header, payload)
 }
 
 /**
@@ -322,17 +335,14 @@ private fun InterfaceAddress.sharesNetworkWith(peer: InetAddress): Boolean {
 }
 
 /** Asks for the camera's user name and password, with Digest: what recorders sign stills in with. */
-private fun sendChallenge(socket: Socket, challenge: String) {
+private suspend fun sendChallenge(socket: Socket, challenge: String) {
     val header = "HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: $challenge\r\n" +
         "Content-Length: 0\r\nConnection: close\r\n\r\n"
-    socket.getOutputStream().apply {
-        write(header.encodeToByteArray())
-        flush()
-    }
+    socket.send(header)
 }
 
 /** A JPEG back to whoever asked, or a plain 503 while the camera has nothing to show. */
-private fun sendStill(socket: Socket, jpeg: ByteArray?) {
+private suspend fun sendStill(socket: Socket, jpeg: ByteArray?) {
     val header = if (jpeg == null) {
         "HTTP/1.1 503 No picture\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
     } else {
@@ -340,9 +350,14 @@ private fun sendStill(socket: Socket, jpeg: ByteArray?) {
             // A still is of this moment; nothing should hand out an old one.
             "Cache-Control: no-store\r\nConnection: close\r\n\r\n"
     }
-    socket.getOutputStream().apply {
+    socket.send(header, jpeg)
+}
+
+/** Cancelling closes the connection: whoever asked may never read the answer, and sending it would wait for that. */
+private suspend fun Socket.send(header: String, body: ByteArray? = null) = closingOnCancel(::close) {
+    getOutputStream().apply {
         write(header.encodeToByteArray())
-        if (jpeg != null) write(jpeg)
+        if (body != null) write(body)
         flush()
     }
 }
@@ -379,4 +394,6 @@ internal const val STILL_PATH = "/snapshot.jpg"
 private const val MAX_HEAD = 8 * 1024
 private const val MAX_BODY = 64 * 1024
 private const val MAX_PROBE = 8 * 1024
-private const val REQUEST_TIMEOUT_MS = 10_000
+
+/** How long a whole request may take to arrive: recorders send theirs in one go. */
+private val REQUEST_TIMEOUT = 10.seconds

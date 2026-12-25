@@ -20,9 +20,12 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.time.Duration
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.emptyFlow
@@ -110,6 +113,44 @@ class MotionClipsTest {
     }
 
     @Test
+    fun aClipCancelledAsItEndsIsStillSaved() = runTest(UnconfinedTestDispatcher()) {
+        val wanted = Channel<String>(Channel.CONFLATED)
+        val keeping = launch { clips().keep(camera, wanted) }
+        send(0)
+        wanted.send("event")
+        send(1)
+        recording.onVideo = { keeping.cancel() }
+        send(16)
+        keeping.join()
+        assertEquals(listOf("event" to "clip.mov"), events.attached)
+    }
+
+    @Test
+    fun aClipThatCannotBeStartedIsDiscarded() = runTest(UnconfinedTestDispatcher()) {
+        val wanted = Channel<String>(Channel.CONFLATED)
+        val keeping = launch { clips().keep(camera, wanted) }
+        recording.onVideo = { error("Disk full") }
+        wanted.send("event")
+        send(0)
+        assertTrue(recording.discarded)
+        keeping.cancelAndJoin()
+    }
+
+    @Test
+    fun aClipCancelledAsItStartsIsDiscarded() = runTest(UnconfinedTestDispatcher()) {
+        val wanted = Channel<String>(Channel.CONFLATED)
+        val keeping = launch { clips().keep(camera, wanted) }
+        recording.onVideo = {
+            keeping.cancel()
+            throw CancellationException()
+        }
+        wanted.send("event")
+        send(0)
+        keeping.join()
+        assertTrue(recording.discarded)
+    }
+
+    @Test
     fun aClipOfAnEventRemovedMeanwhileIsDeleted() = runTest(UnconfinedTestDispatcher()) {
         val wanted = Channel<String>(Channel.CONFLATED)
         val keeping = launch { clips().keep(camera, wanted) }
@@ -136,18 +177,28 @@ class MotionClipsTest {
         assertFalse(clips().canKeep(camera.copy(source = StreamSource.Mjpeg("http://cam/x"))))
     }
 
+    /** Like the real one, does nothing for a caller that's been cancelled. */
     private class FakeRecording : Recording {
         val seconds = mutableListOf<Int>()
+        var onVideo: () -> Unit = {}
+        var discarded = false
         override suspend fun addFrame(jpeg: ByteArray, timestamp: Duration) = true
         override suspend fun addVideo(frame: VideoFrame): Boolean {
+            onVideo()
             seconds += (frame.timestamp / 90_000).toInt()
             return true
         }
         override suspend fun addSound(chunk: AudioChunk) = true
         override val hasContent get() = seconds.isNotEmpty()
         override val isFull = false
-        override suspend fun finish() = SavedMedia("clip.mov", MediaLocation.Downloads)
-        override suspend fun discard() = Unit
+        override suspend fun finish(): SavedMedia {
+            currentCoroutineContext().ensureActive()
+            return SavedMedia("clip.mov", MediaLocation.Downloads)
+        }
+        override suspend fun discard() {
+            currentCoroutineContext().ensureActive()
+            discarded = true
+        }
     }
 
     private class FakeMedia(private val recording: Recording, override val isRecordingSupported: Boolean) : MediaRepository {

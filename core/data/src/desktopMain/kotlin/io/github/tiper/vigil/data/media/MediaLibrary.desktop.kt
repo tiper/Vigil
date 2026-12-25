@@ -9,6 +9,7 @@ import java.io.File
 import kotlinx.io.Buffer
 import kotlinx.io.RawSink
 import kotlinx.io.files.Path
+import kotlinx.io.files.SystemTemporaryDirectory
 
 internal actual fun createMediaLibrary(context: PlatformContext, onVideoClosed: () -> Unit, videoSound: VideoSound): MediaLibrary = DesktopMediaLibrary()
 
@@ -45,4 +46,6 @@ private class DesktopMediaLibrary : MediaLibrary {
     override fun createScratch(): Scratch = FileScratch()
 
     override fun freeSpace(): Long = File(home).usableSpace
+
+    override fun scratchSpace(): Long = File(SystemTemporaryDirectory.toString()).usableSpace
 }
