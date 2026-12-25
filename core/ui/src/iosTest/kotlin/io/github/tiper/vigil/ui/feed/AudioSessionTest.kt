@@ -156,6 +156,18 @@ class AudioSessionTest {
         assertNotSame(during, session.stretch)
     }
 
+    /** The queue opened too early never started, and what comes would pile up in it. */
+    @Test
+    fun staysSilentWhenSoundTurnedOnDuringAnInterruptionIsRefusedAfterIt() {
+        notifications.interrupt()
+        session.begin(Sound)
+        session.settle()
+        refused = true
+        notifications.endInterruption(resume = true)
+        session.settle()
+        assertNull(session.stretch)
+    }
+
     /** Camera sound that Talk had turned off, coming back as an alarm stops Talk: it mustn't cut into the alarm. */
     @Test
     fun soundBackFromAnInterruptedTalkWaitsForTheInterruptionsEnd() {

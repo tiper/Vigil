@@ -44,7 +44,7 @@ internal data class AudioSetting(val category: String?, val mode: String?, val o
  *
  * Changes come from the main thread and the background, and take turns on [writes]: audio hardware can
  * take a while to answer, or never does, which mustn't stop the app. [write] runs there too, given
- * `null` to give the session up, and says whether the system did it.
+ * `null` to give the session up, and says whether the system activated it or gave it up.
  *
  * The system can take the session away, for a call, an alarm or Siri. It's set again once that's over, if
  * the system says that sound should resume, when the user comes back to Vigil, or when something new
@@ -125,7 +125,7 @@ internal class AudioSession(
     private fun resume() {
         if (uses.isEmpty() && !soundWaits) return
         soundWaits = false
-        if (write(setting()) && uses.isNotEmpty()) stretch = Any()
+        stretch = if (write(setting()) && uses.isNotEmpty()) Any() else null
     }
 
     // Playback plays with the ringer switch on silent too, as a video app would. A picture alone leaves
