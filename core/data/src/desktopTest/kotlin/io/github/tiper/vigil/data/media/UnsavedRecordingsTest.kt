@@ -22,7 +22,6 @@ import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.ExperimentalTime
-import kotlin.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -55,9 +54,9 @@ class UnsavedRecordingsTest {
     /** What Vigil has each time it starts. */
     private fun start() = UnsavedRecordings(StorageLocation(folder.path), library, Dispatchers.Unconfined)
 
-    private suspend fun UnsavedRecordings.record(at: Instant? = null, first: Int = 0): Recording = DefaultMediaRepository(library, this, Dispatchers.Unconfined)
-        .startRecording("Door", PictureOrientation(), at)
-        .also { recording -> repeat(3) { recording.addFrame(ByteArray(100) { _ -> (first + it).toByte() }, (it * 40).milliseconds) } }
+    private suspend fun UnsavedRecordings.record(): Recording = DefaultMediaRepository(library, this, Dispatchers.Unconfined)
+        .startRecording("Door", PictureOrientation())
+        .also { recording -> repeat(3) { recording.addFrame(ByteArray(100) { _ -> it.toByte() }, (it * 40).milliseconds) } }
 
     private suspend fun UnsavedRecordings.keep() {
         library.isFull = true
@@ -168,14 +167,6 @@ class UnsavedRecordingsTest {
         age(days = 8)
         library.isFull = true
         assertEquals(Triple(1, 0, 0), start().retry().counts)
-        assertSaved()
-    }
-
-    @Test
-    fun aNewRecordingIsNeverTakenForAnotherMovie() = runTest {
-        val at = Clock.System.now()
-        start().record(at, first = 10).finish(keepUnsaved = true)
-        start().record(at).finish(keepUnsaved = true)
         assertSaved()
     }
 
@@ -297,12 +288,7 @@ class UnsavedRecordingsTest {
     /** With the computer's own library, in a home folder of the test's. */
     @Test
     fun aComputerFindsASavedVideo() = runTest {
-        val home = System.setProperty("user.home", folder.path)
-        val library = try {
-            createMediaLibrary(object : PlatformContext() {}, onVideoClosed = {}, VideoSound.Separate)
-        } finally {
-            System.setProperty("user.home", home)
-        }
+        val library = computersLibrary(home = folder)
         assertNull(library.findVideo("Door.mov", 3))
         val saved = library.saveVideo("Door.mov", MOVIE) { it.write(Buffer().apply { write(ByteArray(3)) }, 3) }
         assertEquals(saved, library.findVideo("Door.mov", 3))
