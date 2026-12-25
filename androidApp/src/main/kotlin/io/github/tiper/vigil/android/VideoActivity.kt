@@ -20,6 +20,8 @@ import kotlinx.coroutines.launch
  */
 class VideoActivity : ComponentActivity() {
 
+    private val appLock get() = (application as VigilApplication).graph.appLock
+
     override fun onCreate(savedInstanceState: Bundle?) {
         // Light icons, over black whatever the phone's theme.
         enableEdgeToEdge(SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT))
@@ -33,9 +35,9 @@ class VideoActivity : ComponentActivity() {
     /** Keeps the video out of the app switcher: always from Android 13 on, and before that while the app lock is on. */
     private fun hidePreview() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) return setRecentsScreenshotEnabled(false)
-        // Older Android has only this, which stops screenshots of the video too, so it's only for when the lock is on.
         lifecycleScope.launch {
-            if ((application as VigilApplication).graph.appLock.isEnabled.first()) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            // Older Android has only this, which stops screenshots of the video too.
+            if (appLock.isEnabled.first()) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }
     }
 
@@ -46,7 +48,7 @@ class VideoActivity : ComponentActivity() {
 
     override fun onPause() {
         super.onPause()
-        (application as VigilApplication).graph.appLock.onCovered()
+        appLock.onCovered()
     }
 
     override fun onStop() {
