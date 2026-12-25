@@ -1,6 +1,7 @@
 package io.github.tiper.vigil.domain.footage
 
 import io.github.tiper.vigil.domain.FakeCameraRepository
+import io.github.tiper.vigil.domain.diagnostics.Diagnostics
 import io.github.tiper.vigil.domain.model.AudioChunk
 import io.github.tiper.vigil.domain.model.BackgroundRecording
 import io.github.tiper.vigil.domain.model.Camera
@@ -263,6 +264,64 @@ class FootageRecorderTest {
         assertEquals(emptyList(), footage.tapes, "nothing to delete, so nothing is recorded")
     }
 
+    @Test
+    fun footageThatCannotBeDeletedMakesWayForTheNextOldest() = runTest {
+        val old = FootageSegment(camera.id, epoch - 1_000.seconds, 120.seconds, 900_000_000)
+        val stuck = FootageSegment(camera.id, epoch - 2_000.seconds, 120.seconds, 900_000_000)
+        footage.segments.value = listOf(stuck, old)
+        footage.stuck = stuck
+        footage.free = 100_000_000
+        recorder(RecordingMode.Always)
+        send(0)
+        assertEquals(listOf(old), footage.deleted)
+        assertEquals(1, footage.tapes.size)
+
+        send(120)
+        assertEquals(2, footage.tapes.size, "nor does it interrupt what's recorded next")
+    }
+
+    /** The camera went offline in the middle of a segment, which stays open until it's back. */
+    @Test
+    fun aSegmentLeftOpenMakesWayForTheNextOldest() = runTest {
+        val old = FootageSegment(camera.id, epoch - 1_000.seconds, 120.seconds, 900_000_000)
+        val open = FootageSegment(CameraId("offline"), epoch - 2_000.seconds, 60.seconds, 900_000_000)
+        footage.segments.value = listOf(open, old)
+        footage.open = open
+        footage.free = 100_000_000
+        recorder(RecordingMode.Always)
+        send(0)
+        assertEquals(listOf(old), footage.deleted)
+        assertEquals(1, footage.tapes.size)
+    }
+
+    @Test
+    fun footageThatCannotBeDeletedIsLeftOutOfTheLimit() = runTest {
+        val old = FootageSegment(camera.id, epoch - 1_000.seconds, 120.seconds, 900_000_000)
+        val stuck = FootageSegment(camera.id, epoch - 2_000.seconds, 120.seconds, 900_000_000)
+        footage.segments.value = listOf(stuck, old)
+        footage.stuck = stuck
+        settings.settings.update { it.copy(retention = FootageRetention(maxGigabytes = 1)) }
+        recorder(RecordingMode.Always)
+        send(0)
+        send(120)
+        assertEquals(2, footage.tapes.size, "recording goes on")
+        assertEquals(listOf(stuck, old), footage.segments.value, "what can't be deleted doesn't cost the rest")
+    }
+
+    @Test
+    fun footageThatCannotBeDeletedIsNotedOnce() = runTest {
+        fun noted() = Diagnostics.recent.count { "footage PROBLEM" in it }
+        val before = noted()
+        val stuck = FootageSegment(camera.id, epoch - 1_000.seconds, 120.seconds, 1_900_000_000)
+        footage.segments.value = listOf(stuck)
+        footage.stuck = stuck
+        settings.settings.update { it.copy(retention = FootageRetention(maxGigabytes = 1)) }
+        recorder(RecordingMode.Always)
+        send(0)
+        send(120)
+        assertEquals(before + 1, noted())
+    }
+
     private fun FakeFootage.seconds() = tapes.flatMap { tape -> tape.items.map { (tape.start + it.at - epoch).inWholeSeconds.toInt() } }
 
     @Test
@@ -302,13 +361,23 @@ class FootageRecorderTest {
         val deleted = mutableListOf<FootageSegment>()
         var free = Long.MAX_VALUE
 
+        /** One that can't be deleted. */
+        var stuck: FootageSegment? = null
+
+        /** One still being recorded, which is passed over. */
+        var open: FootageSegment? = null
+
         override val isSupported = true
         override val background = BackgroundRecording.WhileRunning
         override fun observeSegments(): Flow<List<FootageSegment>> = segments
         override suspend fun record(cameraId: CameraId, start: Instant): FootageWriter = Tape(start).also { tapes += it }
         override fun read(segment: FootageSegment, from: Duration): Flow<FootageItem> = emptyFlow()
         override suspend fun delete(segments: List<FootageSegment>) {
-            deleted += segments
+            val gone = segments - setOfNotNull(stuck, open)
+            deleted += gone
+            if (free != Long.MAX_VALUE) free += gone.sumOf { it.bytes }
+            this.segments.update { it - gone.toSet() }
+            check(stuck !in segments) { "In use" }
         }
 
         override suspend fun deleteAll(cameraId: CameraId) = Unit

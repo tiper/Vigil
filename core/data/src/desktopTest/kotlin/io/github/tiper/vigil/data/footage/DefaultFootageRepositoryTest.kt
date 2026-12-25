@@ -12,6 +12,7 @@ import java.nio.file.Files
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -21,6 +22,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
+import kotlinx.io.IOException
 import kotlinx.io.RawSink
 
 @OptIn(ExperimentalTime::class)
@@ -164,6 +166,25 @@ class DefaultFootageRepositoryTest {
         footage.deleteAll(camera)
         assertEquals(emptyList(), footage.observeSegments().first())
         assertTrue(root.resolve("footage").list().orEmpty().isEmpty(), "the camera's folder goes with its last segment")
+    }
+
+    @Test
+    fun oneThatCannotBeDeletedStaysListedUntilItCanAndHoldsUpNoOther() = runTest {
+        val footage = repository()
+        repeat(3) { footage.record(camera, start + (it * 10).seconds).apply { add(frame(0)); close() } }
+        // A folder with something in it can't be deleted, on any system.
+        val stuck = root.walk().single { it.name.startsWith("1800000000000") }
+        assertTrue(stuck.delete() && stuck.resolve("in use").mkdirs())
+
+        repeat(2) {
+            assertFailsWith<IOException> { footage.delete(footage.observeSegments().first()) }
+            assertEquals(listOf(start), footage.observeSegments().first().map { it.start })
+            assertEquals(listOf(stuck.name), stuck.parentFile.list()!!.toList())
+        }
+
+        stuck.resolve("in use").delete()
+        footage.deleteAll(camera)
+        assertEquals(emptyList(), footage.observeSegments().first())
     }
 
     @Test

@@ -32,7 +32,7 @@ interface FootageRepository {
      */
     fun read(segment: FootageSegment, from: Duration = Duration.ZERO): Flow<FootageItem>
 
-    /** Deletes [segments], except any still being recorded. */
+    /** Deletes [segments], except any still being recorded. Fails if any can't be deleted, once the others are; those stay listed. */
     suspend fun delete(segments: List<FootageSegment>)
 
     /** Deletes everything kept of [cameraId]. */

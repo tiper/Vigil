@@ -4,6 +4,7 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import io.github.tiper.vigil.domain.catching
+import io.github.tiper.vigil.domain.diagnostics.Diagnostics
 import io.github.tiper.vigil.domain.model.AudioChunk
 import io.github.tiper.vigil.domain.model.Camera
 import io.github.tiper.vigil.domain.model.CameraFeed
@@ -76,6 +77,7 @@ class FootageRecorder(
 
     private var job: Job? = null
     private val pruning = Mutex()
+    private var undeletedNoted = false
 
     /** Starts recording for as long as [allowed]; calling it again does nothing. */
     fun start(scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default), allowed: Flow<Boolean> = flowOf(true)) {
@@ -241,9 +243,22 @@ class FootageRecorder(
 
     private suspend fun prune() = pruning.withLock {
         val retention = settings.observeViewSettings().first().retention
-        val shortBy = (MIN_FREE_BYTES - footage.freeSpace()).coerceAtLeast(0)
-        val expired = retention.expired(footage.observeSegments().first(), now(), shortBy)
-        if (expired.isNotEmpty()) footage.delete(expired)
+        var segments = footage.observeSegments().first()
+        while (true) {
+            val shortBy = (MIN_FREE_BYTES - footage.freeSpace()).coerceAtLeast(0)
+            val expired = retention.expired(segments, now(), shortBy).ifEmpty { return@withLock }
+            catching { footage.delete(expired) }.onFailure(::noteUndeleted)
+            if (footage.observeSegments().first().none(expired::contains)) return@withLock
+            // What can't be deleted, or is still open as its camera went offline, doesn't stop recording. It's left out of the limit, but on a nearly full disk the next oldest goes instead.
+            segments -= expired.toSet()
+        }
+    }
+
+    /** Only the first: what can't be deleted is tried again after every segment, and would fill the log. */
+    private fun noteUndeleted(error: Throwable) {
+        if (undeletedNoted) return
+        undeletedNoted = true
+        Diagnostics.problem(error, "footage")
     }
 
     internal companion object {
