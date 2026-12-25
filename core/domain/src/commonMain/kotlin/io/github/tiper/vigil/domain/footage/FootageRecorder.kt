@@ -244,12 +244,13 @@ class FootageRecorder(
     private suspend fun prune() = pruning.withLock {
         val retention = settings.observeViewSettings().first().retention
         var segments = footage.observeSegments().first()
-        do {
+        while (true) {
             val shortBy = (MIN_FREE_BYTES - footage.freeSpace()).coerceAtLeast(0)
-            val expired = retention.expired(segments, now(), shortBy)
+            val expired = retention.expired(segments, now(), shortBy).ifEmpty { return@withLock }
+            catching { footage.delete(expired) }.onSuccess { return@withLock }.onFailure(::noteUndeleted)
             // What can't be deleted doesn't stop recording. It's left out of the limit, but on a nearly full disk the next oldest goes instead.
             segments -= expired.toSet()
-        } while (expired.isNotEmpty() && catching { footage.delete(expired) }.onFailure(::noteUndeleted).isFailure)
+        }
     }
 
     /** Only the first: what can't be deleted is tried again after every segment, and would fill the log. */
