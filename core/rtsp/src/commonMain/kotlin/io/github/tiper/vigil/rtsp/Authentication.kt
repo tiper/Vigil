@@ -37,14 +37,16 @@ internal fun interface Authenticator {
         /** `null` for a challenge Vigil can't sign as asked: anything else is refused like a wrong password. */
         private fun digest(challenge: String, username: String, password: String, newCnonce: () -> String): Authenticator? {
             val fields = parameters(challenge.substringAfter(' '))
-            if (!signable(fields)) return null
             val algorithm = fields["algorithm"].orEmpty().ifEmpty { MD5 }
             val perSession = algorithm.uppercase().endsWith(SESSION)
             val hash = hashFor(algorithm) ?: return null
             val realm = fields["realm"].orEmpty()
             val nonce = fields["nonce"].orEmpty()
             val opaque = fields["opaque"]
-            val qop = protections(fields)?.let { AUTH }
+            val offered = protections(fields)
+            // Signing the body too (`auth-int`) isn't done, and a camera that asks for a protection turns down an answer without one.
+            if (offered != null && AUTH !in offered) return null
+            val qop = offered?.let { AUTH }
             // The count tells requests apart, so one will do for them all, as "-sess" needs.
             val cnonce = newCnonce()
             val ha1 = hash("$username:$realm:$password").let { if (perSession) hash("$it:$nonce:$cnonce") else it }
@@ -68,15 +70,6 @@ internal fun interface Authenticator {
                 }
             }
         }
-
-        /**
-         * Whether Vigil has the algorithm a Digest challenge's [fields] ask for, and the protection:
-         * `auth` alone, as signing the body too (`auth-int`) isn't done, and a camera that asks for a
-         * protection turns down an answer without one.
-         */
-        private fun signable(fields: Map<String, String>): Boolean =
-            hashFor(fields["algorithm"].orEmpty().ifEmpty { MD5 }) != null &&
-                protections(fields)?.contains(AUTH) != false
 
         /** The protections a Digest challenge offers; `null` when it names none, as some write with `qop=""`. */
         private fun protections(fields: Map<String, String>): List<String>? =
