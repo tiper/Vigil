@@ -31,14 +31,14 @@ internal class AuthenticatedHttpClients(private val client: HttpClient) {
 }
 
 /**
- * Answers a camera that asks for a sign-in, once: a second try with the same password can lock the
- * account. Ktor's own `Auth` goes by the order the camera lists its challenges in, and tries Basic
- * after a refused Digest even where the camera never offered it, which shows the password to anyone
- * on the network.
+ * Answers a camera that asks for a sign-in, and leaves it at that if it's refused: more tries with
+ * the same password can lock the account. Ktor's own `Auth` goes by the order the camera lists its
+ * challenges in, and tries Basic after a refused Digest even where the camera never offered it,
+ * which shows the password to anyone on the network.
  */
 private fun signIn(credentials: Credentials) = createClientPlugin("CameraSignIn") {
     on(Send) { request ->
-        // A redirect copies the request before it, whose sign-in was for another address.
+        // A redirect copies the request before it, whose sign-in was for another path.
         request.headers.remove(HttpHeaders.Authorization)
         val call = proceed(request)
         if (call.response.status != HttpStatusCode.Unauthorized) return@on call

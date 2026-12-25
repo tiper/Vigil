@@ -119,7 +119,7 @@ class CameraHttpDataSourceTest {
     }
 
     @Test
-    fun signsInAgainWhereACameraSendsItElsewhere() = runTest {
+    fun signsInAgainAfterARedirect() = runTest {
         val seen = mutableListOf<Pair<String, String?>>()
         val camera = http { request ->
             val signedFor = request.headers[HttpHeaders.Authorization]?.substringAfter("uri=\"")?.substringBefore('"')
