@@ -31,7 +31,6 @@ kotlin {
             implementation(libs.kotlinx.io.core)
             implementation(libs.kotlinx.datetime)
             implementation(libs.ktor.client.core)
-            implementation(libs.ktor.client.auth)
             implementation(libs.xmlutil.core)
         }
         named("socketMain").dependencies {
