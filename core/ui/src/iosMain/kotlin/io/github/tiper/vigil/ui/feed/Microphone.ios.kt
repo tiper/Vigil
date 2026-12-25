@@ -6,6 +6,7 @@ import io.github.tiper.vigil.domain.model.SPEAKER_CLIP
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.usePinned
+import kotlinx.coroutines.flow.Flow
 import platform.AVFAudio.AVAudioRecorder
 import platform.AVFAudio.AVAudioSession
 import platform.AVFAudio.AVAudioSessionRecordPermissionGranted
@@ -52,6 +53,8 @@ private object IosMicrophone : Microphone {
     override fun openSettings() {
         UIApplication.sharedApplication.openURL(NSURL(string = UIApplicationOpenSettingsURLString), emptyMap<Any?, Any>(), null)
     }
+
+    override val interruptions: Flow<Unit> get() = AudioSession.shared.interruptions
 
     override fun start(): Boolean = starting.start(::record)
 

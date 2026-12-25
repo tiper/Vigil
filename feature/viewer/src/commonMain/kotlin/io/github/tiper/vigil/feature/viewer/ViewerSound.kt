@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -173,6 +174,16 @@ internal class Talking(
         if (recording) stop(send = true) else start()
     }
 
+    /**
+     * Stops when the system takes the microphone away, for a call say. That isn't letting go, so nothing is
+     * sent, Talk doesn't start again by itself, and the user is told.
+     */
+    suspend fun stopWhenInterrupted() = microphone.interruptions.collect {
+        if (!recording) return@collect
+        stop(send = false)
+        talk.microphoneFailed()
+    }
+
     /** How many Talk buttons are on screen: turning the phone brings one before the last goes. */
     private var buttons = 0
 
@@ -205,6 +216,7 @@ internal fun rememberTalking(talk: ViewerTalk, chrome: ChromeState, microphone: 
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val talking = remember(talk, microphone, chrome) { Talking(talk, microphone, chrome, haptics, scope) }
+    LaunchedEffect(talking) { talking.stopWhenInterrupted() }
     // Leaving the screen or the app sends nothing. By the lifecycle, which says so before navigation takes the
     // button away, which looks like letting go.
     LifecycleStartEffect(talking) { onStopOrDispose { talking.stop(send = false) } }
