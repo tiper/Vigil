@@ -59,7 +59,11 @@ internal class DefaultDeviceCameraRepository(
     /** The password in use while the device won't open the one it has, and never written over that one. */
     private var standIn: String? = null
 
-    /** The password known to be in the secrets, which isn't written again. */
+    /**
+     * The password this run has written to the secrets, which isn't written again. One read from them isn't
+     * counted: written once more, it moves to where the secrets go now, as from the files to a keyring that's
+     * come within reach on a computer.
+     */
     private var keptPassword: String? = null
     private val current = MutableStateFlow<DeviceCameraStatus>(DeviceCameraStatus.Off)
 
@@ -112,7 +116,7 @@ internal class DefaultDeviceCameraRepository(
             store.read(KEY)?.let { runCatching { json.decodeFromString<Entity>(it) }.getOrNull() } to readPassword()
         }
         val password = when (kept) {
-            is Secret.Found -> kept.value.also { keptPassword = it }
+            is Secret.Found -> kept.value
             Secret.Missing -> password()
             Secret.Unreadable -> standIn()
         }
@@ -153,7 +157,6 @@ internal class DefaultDeviceCameraRepository(
     private suspend fun withKeptPassword(settings: DeviceCameraSettings): DeviceCameraSettings {
         if (settings.credentials.password != standIn) return settings
         val kept = withContext(ioDispatcher) { secrets.read(PASSWORD) } ?: return settings
-        keptPassword = kept
         return settings.copy(credentials = settings.credentials.copy(password = kept)).also { cache.value = it }
     }
 
