@@ -1094,7 +1094,7 @@ class CameraEditorViewModelTest {
         assertEquals(mapOf(cameras.cameras.value.single().id to RecordingMode.Always), settings.state.value.recording)
     }
 
-    /** Stored, but not its recording: the editor still has it when the address of another one is typed. */
+    /** Stored, but not its recording. The other is at the same host, on another port, as behind a router. */
     @Test
     fun anotherCameraFoundAfterOneWasHalfSavedDoesntReplaceIt() = runTest {
         val editor = foundCamera()
@@ -1106,9 +1106,10 @@ class CameraEditorViewModelTest {
 
         settings.failing = false
         editor.findAnother()
-        editor.updateForm { it.copy(name = "Garden", address = "192.168.1.21") }
+        editor.updateForm { it.copy(name = "Garden", port = "8080") }
         editor.detect()
         advanceUntilIdle()
+        assertTrue(editor.state.value.isFound)
         editor.save()
         advanceUntilIdle()
         assertEquals(listOf("Door", "Garden"), cameras.cameras.value.map { it.name })
