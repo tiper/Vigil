@@ -28,8 +28,9 @@ interface FootageRepository {
 
     /**
      * What's in [segment], in order, starting where playing can start at or before [from]. Ends
-     * with the segment, or with what's been recorded of it so far. One that was deleted, or
-     * isn't footage this version reads, has nothing in it; one whose file can't be opened or read fails.
+     * with the segment, or with what's been recorded of it so far. One that was deleted has
+     * nothing in it. One whose file can't be opened, or isn't footage this version reads, fails,
+     * and one that's damaged or lost its end does once what's before that has been given.
      */
     fun read(segment: FootageSegment, from: Duration = Duration.ZERO): Flow<FootageItem>
 

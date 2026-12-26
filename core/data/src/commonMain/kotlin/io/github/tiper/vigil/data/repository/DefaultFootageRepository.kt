@@ -24,14 +24,17 @@ import kotlin.time.Instant
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.io.Buffer
+import kotlinx.io.IOException
 import kotlinx.io.Source
 import kotlinx.io.buffered
 import kotlinx.io.files.Path
@@ -97,11 +100,19 @@ internal class DefaultFootageRepository(
         }
         // Opened under the lock, or the file could be deleted or renamed once it's looked up. Once open, that doesn't matter.
         lock.withLock { files[segment.key]?.let { SystemFileSystem.source(it).buffered() } }?.use { source ->
-            if (!FootageFile.readHeader(source)) return@flow
+            if (!FootageFile.readHeader(source)) throw IOException("Not footage this version reads")
             source.skip(offset - FootageFile.HEADER_BYTES)
-            while (true) emit(FootageFile.read(source) ?: break)
+            var last: FootageItem? = null
+            while (true) last = (FootageFile.read(source) ?: break).also { emit(it) }
+            // A segment lasts until its last piece, even once a crash cut it short: ending before that, it lost some.
+            if (last == null || last.at.inWholeMilliseconds < segment.duration.inWholeMilliseconds) throw IOException("Damaged or cut short")
         }
-    }.flowOn(io)
+    }
+        // A failure thrown across flowOn stops whoever collects at once, losing what was read before it: it goes in line instead.
+        .map { Result.success(it) }
+        .catch { emit(Result.failure(it)) }
+        .flowOn(io)
+        .map { it.getOrThrow() }
 
     /** Scanned outside [lock]: a long segment takes a while, and recorders mustn't wait for it. */
     private suspend fun starts(key: Key): List<FootageFile.Start> {

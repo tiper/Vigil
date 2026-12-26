@@ -106,7 +106,8 @@ class DeleteFootageUseCase(private val footage: FootageRepository, private val u
 
 /**
  * Saves a stretch of footage as a movie among the user's videos, where other apps can play and
- * share it, and reports it through [RecordingResults]. Cancelling leaves nothing behind.
+ * share it, and reports it through [RecordingResults]. A segment that fails to read is left
+ * out from there on, and the result says so. Cancelling leaves nothing behind.
  */
 @OptIn(ExperimentalTime::class)
 @Inject
@@ -119,6 +120,7 @@ class ExportFootageUseCase(
         val until = from + length
         var recording: Recording? = null
         var saved = false
+        var incomplete = false
         try {
             val result = catching {
                 var first = from
@@ -128,6 +130,10 @@ class ExportFootageUseCase(
                     if (segment.end <= from) continue
                     if (segment.start >= until || !more) break
                     footage.read(segment, (from - segment.start).coerceAtLeast(Duration.ZERO))
+                        .catch {
+                            Diagnostics.problem(it, "footage")
+                            incomplete = true
+                        }
                         .takeWhile { item ->
                             val time = segment.start + item.at
                             if (time >= until) return@takeWhile false.also { more = false }
@@ -147,7 +153,7 @@ class ExportFootageUseCase(
                         .collect()
                 }
                 val open = recording?.takeIf { it.hasContent } ?: return@catching RecordingResult.Failed
-                RecordingResult.Saved(open.finish(), storageFull = open.isFull).also { saved = true }
+                RecordingResult.Saved(open.finish(), storageFull = open.isFull, incomplete = incomplete).also { saved = true }
             }
             results.report(result.getOrDefault(RecordingResult.Failed))
         } finally {
