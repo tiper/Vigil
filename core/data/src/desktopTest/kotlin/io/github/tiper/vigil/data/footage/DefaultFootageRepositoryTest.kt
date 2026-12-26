@@ -23,9 +23,11 @@ import kotlin.time.Instant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlinx.io.IOException
 import kotlinx.io.RawSink
 import org.junit.Assume.assumeFalse
@@ -222,6 +224,24 @@ class DefaultFootageRepositoryTest {
         val damaged = readDamaged { it.apply { fill(-1, lastPiece, lastPiece + 20) } }
         val cutShort = readDamaged { it.copyOf(it.size - 3) }
         for (read in listOf(damaged, cutShort)) assertEquals(listOf(listOf(0, 2_000), listOf(2_000), listOf(2_000)), read)
+    }
+
+    @Test
+    fun whoeverIsSlowStillGetsAllThereIsBeforeItFails() = runTest {
+        val footage = DefaultFootageRepository(StorageLocation(root.path), Library, Dispatchers.IO)
+        footage.record(camera, start).apply { listOf(0, 1_000, 2_000, 3_000, 4_000).forEach { add(frame(it)) }; close() }
+        val segment = footage.observeSegments().first().single()
+        root.walk().single { it.isFile }.run { writeBytes(readBytes().run { copyOf(size - 3) }) }
+
+        val read = mutableListOf<Int>()
+        assertFailsWith<IOException> {
+            footage.read(segment).collect {
+                // Really waits, unlike a delay in the test's own time, so the rest is read and fails meanwhile.
+                withContext(Dispatchers.Default) { delay(50.milliseconds) }
+                read += it.at.inWholeMilliseconds.toInt()
+            }
+        }
+        assertEquals(listOf(0, 1_000, 2_000, 3_000), read)
     }
 
     @Test
