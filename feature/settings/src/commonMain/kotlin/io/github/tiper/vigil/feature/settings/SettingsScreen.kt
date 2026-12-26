@@ -20,7 +20,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -87,6 +89,7 @@ import io.github.tiper.vigil.ui.window.clearOfBanner
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.getPluralString
+import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
@@ -105,8 +108,13 @@ fun SettingsScreen(
     val notSaved = stringResource(Res.string.camera_list_not_saved)
     val notAList = stringResource(Res.string.camera_list_invalid)
     val notImported = stringResource(Res.string.cameras_not_imported)
-    val settingNotSaved = stringResource(Res.string.setting_not_saved)
-    LaunchedEffect(viewModel) { viewModel.notSaved.collectLatest { snackbar.showSnackbar(settingNotSaved) } }
+    val haptics = LocalHapticFeedback.current
+    LaunchedEffect(viewModel) {
+        viewModel.notSaved.collectLatest {
+            haptics.performHapticFeedback(HapticFeedbackType.Reject)
+            snackbar.showSnackbar(getString(Res.string.setting_not_saved))
+        }
+    }
     val save = rememberSaveTextFile { ok -> scope.launch { snackbar.showSnackbar(if (ok) saved else notSaved) } }
     val open = rememberOpenTextFile { text ->
         if (text == null) return@rememberOpenTextFile

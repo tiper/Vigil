@@ -76,12 +76,22 @@ class DeviceCameraViewModelTest {
             { viewModel.nightMono(true) },
             { viewModel.comeBack(true) },
             { viewModel.makerListChecked(true) },
+            { viewModel.interruptionSeen() },
             { viewModel.newPassword() },
         )
         changes.forEach { change ->
             change()
             assertNotNull(withTimeoutOrNull(1.seconds) { viewModel.notSaved.first() })
         }
+        assertEquals(DeviceCameraSettings(), camera.settings.value)
+    }
+
+    @Test
+    fun aSignInThatCannotBeSavedSaysItCannotBeUsedOnly() = runTest {
+        camera.failing = true
+        viewModel.signIn("garden", "another-password")
+        assertTrue(viewModel.invalidSignIn.value)
+        assertNull(withTimeoutOrNull(1.seconds) { viewModel.notSaved.first() })
         assertEquals(DeviceCameraSettings(), camera.settings.value)
     }
 

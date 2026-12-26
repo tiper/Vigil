@@ -57,6 +57,9 @@ internal class DefaultDeviceCameraRepository(
 
     /** The password in use while the device won't open the one it has, and never written over that one. */
     private var standIn: String? = null
+
+    /** The password known to be in the secrets, which isn't written again. */
+    private var keptPassword: String? = null
     private val current = MutableStateFlow<DeviceCameraStatus>(DeviceCameraStatus.Off)
 
     override val status: StateFlow<DeviceCameraStatus> get() = current
@@ -108,7 +111,7 @@ internal class DefaultDeviceCameraRepository(
             store.read(KEY)?.let { runCatching { json.decodeFromString<Entity>(it) }.getOrNull() } to readPassword()
         }
         val password = when (kept) {
-            is Secret.Found -> kept.value
+            is Secret.Found -> kept.value.also { keptPassword = it }
             Secret.Missing -> password()
             Secret.Unreadable -> standIn()
         }
@@ -149,13 +152,12 @@ internal class DefaultDeviceCameraRepository(
     private suspend fun withKeptPassword(settings: DeviceCameraSettings): DeviceCameraSettings {
         if (settings.credentials.password != standIn) return settings
         val kept = withContext(ioDispatcher) { secrets.read(PASSWORD) } ?: return settings
+        keptPassword = kept
         return settings.copy(credentials = settings.credentials.copy(password = kept)).also { cache.value = it }
     }
 
     private suspend fun write(settings: DeviceCameraSettings) {
         withContext(ioDispatcher) {
-            val password = settings.credentials.password
-            if (password != standIn) secrets.write(PASSWORD, password)
             store.write(
                 KEY,
                 json.encodeToString(
@@ -177,6 +179,18 @@ internal class DefaultDeviceCameraRepository(
                     ),
                 ),
             )
+        }
+        // After the file, so that a file that can't be written leaves the password as it was too.
+        val password = settings.credentials.password
+        if (password != standIn && password != keptPassword) {
+            try {
+                withContext(ioDispatcher) { secrets.write(PASSWORD, password) }
+            } catch (e: Exception) {
+                // The rest is in the file: shown with the password still kept, as the next start reads them.
+                cache.value?.let { cache.value = settings.copy(credentials = settings.credentials.copy(password = it.credentials.password)) }
+                throw e
+            }
+            keptPassword = password
         }
         cache.value = settings
     }

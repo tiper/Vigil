@@ -48,8 +48,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onVisibilityChanged
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -163,6 +165,7 @@ import io.github.tiper.vigil.ui.window.clearOfBanner
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -177,8 +180,13 @@ fun DeviceCameraScreen(onBack: () -> Unit, viewModel: DeviceCameraViewModel = me
     var microphoneRefused by remember { mutableStateOf(false) }
 
     val snackbar = remember { SnackbarHostState() }
-    val notSaved = stringResource(Res.string.setting_not_saved)
-    LaunchedEffect(viewModel) { viewModel.notSaved.collectLatest { snackbar.showSnackbar(notSaved) } }
+    val haptics = LocalHapticFeedback.current
+    LaunchedEffect(viewModel) {
+        viewModel.notSaved.collectLatest {
+            haptics.performHapticFeedback(HapticFeedbackType.Reject)
+            snackbar.showSnackbar(getString(Res.string.setting_not_saved))
+        }
+    }
 
     val scroll = rememberScrollState()
     Scaffold(
