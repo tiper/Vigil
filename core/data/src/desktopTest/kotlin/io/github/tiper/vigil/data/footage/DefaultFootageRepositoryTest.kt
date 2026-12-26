@@ -28,6 +28,7 @@ import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
 import kotlinx.io.IOException
 import kotlinx.io.RawSink
+import org.junit.Assume.assumeFalse
 
 @OptIn(ExperimentalTime::class)
 class DefaultFootageRepositoryTest {
@@ -169,6 +170,7 @@ class DefaultFootageRepositoryTest {
 
     @Test
     fun oneDeletedWhileItIsBeingOpenedIsPassedOver() = runTest {
+        assumeFalse("Windows doesn't delete an open file", System.getProperty("os.name").startsWith("Windows"))
         val footage = DefaultFootageRepository(StorageLocation(root.path), Library, Dispatchers.IO)
         // Now and then the file goes just between being looked up and being opened.
         repeat(300) { index ->
