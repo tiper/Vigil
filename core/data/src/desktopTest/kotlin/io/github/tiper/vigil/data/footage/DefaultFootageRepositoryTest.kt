@@ -191,6 +191,39 @@ class DefaultFootageRepositoryTest {
         assertFailsWith<IOException> { footage.read(segment).toList() }
     }
 
+    /** What's read, from the start and from a moment further in, of a segment whose file [damage] changed. */
+    private suspend fun readDamaged(damage: (ByteArray) -> ByteArray): List<Result<List<Int>>> {
+        val footage = repository()
+        footage.record(camera, start).apply { listOf(0, 2_000, 4_000).forEach { add(frame(it)) }; close() }
+        val segment = footage.observeSegments().first().single()
+        root.walk().single { it.isFile }.run { writeBytes(damage(readBytes())) }
+        return listOf(0.seconds, 4.seconds)
+            .map { from -> runCatching { footage.read(segment, from).toList().map { it.at.inWholeMilliseconds.toInt() } } }
+            .also { footage.deleteAll(camera) }
+    }
+
+    @Test
+    fun oneWithNothingLeftToReadFailsToRead() = runTest {
+        val damages = mapOf<String, (ByteArray) -> ByteArray>(
+            "empty" to { ByteArray(0) },
+            "a damaged header" to { it.apply { set(0, 0) } },
+            "another version" to { it.apply { set(4, 99) } },
+            "only a header" to { it.copyOf(5) },
+            "a damaged first piece" to { it.apply { fill(-1, 5, 20) } },
+        )
+        for ((name, damage) in damages) {
+            readDamaged(damage).forEach { assertTrue(it.exceptionOrNull() is IOException, "$name: $it") }
+        }
+    }
+
+    @Test
+    fun oneDamagedOrCutShortFurtherInIsReadUpToThere() = runTest {
+        val pieceBytes = 122
+        val damaged = readDamaged { it.apply { fill(-1, 5 + 2 * pieceBytes, 5 + 2 * pieceBytes + 20) } }
+        val cutShort = readDamaged { it.copyOf(it.size - 3) }
+        for (read in listOf(damaged, cutShort)) assertEquals(listOf(listOf(0, 2_000), listOf(2_000)), read.map { it.getOrThrow() })
+    }
+
     @Test
     fun deletingRemovesTheFilesButNotWhatIsBeingRecorded() = runTest {
         val footage = repository()

@@ -32,6 +32,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.io.Buffer
+import kotlinx.io.IOException
 import kotlinx.io.Source
 import kotlinx.io.buffered
 import kotlinx.io.files.Path
@@ -97,8 +98,10 @@ internal class DefaultFootageRepository(
         }
         // Opened under the lock, or the file could be deleted or renamed once it's looked up. Once open, that doesn't matter.
         lock.withLock { files[segment.key]?.let { SystemFileSystem.source(it).buffered() } }?.use { source ->
-            if (!FootageFile.readHeader(source)) return@flow
+            if (!FootageFile.readHeader(source)) throw IOException("Not footage this version reads")
             source.skip(offset - FootageFile.HEADER_BYTES)
+            // A segment is only listed once it has a piece, so one without any is damaged. Later on, damage is where it ends.
+            emit(FootageFile.read(source) ?: throw IOException("Nothing in it can be read"))
             while (true) emit(FootageFile.read(source) ?: break)
         }
     }.flowOn(io)
