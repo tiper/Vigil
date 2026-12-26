@@ -60,7 +60,7 @@ internal class GridReorder(
     /** Read from right to left, where a row's tiles are measured from its right. */
     private val rtl: Boolean,
     private val tiles: State<List<String>>,
-    private val onPlace: (String, Int) -> Unit,
+    private val onPlace: (String, Int, () -> Unit) -> Unit,
     private val onLift: () -> Unit,
     private val onSwap: () -> Unit,
     /** A tile was held and let go where it was, which asks what can be done with it. */
@@ -137,7 +137,7 @@ internal class GridReorder(
         val current = tiles.value
         val place = placeOf(id, order.orEmpty(), current)
         holding = false
-        if (!moved || id !in current || place == current.indexOf(id)) order = null else onPlace(id, place)
+        if (!moved || id !in current || place == current.indexOf(id)) order = null else onPlace(id, place, ::settled)
         if (!moved) onHeld(id)
         scope.launch {
             tile(id)?.let { tile ->
@@ -153,7 +153,7 @@ internal class GridReorder(
         order = null
     }
 
-    /** The saved order has arrived. */
+    /** The saved order has arrived, or the new one couldn't be saved. */
     fun settled() {
         if (!holding) order = null
     }
@@ -190,7 +190,7 @@ internal class GridReorder(
  * Lets [tiles] be carried around [grid]; `Modifier.reorderable` on the grid picks them up, and `carriedBy` goes on each.
  *
  * @param padding the space around the tiles, at the start and the top.
- * @param place puts a tile that was dropped somewhere else where it now is.
+ * @param place puts a tile that was dropped somewhere else where it now is, or calls what it's given if it can't.
  * @param onHeld a tile was held and let go where it was, which asks what can be done with it.
  */
 @Composable
@@ -198,7 +198,7 @@ internal fun rememberGridReorder(
     grid: LazyGridState,
     padding: DpOffset,
     tiles: List<String>,
-    place: (String, Int) -> Unit,
+    place: (String, Int, onNotSaved: () -> Unit) -> Unit,
     onHeld: (String) -> Unit,
 ): GridReorder {
     val scope = rememberCoroutineScope()
@@ -218,7 +218,7 @@ internal fun rememberGridReorder(
             slop = with(density) { 12.dp.toPx() },
             rtl = rtl,
             tiles = currentTiles,
-            onPlace = { tile, index -> currentPlace(tile, index) },
+            onPlace = { tile, index, onNotSaved -> currentPlace(tile, index, onNotSaved) },
             onLift = { haptics.performHapticFeedback(HapticFeedbackType.LongPress) },
             onSwap = { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) },
             onHeld = { currentOnHeld(it) },

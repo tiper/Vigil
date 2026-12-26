@@ -111,7 +111,16 @@ internal fun FeedProblem(
     val showsTrying = visiblyTrying || asked
     var reviewing by remember(certificate) { mutableStateOf(false) }
     if (reviewing && certificate != null && onTrust != null) {
-        CertificateDialog(certificate, changed = failure == FeedFailure.ChangedCertificate, onTrust = { onTrust(certificate) }, onDismiss = { reviewing = false })
+        CertificateDialog(
+            certificate,
+            changed = failure == FeedFailure.ChangedCertificate,
+            onTrust = {
+                // Out of the way of what the screen says if that can't be saved.
+                reviewing = false
+                onTrust(certificate)
+            },
+            onDismiss = { reviewing = false },
+        )
     }
     if (brief) {
         // Above the middle: the screen's own words are at the bottom.

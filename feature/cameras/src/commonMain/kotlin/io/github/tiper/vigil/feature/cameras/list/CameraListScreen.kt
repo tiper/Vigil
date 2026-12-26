@@ -38,6 +38,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -71,6 +72,7 @@ import io.github.tiper.vigil.domain.model.CameraId
 import io.github.tiper.vigil.domain.model.GridLayout
 import io.github.tiper.vigil.domain.model.stream
 import io.github.tiper.vigil.feature.cameras.DeleteCameraDialog
+import io.github.tiper.vigil.feature.cameras.rememberChangeFailures
 import io.github.tiper.vigil.feature.cameras.resources.Res
 import io.github.tiper.vigil.feature.cameras.resources.add_camera
 import io.github.tiper.vigil.feature.cameras.resources.cameras
@@ -95,6 +97,7 @@ import io.github.tiper.vigil.ui.notifications.rememberNotificationAccess
 import io.github.tiper.vigil.ui.platform.canSync
 import io.github.tiper.vigil.ui.theme.VigilColors
 import io.github.tiper.vigil.ui.window.aboveBanner
+import io.github.tiper.vigil.ui.window.clearOfBanner
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
@@ -111,7 +114,9 @@ fun CameraListScreen(
     var pendingDelete by remember { mutableStateOf<Camera?>(null) }
     val loaded = state as? CameraListUiState.Loaded
 
+    val snackbar = rememberChangeFailures(viewModel.failures)
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbar, Modifier.clearOfBanner()) },
         topBar = {
             BackTopBar(stringResource(Res.string.cameras), onBack = null) {
                 // The empty screen has its own, bigger way to add one.
@@ -182,7 +187,7 @@ private fun CameraGrid(
         grid = grid,
         padding = DpOffset(GRID_PADDING, GRID_PADDING / 2),
         tiles = remember(state.cameras) { state.cameras.map { it.id.value } },
-        place = { id, index -> viewModel.place(CameraId(id), index) },
+        place = { id, index, onNotSaved -> viewModel.place(CameraId(id), index, onNotSaved) },
         onHeld = { menuFor = it },
     )
     val cameras = remember(state.cameras, reorder.order) {
@@ -280,7 +285,7 @@ private val MIN_COLUMN_WIDTH = 160.dp
 
 /** Held and let go, or asked for with keys, a group has a menu that moves it; dragged, it's put in place. "All" stays first. */
 @Composable
-private fun GroupTabs(groups: List<String>, selected: String?, onSelected: (String?) -> Unit, onPlace: (String, Int) -> Unit) {
+private fun GroupTabs(groups: List<String>, selected: String?, onSelected: (String?) -> Unit, onPlace: (String, Int, onNotSaved: () -> Unit) -> Unit) {
     val row = rememberLazyGridState()
     var menuFor by remember { mutableStateOf<String?>(null) }
     val reorder = rememberGridReorder(
@@ -307,8 +312,8 @@ private fun GroupTabs(groups: List<String>, selected: String?, onSelected: (Stri
                 onClick = { onSelected(group) },
                 modifier = carriedBy(reorder, group),
                 lifted = reorder.carried == group,
-                onEarlier = if (index > 0) ({ onPlace(group, index - 1) }) else null,
-                onLater = if (index < shown.lastIndex) ({ onPlace(group, index + 1) }) else null,
+                onEarlier = if (index > 0) ({ onPlace(group, index - 1) {} }) else null,
+                onLater = if (index < shown.lastIndex) ({ onPlace(group, index + 1) {} }) else null,
                 menuOpen = menuFor == group,
                 onMenu = { menuFor = group.takeIf { _ -> it } },
             )

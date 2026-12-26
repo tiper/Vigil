@@ -144,7 +144,7 @@ class CameraViewerViewModel(
     /** Accepts [certificate] for this camera from now on, which reconnects it. */
     fun trust(certificate: String) {
         val id = shown?.id ?: return
-        launchCatching { trustCertificate(id, certificate) }
+        change { trustCertificate(id, certificate) }
     }
 
     /**
@@ -211,7 +211,7 @@ class CameraViewerViewModel(
 
     fun setSoundAlerts(on: Boolean) {
         val camera = shown ?: return
-        launchCatching { setSoundAlerts.invoke(camera, on) }
+        change { setSoundAlerts.invoke(camera, on) }
     }
 
     fun notificationsOff() {
@@ -322,7 +322,12 @@ class CameraViewerViewModel(
     /** Turns the camera's picture a quarter clockwise, here and wherever else it's shown or recorded. */
     fun rotate() {
         val camera = shown ?: return
-        launchCatching { rotateCamera(camera.id) }
+        change { rotateCamera(camera.id) }
+    }
+
+    /** Changes what's stored about the camera, or says that it couldn't be. */
+    private fun change(block: suspend () -> Unit) {
+        launchCatching(onFailure = { _messages.trySend(ViewerMessage.NotSaved) }) { block() }
     }
 
     val ptz = ViewerPtz(viewModelScope, ptzUseCase, camera, hasPicture = _canCapture) { shown }
@@ -352,10 +357,13 @@ class CameraViewerViewModel(
 }
 
 sealed interface ViewerMessage {
-    val isFailure: Boolean get() = this is SaveFailed || this is MicrophoneFailed || this is SpeakerFailed || this is RestartFailed || this is ControlFailed
+    val isFailure: Boolean get() = this is SaveFailed || this is NotSaved || this is MicrophoneFailed || this is SpeakerFailed || this is RestartFailed || this is ControlFailed
 
     data class SnapshotSaved(val media: SavedMedia) : ViewerMessage
     data object SaveFailed : ViewerMessage
+
+    /** A change to the camera couldn't be stored, as on a full disk. */
+    data object NotSaved : ViewerMessage
 
     /** A press too short to be someone talking. */
     data object HoldToTalk : ViewerMessage

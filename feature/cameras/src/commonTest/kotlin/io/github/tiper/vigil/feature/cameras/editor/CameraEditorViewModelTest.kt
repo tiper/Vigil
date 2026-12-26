@@ -46,6 +46,7 @@ import io.github.tiper.vigil.domain.usecase.SetRecordingModeUseCase
 import io.github.tiper.vigil.domain.usecase.SetWatchInBackgroundUseCase
 import io.github.tiper.vigil.domain.usecase.SpotsMotionInVideoUseCase
 import io.github.tiper.vigil.domain.usecase.TakeCameraPictureUseCase
+import io.github.tiper.vigil.feature.cameras.ChangeFailure
 import io.github.tiper.vigil.testing.FakeCameras
 import io.github.tiper.vigil.testing.FakeFeeds
 import io.github.tiper.vigil.testing.FakeFootage
@@ -73,6 +74,7 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -136,6 +138,9 @@ class CameraEditorViewModelTest {
             OnvifProfile("main", "Main", 1920, 1080, "rtsp://192.168.1.20/main", null, supportsPtz = false),
         ),
     )
+
+    private fun TestScope.failuresOf(editor: CameraEditorViewModel) =
+        mutableListOf<ChangeFailure>().also { backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { editor.failures.toList(it) } }
 
     private fun found(editor: CameraEditorViewModel) = (editor.state.value.detection as StreamDetection.Found).streams
 
@@ -1048,13 +1053,17 @@ class CameraEditorViewModelTest {
     }
 
     @Test
-    fun aSaveThatFailsCanBeTriedAgain() = runTest {
+    fun aSaveThatFailsSaysSoAndCanBeTriedAgain() = runTest {
         cameras.failing = true
         val editor = editor()
+        val failures = failuresOf(editor)
         editor.setAdvanced(true)
         editor.updateForm { it.copy(name = "Door", url = "http://door/video") }
+        val typed = editor.state.value.form
         editor.save()
         advanceUntilIdle()
+        assertEquals(listOf(ChangeFailure.NotSaved), failures)
+        assertEquals(typed, editor.state.value.form)
         assertFalse(editor.state.value.isSaving)
         assertFalse(editor.state.value.isSaved)
 
@@ -1062,31 +1071,66 @@ class CameraEditorViewModelTest {
         editor.save()
         advanceUntilIdle()
         assertTrue(editor.state.value.isSaved)
+        assertEquals(listOf(ChangeFailure.NotSaved), failures)
     }
 
     @Test
-    fun aDeleteThatFailsLeavesTheEditorOpen() = runTest {
+    fun aRecordingModeThatIsntSavedIsSaidAndTryingAgainAddsNoSecondCamera() = runTest {
+        settings.failing = true
+        val editor = editor()
+        val failures = failuresOf(editor)
+        editor.setAdvanced(true)
+        editor.updateForm { it.copy(name = "Door", url = "http://door/video", recording = RecordingMode.Always) }
+        editor.save()
+        advanceUntilIdle()
+        assertEquals(listOf(ChangeFailure.NotSaved), failures)
+        assertFalse(editor.state.value.isSaving)
+        assertFalse(editor.state.value.isSaved)
+
+        settings.failing = false
+        editor.save()
+        advanceUntilIdle()
+        assertTrue(editor.state.value.isSaved)
+        assertEquals(mapOf(cameras.cameras.value.single().id to RecordingMode.Always), settings.state.value.recording)
+    }
+
+    @Test
+    fun aDeleteThatFailsSaysSoAndLeavesTheEditorOpen() = runTest {
         cameras.cameras.value = listOf(Camera(CameraId("a"), "Door", StreamSource.Mjpeg("http://door")))
         cameras.failing = true
         val editor = editor(CameraId("a"))
+        val failures = failuresOf(editor)
         advanceUntilIdle()
         editor.delete()
         advanceUntilIdle()
+        assertEquals(listOf(ChangeFailure.NotDeleted), failures)
         assertFalse(editor.state.value.isSaved)
+
+        cameras.failing = false
+        editor.delete()
+        advanceUntilIdle()
+        assertTrue(editor.state.value.isSaved)
     }
 
     @Test
-    fun addingEveryChannelThatFailsCanBeTriedAgain() = runTest {
+    fun addingEveryChannelThatFailsSaysSoAndCanBeTriedAgain() = runTest {
         onvif.device = device
         cameras.failing = true
         val editor = editor()
         editor.updateForm { it.copy(address = "192.168.1.20") }
         editor.detect()
         advanceUntilIdle()
+        val failures = failuresOf(editor)
         editor.saveAllChannels()
         advanceUntilIdle()
+        assertEquals(listOf(ChangeFailure.NotSaved), failures)
         assertFalse(editor.state.value.isSaving)
         assertFalse(editor.state.value.isSaved)
+
+        cameras.failing = false
+        editor.saveAllChannels()
+        advanceUntilIdle()
+        assertTrue(editor.state.value.isSaved)
     }
 
     @Test

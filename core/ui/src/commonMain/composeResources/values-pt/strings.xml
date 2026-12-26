@@ -49,6 +49,7 @@
     <string name="delete">Eliminar</string>
     <string name="footage_not_deleted">Não foi possível eliminar todas as gravações</string>
     <string name="save">Guardar</string>
+    <string name="not_saved">O Vigil não conseguiu guardar. Tente de novo.</string>
     <string name="close">Fechar</string>
     <string name="more_options">Mais opções</string>
     <string name="show_stream_stats">Mostrar dados da transmissão</string>

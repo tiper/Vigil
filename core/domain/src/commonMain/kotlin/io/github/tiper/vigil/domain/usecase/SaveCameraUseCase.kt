@@ -41,28 +41,37 @@ class SaveCameraUseCase(private val repository: CameraRepository) {
 
     enum class ValidationError { BlankName, InvalidUrl, UrlSchemeMismatch, InvalidPreviewUrl }
 
-    @OptIn(ExperimentalUuidApi::class)
     suspend operator fun invoke(params: Params): Result {
         val errors = validate(params)
         if (errors.isNotEmpty()) return Result.Invalid(errors)
 
-        val camera = Camera(
-            id = params.id ?: CameraId(Uuid.random().toString()),
-            name = params.name.trim(),
-            source = params.source.withoutProtectTls(),
-            preview = params.previewSource()?.withoutProtectTls(),
-            credentials = params.credentials?.takeIf { it.username.isNotEmpty() },
-            group = params.group?.trim()?.takeIf { it.isNotEmpty() },
-            onvif = params.onvif,
-            webPtz = params.webPtz,
-            motion = params.motion,
-            orientation = params.orientation,
-            talkLoudness = params.talkLoudness,
-            certificate = params.certificate,
-        )
+        val camera = params.toCamera()
         repository.save(camera)
         return Result.Saved(camera)
     }
+
+    /** Saves them all or, if anything is wrong with one or they can't be stored, none. @return what was wrong. */
+    suspend fun all(params: List<Params>): Set<ValidationError> {
+        val errors = params.flatMapTo(mutableSetOf(), ::validate)
+        if (errors.isEmpty()) repository.saveAll(params.map { it.toCamera() })
+        return errors
+    }
+
+    @OptIn(ExperimentalUuidApi::class)
+    private fun Params.toCamera() = Camera(
+        id = id ?: CameraId(Uuid.random().toString()),
+        name = name.trim(),
+        source = source.withoutProtectTls(),
+        preview = previewSource()?.withoutProtectTls(),
+        credentials = credentials?.takeIf { it.username.isNotEmpty() },
+        group = group?.trim()?.takeIf { it.isNotEmpty() },
+        onvif = onvif,
+        webPtz = webPtz,
+        motion = motion,
+        orientation = orientation,
+        talkLoudness = talkLoudness,
+        certificate = certificate,
+    )
 
     private fun validate(params: Params): Set<ValidationError> = buildSet {
         if (params.name.isBlank()) add(ValidationError.BlankName)

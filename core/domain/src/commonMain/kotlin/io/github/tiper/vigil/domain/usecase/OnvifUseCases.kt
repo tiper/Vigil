@@ -52,23 +52,21 @@ class AddCameraChannelsUseCase(private val saveCamera: SaveCameraUseCase, privat
     suspend operator fun invoke(name: String, streams: List<DetectedStream>, credentials: Credentials?): Set<SaveCameraUseCase.ValidationError> {
         val group = name.trim()
         if (group.isEmpty()) return setOf(SaveCameraUseCase.ValidationError.BlankName)
-        streams.byChannel().forEachIndexed { index, channel ->
+        val channels = streams.byChannel().mapIndexed { index, channel ->
             val main = channel.first()
             val sub = channel.firstOrNull { it.isSubStream && it.source::class == main.source::class }
-            val result = saveCamera(
-                SaveCameraUseCase.Params(
-                    id = null,
-                    name = "$group ${index + 1}",
-                    source = main.source,
-                    credentials = credentials,
-                    previewUrl = sub?.source?.url,
-                    group = group,
-                    onvif = main.onvif,
-                ),
+            SaveCameraUseCase.Params(
+                id = null,
+                name = "$group ${index + 1}",
+                source = main.source,
+                credentials = credentials,
+                previewUrl = sub?.source?.url,
+                group = group,
+                onvif = main.onvif,
             )
-            if (result is SaveCameraUseCase.Result.Invalid) return result.errors
         }
-        return emptySet()
+        // Together, so that trying again after a failure doesn't add some of them twice.
+        return saveCamera.all(channels)
     }
 }
 

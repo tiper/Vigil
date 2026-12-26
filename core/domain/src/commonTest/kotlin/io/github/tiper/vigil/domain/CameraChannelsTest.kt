@@ -1,5 +1,6 @@
 package io.github.tiper.vigil.domain
 
+import io.github.tiper.vigil.domain.model.Camera
 import io.github.tiper.vigil.domain.model.Credentials
 import io.github.tiper.vigil.domain.model.OnvifDevice
 import io.github.tiper.vigil.domain.model.OnvifProfile
@@ -7,12 +8,14 @@ import io.github.tiper.vigil.domain.model.RtspProbeResult
 import io.github.tiper.vigil.domain.model.StreamSource
 import io.github.tiper.vigil.domain.model.byChannel
 import io.github.tiper.vigil.domain.model.streams
+import io.github.tiper.vigil.domain.repository.CameraRepository
 import io.github.tiper.vigil.domain.repository.RtspProbeRepository
 import io.github.tiper.vigil.domain.usecase.AddCameraChannelsUseCase
 import io.github.tiper.vigil.domain.usecase.SaveCameraUseCase
 import io.github.tiper.vigil.domain.usecase.SaveCameraUseCase.ValidationError
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFails
 import kotlinx.coroutines.test.runTest
 
 class CameraChannelsTest {
@@ -83,6 +86,16 @@ class CameraChannelsTest {
         AddCameraChannelsUseCase(SaveCameraUseCase(repository), Rtsp)("Garage NVR", streams, null)
 
         assertEquals(listOf(null, "rtsp://10.0.0.9/ch2-sub"), repository.cameras.value.map { it.preview?.url })
+    }
+
+    @Test
+    fun aFailureLeavesNoChannelBehindToBeAddedTwice() = runTest {
+        val repository = FakeCameraRepository()
+        val full = object : CameraRepository by repository {
+            override suspend fun saveAll(cameras: List<Camera>) = error("Disk full")
+        }
+        assertFails { AddCameraChannelsUseCase(SaveCameraUseCase(full), Rtsp)("Garage NVR", nvr, null) }
+        assertEquals(emptyList(), repository.cameras.value)
     }
 
     @Test
