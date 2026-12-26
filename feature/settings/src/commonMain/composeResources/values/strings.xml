@@ -47,7 +47,6 @@
     <string name="footage_delete_all">Delete all recordings</string>
     <string name="footage_delete_all_body">This deletes everything Vigil recorded on its own on this device, and recordings it couldn't save. Videos you saved stay.</string>
     <string name="footage_deleted">Recordings deleted</string>
-    <string name="footage_not_deleted">Couldn't delete all the recordings</string>
     <string name="footage_gigabytes">%1$d GB</string>
     <string name="size_megabytes">%1$d MB</string>
     <string name="size_gigabytes">%1$s GB</string>

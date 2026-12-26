@@ -153,7 +153,7 @@ class RetryUnsavedRecordingsUseCase(private val unsaved: UnsavedRecordingReposit
     }
 }
 
-/** How a recording ended. */
+/** How a recording ended, or that some couldn't be deleted. */
 sealed interface RecordingResult {
     /** @param storageFull it stopped by itself, to leave room to save it. */
     data class Saved(val media: SavedMedia, val storageFull: Boolean = false) : RecordingResult
@@ -161,9 +161,12 @@ sealed interface RecordingResult {
     /** It couldn't be saved, but can be tried again: see [RetryUnsavedRecordingsUseCase]. */
     data object Kept : RecordingResult
     data object Failed : RecordingResult
+
+    /** Not all of a camera's footage could be deleted. */
+    data object NotDeleted : RecordingResult
 }
 
-/** Recordings that ended, for the app to tell about wherever the user has got to by then. */
+/** What became of recordings, for the app to tell about wherever the user has got to by then. */
 @Inject
 @SingleIn(AppScope::class)
 class RecordingResults {
