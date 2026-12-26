@@ -42,7 +42,7 @@ actual fun rememberSaveTextFile(onSaved: (Boolean) -> Unit): (fileName: String, 
 
 @OptIn(ExperimentalForeignApi::class)
 @Composable
-actual fun rememberOpenTextFile(onOpened: (String?) -> Unit): () -> Unit {
+actual fun rememberOpenTextFile(onOpened: (String?) -> Unit): () -> Boolean {
     val controller = LocalUIViewController.current
     val callback = rememberUpdatedState(onOpened)
     val delegate = remember { PickerDelegate() }
@@ -53,6 +53,7 @@ actual fun rememberOpenTextFile(onOpened: (String?) -> Unit): () -> Unit {
         val picker = UIDocumentPickerViewController(forOpeningContentTypes = listOf(UTTypeJSON, UTTypePlainText), asCopy = true)
         picker.delegate = delegate
         controller.presentViewController(picker, animated = true, completion = null)
+        true
     }
 }
 
