@@ -19,8 +19,14 @@ internal class FileKeyValueStore(private val directory: String) : KeyValueStore 
         SystemFileSystem.createDirectories(Path(directory))
         // Write to a temp file first so a crash never leaves a half-written file behind.
         val temp = Path(directory, "$key.tmp")
-        SystemFileSystem.sink(temp).buffered().use { it.writeString(value) }
-        moveOver(temp, Path(directory, key))
+        try {
+            SystemFileSystem.sink(temp).buffered().use { it.writeString(value) }
+            moveOver(temp, Path(directory, key))
+        } catch (e: Throwable) {
+            // On a full disk it would take the room needed to undo whatever this write was part of.
+            runCatching { SystemFileSystem.delete(temp, mustExist = false) }
+            throw e
+        }
     }
 
     override suspend fun delete(key: String) {

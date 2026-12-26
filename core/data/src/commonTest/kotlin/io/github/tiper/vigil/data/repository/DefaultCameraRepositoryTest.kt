@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.yield
 
 class DefaultCameraRepositoryTest {
     /** Files in memory that count what's read and written. */
@@ -25,6 +26,7 @@ class DefaultCameraRepositoryTest {
         val files = HashMap<String, String>()
         val reads = HashMap<String, Int>()
         val writes = HashMap<String, Int>()
+        var onWrite: suspend (key: String) -> Unit = {}
 
         override suspend fun read(key: String): String? {
             reads[key] = (reads[key] ?: 0) + 1
@@ -34,6 +36,7 @@ class DefaultCameraRepositoryTest {
         override suspend fun write(key: String, value: String) {
             writes[key] = (writes[key] ?: 0) + 1
             files[key] = value
+            onWrite(key)
         }
 
         override suspend fun delete(key: String) {
@@ -43,7 +46,9 @@ class DefaultCameraRepositoryTest {
 
     private val json = DataProviders.provideJson()
     private val files = Files()
-    private val repository = DefaultCameraRepository(
+    private val repository = repository()
+
+    private fun repository() = DefaultCameraRepository(
         CameraLocalDataSource(files, PlainSecretStore(files), json, Dispatchers.Unconfined),
         SyncLocalDataSource(files, PlainSecretStore(files), json, Dispatchers.Unconfined),
         CameraRecords(json),
@@ -103,11 +108,7 @@ class DefaultCameraRepositoryTest {
         repository.save(camera("front"))
         val records = repository.records.first()
 
-        val restarted = DefaultCameraRepository(
-            CameraLocalDataSource(files, PlainSecretStore(files), json, Dispatchers.Unconfined),
-            SyncLocalDataSource(files, PlainSecretStore(files), json, Dispatchers.Unconfined),
-            CameraRecords(json),
-        )
+        val restarted = repository()
 
         assertEquals(1, files.writes["cameras.json"])
         assertEquals(null, files.writes["sync-stamps.json"])
@@ -117,12 +118,12 @@ class DefaultCameraRepositoryTest {
     @Test
     fun writingDoesNotReadTheFileAgain() = runTest {
         repository.save(camera("front"))
-        val reads = files.reads.toMap()
+        val reads = files.reads["cameras.json"]
 
         repository.save(camera("garage"))
         repository.delete(CameraId("front"))
 
-        assertEquals(reads, files.reads.toMap())
+        assertEquals(reads, files.reads["cameras.json"])
     }
 
     @Test
@@ -133,5 +134,26 @@ class DefaultCameraRepositoryTest {
         repository.delete(CameraId("front"))
 
         assertEquals(0, files.files.keys.count { it.endsWith(".password") })
+    }
+
+    @Test
+    fun anEditCancelledHalfwayIsSavedWhole() = runTest {
+        val old = camera("front").copy(credentials = Credentials("admin", "old"))
+        val new = old.copy(source = StreamSource.Mjpeg("http://10.0.0.6/front"), credentials = Credentials("admin", "new"))
+        for (halfway in listOf("secret.camera.front.password", "cameras.json")) {
+            repository.save(old)
+            val edit = launch { repository.save(new) }
+            files.onWrite = { key ->
+                if (key == halfway) {
+                    edit.cancel()
+                    yield()
+                }
+            }
+            edit.join()
+            files.onWrite = {}
+
+            assertEquals(listOf(new), repository.observeCameras().first(), "cancelled at $halfway")
+            assertEquals(listOf(new), repository().observeCameras().first(), "cancelled at $halfway, after a restart")
+        }
     }
 }

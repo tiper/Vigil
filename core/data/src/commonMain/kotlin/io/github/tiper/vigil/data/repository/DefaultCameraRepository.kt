@@ -20,6 +20,7 @@ import io.github.tiper.vigil.sync.SyncRecord
 import io.github.tiper.vigil.sync.SyncRecords
 import io.github.tiper.vigil.sync.SyncStore
 import kotlin.time.Clock
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -28,6 +29,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 @Inject
 @SingleIn(AppScope::class)
@@ -113,7 +115,8 @@ internal class DefaultCameraRepository(
         write(Snapshot(updated, stamps, snapshot.deviceId), entities)
     }
 
-    private suspend fun write(snapshot: Snapshot, entities: List<CameraEntity>) {
+    /** Not cancelled halfway, as by leaving the screen: the files would then hold what the cache doesn't. */
+    private suspend fun write(snapshot: Snapshot, entities: List<CameraEntity>) = withContext(NonCancellable) {
         localDataSource.write(entities, snapshot.stamps)
         cache.value = snapshot
     }

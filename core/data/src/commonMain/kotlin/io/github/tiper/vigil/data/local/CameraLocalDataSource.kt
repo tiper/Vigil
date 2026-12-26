@@ -3,6 +3,7 @@ package io.github.tiper.vigil.data.local
 import dev.zacsweers.metro.Inject
 import io.github.tiper.vigil.data.platform.IoDispatcher
 import io.github.tiper.vigil.data.platform.KeyValueStore
+import io.github.tiper.vigil.data.platform.Secret
 import io.github.tiper.vigil.data.platform.SecretStore
 import io.github.tiper.vigil.data.platform.read
 import io.github.tiper.vigil.data.sync.SyncStamp
@@ -35,8 +36,14 @@ internal class CameraLocalDataSource(
     private val json: Json,
     @param:IoDispatcher private val ioDispatcher: CoroutineDispatcher,
 ) {
-    /** What the secret store holds, so saving one camera doesn't encrypt them all again. */
+    /**
+     * What the secret store holds, as far as known and where not [unsettled]; `null` also for one it wouldn't
+     * open. Saving one camera then doesn't encrypt them all again.
+     */
     private val saved = HashMap<String, String?>()
+
+    /** What the secret store should hold where an undo or a deletion failed, until a later write [settle]s it. */
+    private val unsettled = HashMap<String, Secret>()
 
     /** Whether the stamps were read from the older file of their own, to delete once written here. */
     private var olderStamps = false
@@ -52,7 +59,7 @@ internal class CameraLocalDataSource(
         cameras.forEach { if (it.password == null) saved[it.id] = null }
         if (exposed) {
             // On a full disk they still show, and move the next time.
-            catching { persist(cameras, stamps, previous = emptyList()) }
+            catching { persist(cameras, stamps) }
         } else {
             cameras.forEach { saved[it.id] = it.password }
         }
@@ -61,7 +68,7 @@ internal class CameraLocalDataSource(
 
     /** Writes over what [read] gave, which the repository always asks for first: its passwords are the ones known here. */
     suspend fun write(cameras: List<CameraEntity>, stamps: Map<String, SyncStamp>) = withContext(ioDispatcher) {
-        persist(cameras, stamps, previous = saved.keys.toList())
+        persist(cameras, stamps)
     }
 
     /** What's in the file. One that can't be read is kept aside, since it can't be allowed to stop the app from opening. */
@@ -90,24 +97,60 @@ internal class CameraLocalDataSource(
         return runCatching { json.decodeFromString<Map<String, SyncStamp>>(text) }.getOrNull().orEmpty()
     }
 
-    private suspend fun persist(cameras: List<CameraEntity>, stamps: Map<String, SyncStamp>, previous: List<String>) {
-        for (camera in cameras) {
-            val password = camera.password
-            // A password that couldn't be read comes back empty, which mustn't erase it.
-            if (camera.id in saved && saved[camera.id].orEmpty() == password.orEmpty()) continue
-            if (password.isNullOrEmpty()) secrets.delete(passwordKey(camera.id)) else secrets.write(passwordKey(camera.id), password)
-            saved[camera.id] = password
+    /**
+     * Passwords change before the list, and are put back if it can't be written. A removed camera's goes only
+     * once the list is saved without it, so that a failure doesn't cost a camera its password.
+     */
+    private suspend fun persist(cameras: List<CameraEntity>, stamps: Map<String, SyncStamp>) {
+        // A password that couldn't be read comes back empty, which mustn't erase it.
+        val changed = cameras.filterNot { it.id in saved && saved[it.id].orEmpty() == it.password.orEmpty() }
+        val before = HashMap<String, Secret>()
+        try {
+            for (camera in changed) {
+                before[camera.id] = unsettled[camera.id] ?: saved[camera.id]?.let(Secret::Found) ?: secrets.lookUp(passwordKey(camera.id))
+                put(camera.id, camera.password)
+            }
+            store.write(KEY, json.encodeToString(CameraFile.serializer(), CameraFile(cameras.map { it.copy(password = null) }, stamps)))
+        } catch (e: Throwable) {
+            settle(unsettled + before)
+            throw e
         }
-        val removed = previous - cameras.mapTo(HashSet()) { it.id }
-        removed.forEach {
-            secrets.delete(passwordKey(it))
-            saved -= it
+        for (camera in changed) {
+            saved[camera.id] = camera.password
+            unsettled -= camera.id
         }
-        store.write(KEY, json.encodeToString(CameraFile.serializer(), CameraFile(cameras.map { it.copy(password = null) }, stamps)))
-        if (olderStamps) {
+        for (id in saved.keys + unsettled.keys - cameras.mapTo(HashSet()) { it.id }) {
+            saved -= id
+            unsettled[id] = Secret.Missing
+        }
+        // The list is saved by now, so what fails from here on isn't a failure to save it.
+        settle(unsettled.toMap())
+        if (olderStamps) catching {
             store.delete(OLDER_STAMPS)
             olderStamps = false
         }
+    }
+
+    /** Makes the secret store hold what it [should], as far as it lets that be done now. */
+    private suspend fun settle(should: Map<String, Secret>) {
+        for ((id, secret) in should) {
+            // What it was isn't known, and the write may not have touched it.
+            if (secret == Secret.Unreadable) continue
+            val password = (secret as? Secret.Found)?.value
+            runCatching {
+                if (secrets.lookUp(passwordKey(id)) != secret) put(id, password)
+            }.onSuccess {
+                unsettled -= id
+                // Known from here on, so that it goes if its camera does.
+                if (password != null && id !in saved) saved[id] = password
+            }.onFailure {
+                unsettled[id] = secret
+            }
+        }
+    }
+
+    private suspend fun put(cameraId: String, password: String?) {
+        if (password.isNullOrEmpty()) secrets.delete(passwordKey(cameraId)) else secrets.write(passwordKey(cameraId), password)
     }
 
     private fun passwordKey(cameraId: String) = "camera.$cameraId.password"
