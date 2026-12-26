@@ -43,7 +43,9 @@ class AndroidFreeSpaceTest {
 
     @Test
     fun withoutSharedStorageAsksTheCache() {
-        assertEquals(cache.toFile().usableSpace, library(sharedMovies = null).freeSpace())
+        // On another disk than the one the build writes to, so what it has free can't change between the two reads.
+        val linkedCache = app.resolve("linkedCache").createSymbolicLinkPointingTo(otherDisk)
+        assertEquals(otherDisk.toFile().usableSpace, library(sharedMovies = null, linkedCache.toFile()).freeSpace())
     }
 
     @Test
@@ -52,7 +54,7 @@ class AndroidFreeSpaceTest {
         assertEquals(otherDisk.toFile().usableSpace, library(sharedMovies = null).freeSpace(footage.toString()))
     }
 
-    private fun library(sharedMovies: File?) = createMediaLibrary(PhoneWithStorage(sharedMovies, cache.toFile()), {}, VideoSound.Separate)
+    private fun library(sharedMovies: File?, cache: File = this.cache.toFile()) = createMediaLibrary(PhoneWithStorage(sharedMovies, cache), {}, VideoSound.Separate)
 
     /** Only what the library asks about storage; the rest of Android isn't there in a JVM test. */
     private class PhoneWithStorage(private val movies: File?, private val cache: File) : ContextWrapper(null) {
