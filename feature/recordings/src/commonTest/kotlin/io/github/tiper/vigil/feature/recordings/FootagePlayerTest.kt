@@ -148,13 +148,14 @@ class FootagePlayerTest {
 
     @Test
     fun stoppingPastWhereASegmentFailsSaysSo() = runTest {
-        val played = play(from = 8, playing = false, read = { segment, from ->
+        val played = play(from = 7, playing = false, read = { segment, from ->
             flow {
                 emitAll(read(segment, from).take(1))
                 error("Can't read on")
             }
         })
         assertEquals(1, played.unreadable)
+        assertEquals(emptyList(), played.positions)
     }
 
     @Test

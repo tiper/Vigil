@@ -26,6 +26,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
@@ -35,8 +36,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -109,20 +112,30 @@ class RecordingsViewModelTest {
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { recordings.picture.collect {} }
         assertTrue(recordings.isUnreadable.value)
 
-        footage.items = flow {
-            emit(FootageItem.Picture(10.seconds, ByteArray(1)))
-            awaitCancellation()
-        }
+        footage.items = flowOf(FootageItem.Picture(10.seconds, ByteArray(1)))
         recordings.seek(at(10))
         assertFalse(recordings.isUnreadable.value)
     }
 
     @Test
-    fun goingFromOneUnreadableMomentToAnotherSaysSoThroughout() = runTest {
-        footage.items = flow {
+    fun goingFromOneUnreadableMomentToAnotherSaysSoThroughout() = saysSoThroughout(
+        flow {
             delay(10.milliseconds)
             error("Can't open the file")
-        }
+        },
+    )
+
+    @Test
+    fun goingAboutPastWhereARecordingFailsSaysSoThroughout() = saysSoThroughout(
+        flow {
+            emit(FootageItem.Picture(Duration.ZERO, ByteArray(1)))
+            delay(10.milliseconds)
+            error("Can't read on")
+        },
+    )
+
+    private fun saysSoThroughout(items: Flow<FootageItem>) = runTest {
+        footage.items = items
         val recordings = recordings()
         val dispatcher = UnconfinedTestDispatcher(testScheduler)
         val said = mutableListOf<Boolean>()
