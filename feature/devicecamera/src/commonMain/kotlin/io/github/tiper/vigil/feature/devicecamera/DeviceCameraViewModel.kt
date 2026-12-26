@@ -20,6 +20,8 @@ import io.github.tiper.vigil.domain.usecase.ObserveDeviceCameraUseCase
 import io.github.tiper.vigil.domain.usecase.UpdateDeviceCameraUseCase
 import io.github.tiper.vigil.ui.launchCatching
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -28,6 +30,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 
 data class DeviceCameraUiState(val settings: DeviceCameraSettings, val status: DeviceCameraStatus)
@@ -85,12 +88,19 @@ class DeviceCameraViewModel(
         }
     }
 
+    private val _notSaved = Channel<Unit>(Channel.CONFLATED)
+
+    /** Each time a setting couldn't be kept, as on a full disk, to say so: its control still shows what's kept. */
+    val notSaved: Flow<Unit> = _notSaved.receiveAsFlow()
+
     fun newPassword() {
         _invalidSignIn.value = false
-        launchCatching { update.newPassword() }
+        save { update.newPassword() }
     }
 
-    private fun change(transform: (DeviceCameraSettings) -> DeviceCameraSettings) {
-        launchCatching { update(transform) }
+    private fun change(transform: (DeviceCameraSettings) -> DeviceCameraSettings) = save { update(transform) }
+
+    private fun save(block: suspend () -> Unit) {
+        launchCatching(onFailure = { _notSaved.trySend(Unit) }) { block() }
     }
 }

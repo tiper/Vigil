@@ -32,8 +32,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -134,6 +137,7 @@ import io.github.tiper.vigil.feature.devicecamera.resources.device_camera_use
 import io.github.tiper.vigil.feature.devicecamera.resources.device_camera_username
 import io.github.tiper.vigil.feature.devicecamera.resources.device_camera_viewers
 import io.github.tiper.vigil.feature.devicecamera.resources.device_camera_viewers_hint
+import io.github.tiper.vigil.feature.devicecamera.resources.setting_not_saved
 import io.github.tiper.vigil.ui.components.BackTopBar
 import io.github.tiper.vigil.ui.components.ConfirmDialog
 import io.github.tiper.vigil.ui.components.Fold
@@ -155,6 +159,7 @@ import io.github.tiper.vigil.ui.notifications.rememberNotificationAccess
 import io.github.tiper.vigil.ui.theme.VigilColors
 import io.github.tiper.vigil.ui.time.formatClockTime
 import io.github.tiper.vigil.ui.time.uses24HourClock
+import io.github.tiper.vigil.ui.window.clearOfBanner
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -171,8 +176,15 @@ fun DeviceCameraScreen(onBack: () -> Unit, viewModel: DeviceCameraViewModel = me
     var cameraRefused by remember { mutableStateOf(false) }
     var microphoneRefused by remember { mutableStateOf(false) }
 
+    val snackbar = remember { SnackbarHostState() }
+    val notSaved = stringResource(Res.string.setting_not_saved)
+    LaunchedEffect(viewModel) { viewModel.notSaved.collectLatest { snackbar.showSnackbar(notSaved) } }
+
     val scroll = rememberScrollState()
-    Scaffold(topBar = { BackTopBar(stringResource(Res.string.device_camera_title), onBack) }) { padding ->
+    Scaffold(
+        topBar = { BackTopBar(stringResource(Res.string.device_camera_title), onBack) },
+        snackbarHost = { SnackbarHost(snackbar, Modifier.clearOfBanner()) },
+    ) { padding ->
         val loaded = state ?: return@Scaffold
         val settings = loaded.settings
         Column(

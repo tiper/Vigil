@@ -61,4 +61,5 @@
     <string name="app_lock_on">Ativo</string>
     <string name="footage_shorten_title">Eliminar as gravações mais antigas?</string>
     <string name="footage_shorten_body">Tem mais gravações do que este limite guarda. As mais antigas são eliminadas até as restantes caberem. Os vídeos que guardou ficam.</string>
+    <string name="setting_not_saved">Não foi possível guardar esta definição</string>
 </resources>
