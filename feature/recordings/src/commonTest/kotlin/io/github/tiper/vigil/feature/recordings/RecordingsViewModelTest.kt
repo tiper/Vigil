@@ -23,6 +23,7 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.minutes
@@ -218,11 +219,33 @@ class RecordingsViewModelTest {
     }
 
     @Test
+    fun deletingOpensWhatsStillBeingRecorded() = runTest {
+        val going = FootageSegment(door, at(600), 4.seconds, 1)
+        val recordings = recordings()
+        footage.recording = going
+        footage.segments.value += going
+        recordings.deleteAll()
+        assertEquals(listOf(going), footage.segments.value)
+        assertEquals(at(600), recordings.position.value)
+    }
+
+    @Test
     fun aDeleteThatFailsIsSaid() = runTest {
         val recordings = recordings()
         footage.failing = true
         recordings.deleteAll()
         assertEquals(1, footage.segments.value.size)
         assertEquals(RecordingResult.NotDeleted, withTimeoutOrNull(1.seconds) { results.results.first() })
+    }
+
+    @Test
+    fun aDeleteThatFailsLeavesTheScreenWhereItWas() = runTest {
+        val recordings = recordings()
+        val before = assertNotNull(recordings.position.value)
+        footage.failing = true
+        recordings.deleteAll()
+        assertEquals(before, recordings.position.value)
+        recordings.toggle()
+        assertTrue(recordings.state.value.playing)
     }
 }

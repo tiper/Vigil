@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.yield
 
 /** Each camera's video keeps coming until whoever watches it stops, unless [ending]. */
 class FakeFeeds(var ending: Boolean = false, var feed: Flow<CameraFeed> = emptyFlow()) : CameraFeedRepository {
@@ -77,6 +78,9 @@ class FakeFootage(
     val segments = MutableStateFlow<List<FootageSegment>>(emptyList())
     var failing = false
 
+    /** Still being recorded, which [deleteAll] keeps. */
+    var recording: FootageSegment? = null
+
     override fun observeSegments(): Flow<List<FootageSegment>> = segments
     override suspend fun record(cameraId: CameraId, start: Instant): FootageWriter = error("Not used")
     /** What each [read] gives. */
@@ -97,7 +101,8 @@ class FakeFootage(
 
     override suspend fun deleteAll(cameraId: CameraId) {
         if (failing) error("Disk full")
-        segments.update { list -> list.filterNot { it.cameraId == cameraId } }
+        segments.update { list -> list.filterNot { it.cameraId == cameraId && it != recording } }
+        yield() // As the real one is still busy when what's left is known.
     }
 
     override suspend fun freeSpace() = 0L

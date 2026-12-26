@@ -196,9 +196,16 @@ class RecordingsViewModel(
     }
 
     fun deleteAll() {
+        val place = _position.value
+        // Before they go, so that whatever is left, such as one still being recorded, opens as soon as it's known.
         playback.value = null
         _position.value = null
-        launchCatching(onFailure = { results.report(RecordingResult.NotDeleted) }) { deleteFootage(cameraId) }
+        launchCatching(
+            onFailure = {
+                if (playback.value == null) place?.let(::seek) // Nothing went, so nothing has opened since.
+                results.report(RecordingResult.NotDeleted)
+            },
+        ) { deleteFootage(cameraId) }
     }
 
     private var resumes = false
