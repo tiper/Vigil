@@ -20,8 +20,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /**
- * Sync connections over TCP, each frame preceded by its length. It listens on every interface, so
- * devices on the same network can reach it; tests pass a loopback [host] to keep it on this machine.
+ * Sync connections over TCP, each frame preceded by its length. It listens on [host], every interface
+ * by default, so devices on the same network can reach it.
  */
 internal class KtorSyncNetwork(dispatcher: CoroutineDispatcher, private val host: String = "0.0.0.0") : SyncNetwork {
     private val selector by lazy { SelectorManager(dispatcher) }
