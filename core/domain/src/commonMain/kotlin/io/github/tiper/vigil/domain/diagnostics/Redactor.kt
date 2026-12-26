@@ -64,7 +64,7 @@ class Redactor(names: Collection<String> = emptyList()) {
  */
 fun withoutSignIns(text: String): String = withoutSignIns(text, HIDDEN)
 
-/** A line as the copied log and crash reports keep it: with no sign-ins and no home folders. */
+/** A line as the copied log keeps it: with no sign-ins and no home folders. */
 internal fun forLog(text: String): String = withoutHomes(withoutSignIns(text))
 
 internal fun withoutSignIns(text: String, mark: String): String =
