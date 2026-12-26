@@ -32,6 +32,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.io.Buffer
+import kotlinx.io.Source
 import kotlinx.io.buffered
 import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
@@ -88,14 +89,14 @@ internal class DefaultFootageRepository(
 
     override fun read(segment: FootageSegment, from: Duration): Flow<FootageItem> = flow {
         // A segment being recorded knows its own starts, so scrubbing in it reads nothing twice.
-        val (path, recorded) = lock.withLock { files[segment.key] to recording[segment.key]?.flushedStarts() }
-        if (path == null) return@flow
+        val recorded = lock.withLock { recording[segment.key]?.flushedStarts() }
         val offset = if (from > Duration.ZERO) {
-            (recorded ?: starts(path)).lastOrNull { it.at <= from }?.offset ?: FootageFile.HEADER_BYTES
+            (recorded ?: starts(segment.key)).lastOrNull { it.at <= from }?.offset ?: FootageFile.HEADER_BYTES
         } else {
             FootageFile.HEADER_BYTES
         }
-        SystemFileSystem.source(path).buffered().use { source ->
+        // Opened under the lock, or the file could be deleted or renamed once it's looked up. Once open, that doesn't matter.
+        lock.withLock { files[segment.key]?.let { SystemFileSystem.source(it).buffered() } }?.use { source ->
             if (!FootageFile.readHeader(source)) return@flow
             source.skip(offset - FootageFile.HEADER_BYTES)
             while (true) emit(FootageFile.read(source) ?: break)
@@ -103,15 +104,19 @@ internal class DefaultFootageRepository(
     }.flowOn(io)
 
     /** Scanned outside [lock]: a long segment takes a while, and recorders mustn't wait for it. */
-    private suspend fun starts(path: Path): List<FootageFile.Start> {
-        lock.withLock { sought?.takeIf { it.first == path }?.second }?.let { return it }
-        val found = scan(path).starts
+    private suspend fun starts(key: Key): List<FootageFile.Start> {
+        val (path, source) = lock.withLock {
+            val path = files[key] ?: return emptyList()
+            sought?.takeIf { it.first == path }?.let { return it.second }
+            path to SystemFileSystem.source(path).buffered()
+        }
+        val found = scan(source).starts
         // A file still being recorded has more by the next time.
         if (!path.name.endsWith(PART)) lock.withLock { sought = path to found }
         return found
     }
 
-    private fun scan(path: Path): FootageFile.Contents = SystemFileSystem.source(path).buffered().use { source ->
+    private fun scan(source: Source): FootageFile.Contents = source.use {
         if (FootageFile.readHeader(source)) FootageFile.scan(source) else FootageFile.Contents(emptyList(), Duration.ZERO, 0)
     }
 
@@ -175,7 +180,7 @@ internal class DefaultFootageRepository(
             return FootageSegment(camera, Instant.fromEpochMilliseconds(start.toLong()), length.toLong().milliseconds, size) to file
         }
         val start = file.name.removeSuffix(PART).takeIf { it != file.name }?.toLongOrNull() ?: return null
-        val contents = scan(file)
+        val contents = scan(SystemFileSystem.source(file).buffered())
         if (contents.pieces == 0) {
             SystemFileSystem.delete(file, mustExist = false)
             return null

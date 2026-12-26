@@ -74,6 +74,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
@@ -140,6 +141,12 @@ class CameraViewerViewModelTest {
         backgroundScope.launch { viewer.day.collect {} }
         backgroundScope.launch { viewer.alertsOn.collect {} }
         runCurrent()
+    }
+
+    @Test
+    fun recordingsThatCannotBeReadLeaveTheDayWithoutThem() = runTest {
+        footage.unreadable = true
+        assertEquals(emptyList(), viewer().recordedToday.first { it != null })
     }
 
     @Test

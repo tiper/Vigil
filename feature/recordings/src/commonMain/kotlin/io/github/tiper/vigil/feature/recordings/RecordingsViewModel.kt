@@ -9,6 +9,7 @@ import dev.zacsweers.metro.AssistedInject
 import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metrox.viewmodel.ManualViewModelAssistedFactory
 import dev.zacsweers.metrox.viewmodel.ManualViewModelAssistedFactoryKey
+import io.github.tiper.vigil.domain.diagnostics.Diagnostics
 import io.github.tiper.vigil.domain.model.AudioChunk
 import io.github.tiper.vigil.domain.model.Camera
 import io.github.tiper.vigil.domain.model.CameraFeed
@@ -42,6 +43,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.transformLatest
@@ -85,6 +87,11 @@ class RecordingsViewModel(
     /** The moment on screen. It moves many times a second while playing, so it's kept apart from [state]. */
     val position: StateFlow<Instant?> = _position.asStateFlow()
 
+    private val _isUnreadable = MutableStateFlow(false)
+
+    /** Whether what was last asked for was recorded but can't be read. */
+    val isUnreadable: StateFlow<Boolean> = _isUnreadable.asStateFlow()
+
     private val _sound = MutableSharedFlow<AudioChunk>(extraBufferCapacity = 64)
 
     /** The sound that goes with [picture], while playing at normal speed. */
@@ -111,9 +118,14 @@ class RecordingsViewModel(
                         playback,
                         timeline = { timeline.value ?: FootageTimeline(emptyList()) },
                         read = { segment, from -> readFootage(segment, from) },
-                        onPosition = { _position.value = it },
+                        onPosition = {
+                            _position.value = it
+                            _isUnreadable.value = false
+                        },
                         onSound = { _sound.tryEmit(it) },
                         onEnd = ::pause,
+                        // Noted only as it turns on: scrubbing tries again and again, and would fill the log.
+                        onUnreadable = { if (!_isUnreadable.getAndUpdate { true }) Diagnostics.problem(it, "footage") },
                     ),
                 )
             },

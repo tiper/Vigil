@@ -73,6 +73,13 @@ class SettingsViewModelTest {
     }
 
     @Test
+    fun recordingsThatCannotBeReadLeaveTheirSizeUnknown() = runTest {
+        footage.unreadable = true
+        val state = viewModel.state.first { !it.isLoading }
+        assertNull(state.footage?.bytes)
+    }
+
+    @Test
     fun recordingsThatCannotBeDeletedStillCountAndHoldUpNoOthers() = runTest {
         footage.failing = true
         assertFalse(viewModel.deleteFootage())

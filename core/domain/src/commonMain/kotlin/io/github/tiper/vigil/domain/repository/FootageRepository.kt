@@ -20,7 +20,7 @@ interface FootageRepository {
 
     val background: BackgroundRecording
 
-    /** Every camera's segments, oldest first, the ones being recorded included, growing. */
+    /** Every camera's segments, oldest first, the ones being recorded included, growing. Fails if they can't be looked up. */
     fun observeSegments(): Flow<List<FootageSegment>>
 
     /** Starts a segment of [cameraId] at [start]. */
@@ -28,7 +28,8 @@ interface FootageRepository {
 
     /**
      * What's in [segment], in order, starting where playing can start at or before [from]. Ends
-     * with the segment, or with what's been recorded of it so far.
+     * with the segment, or with what's been recorded of it so far. One that was deleted, or
+     * isn't footage this version reads, has nothing in it; one whose file can't be opened or read fails.
      */
     fun read(segment: FootageSegment, from: Duration = Duration.ZERO): Flow<FootageItem>
 

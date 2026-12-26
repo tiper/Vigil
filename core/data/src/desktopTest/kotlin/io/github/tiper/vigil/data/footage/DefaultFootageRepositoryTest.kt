@@ -6,6 +6,7 @@ import io.github.tiper.vigil.data.repository.DefaultFootageRepository
 import io.github.tiper.vigil.domain.model.CameraId
 import io.github.tiper.vigil.domain.model.FootageItem
 import io.github.tiper.vigil.domain.model.MediaLocation
+import io.github.tiper.vigil.domain.usecase.ObserveFootageUseCase
 import io.github.tiper.vigil.video.VideoFrame
 import java.io.File
 import java.nio.file.Files
@@ -13,17 +14,21 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.ExperimentalTime
 import kotlin.time.Instant
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
 import kotlinx.io.IOException
 import kotlinx.io.RawSink
+import org.junit.Assume.assumeFalse
 
 @OptIn(ExperimentalTime::class)
 class DefaultFootageRepositoryTest {
@@ -149,6 +154,41 @@ class DefaultFootageRepositoryTest {
         val segment = footage.observeSegments().first().single()
         assertEquals(1, footage.read(segment).toList().size)
         writer.close()
+    }
+
+    @Test
+    fun aFolderThatCannotBeReadIsNotTakenForAnEmptyOneAndIsReadOnceItCan() = runTest {
+        val footage = repository()
+        val folder = root.resolve("footage")
+        // A file where the folder should be can't be listed, on any system.
+        folder.writeText("in the way")
+        assertTrue(ObserveFootageUseCase(footage)(camera).first().isUnreadable)
+
+        folder.delete()
+        assertFalse(ObserveFootageUseCase(footage)(camera).first().isUnreadable)
+    }
+
+    @Test
+    fun oneDeletedWhileItIsBeingOpenedIsPassedOver() = runTest {
+        assumeFalse("Windows doesn't delete an open file", System.getProperty("os.name").startsWith("Windows"))
+        val footage = DefaultFootageRepository(StorageLocation(root.path), Library, Dispatchers.IO)
+        // Now and then the file goes just between being looked up and being opened.
+        repeat(300) { index ->
+            footage.record(camera, start + index.seconds).apply { add(frame(0)); add(frame(2_000)); close() }
+            val segment = footage.observeSegments().first().single()
+            val reading = List(4) { async(Dispatchers.IO) { footage.read(segment, 2.seconds).collect {} } }
+            footage.delete(listOf(segment))
+            reading.awaitAll()
+        }
+    }
+
+    @Test
+    fun aFileThatIsGoneThoughNobodyDeletedItHereFailsToRead() = runTest {
+        val footage = repository()
+        footage.record(camera, start).apply { add(frame(0)); close() }
+        val segment = footage.observeSegments().first().single()
+        root.walk().single { it.isFile }.delete()
+        assertFailsWith<IOException> { footage.read(segment).toList() }
     }
 
     @Test

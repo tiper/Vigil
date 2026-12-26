@@ -2,6 +2,7 @@ package io.github.tiper.vigil.domain.usecase
 
 import dev.zacsweers.metro.Inject
 import io.github.tiper.vigil.domain.catching
+import io.github.tiper.vigil.domain.diagnostics.Diagnostics
 import io.github.tiper.vigil.domain.model.BackgroundRecording
 import io.github.tiper.vigil.domain.model.Camera
 import io.github.tiper.vigil.domain.model.CameraId
@@ -22,6 +23,7 @@ import kotlin.time.ExperimentalTime
 import kotlin.time.Instant
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -66,18 +68,23 @@ class RetentionDeletesUseCase(private val footage: FootageRepository, private va
     }
 }
 
-/** One camera's footage, as it grows and as the oldest goes. */
+/** One camera's footage, as it grows and as the oldest goes. It ends with an unreadable timeline when it can't be looked up; observing it again tries again. */
 @Inject
 class ObserveFootageUseCase(private val footage: FootageRepository) {
     operator fun invoke(camera: CameraId): Flow<FootageTimeline> =
-        footage.observeSegments().map { all -> all.filter { it.cameraId == camera } }.distinctUntilChanged().map(::FootageTimeline)
+        footage.observeSegments().map { all -> all.filter { it.cameraId == camera } }.distinctUntilChanged().map { FootageTimeline(it) }
+            .catch {
+                Diagnostics.problem(it, "footage")
+                emit(FootageTimeline(emptyList(), isUnreadable = true))
+            }
 }
 
-/** How many bytes all footage takes, with the recordings that couldn't be saved. */
+/** How many bytes all footage takes, with the recordings that couldn't be saved. Ends without saying when footage can't be looked up. */
 @Inject
 class ObserveFootageSizeUseCase(private val footage: FootageRepository, private val unsaved: UnsavedRecordingRepository) {
     operator fun invoke(): Flow<Long> =
         combine(footage.observeSegments(), unsaved.observeSize()) { all, kept -> all.sumOf { it.bytes } + kept }.distinctUntilChanged()
+            .catch { Diagnostics.problem(it, "footage") }
 }
 
 @Inject

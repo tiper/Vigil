@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.yield
 
@@ -69,7 +70,7 @@ class FakeMedia : MediaRepository {
     }
 }
 
-/** Footage this device recorded by itself: [segments], each read as nothing. Deleting throws while [failing]. */
+/** Footage this device recorded by itself: [segments], each read as nothing. Deleting throws while [failing], and looking it up while [unreadable]. */
 @OptIn(ExperimentalTime::class)
 class FakeFootage(
     override val isSupported: Boolean = true,
@@ -77,11 +78,12 @@ class FakeFootage(
 ) : FootageRepository {
     val segments = MutableStateFlow<List<FootageSegment>>(emptyList())
     var failing = false
+    var unreadable = false
 
     /** Still being recorded, which [deleteAll] keeps. */
     var recording: FootageSegment? = null
 
-    override fun observeSegments(): Flow<List<FootageSegment>> = segments
+    override fun observeSegments(): Flow<List<FootageSegment>> = segments.onStart { if (unreadable) error("Can't list the folder") }
     override suspend fun record(cameraId: CameraId, start: Instant): FootageWriter = error("Not used")
     /** What each [read] gives. */
     var items: Flow<FootageItem> = emptyFlow()
