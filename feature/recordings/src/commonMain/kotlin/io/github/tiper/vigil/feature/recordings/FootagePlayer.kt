@@ -15,6 +15,7 @@ import kotlin.time.TimeSource
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.takeWhile
 
@@ -33,6 +34,7 @@ internal data class Playback(val from: Instant, val playing: Boolean, val speed:
  * @param onPosition told the moment each picture is from, as it's shown.
  * @param onSound given the sound that goes with the picture, at normal speed.
  * @param onEnd told when playing ran out of footage.
+ * @param onUnreadable told why a segment, or the rest of it, couldn't be read. Playing goes on with the next one.
  */
 @OptIn(ExperimentalTime::class)
 internal fun playFootage(
@@ -42,6 +44,7 @@ internal fun playFootage(
     onPosition: (Instant) -> Unit,
     onSound: (AudioChunk) -> Unit = {},
     onEnd: () -> Unit = {},
+    onUnreadable: (Throwable) -> Unit = {},
     clock: TimeSource = TimeSource.Monotonic,
 ): Flow<CameraFeed> = flow {
     val from = playback.from
@@ -55,7 +58,8 @@ internal fun playFootage(
         val playing = segment
         val offset = if (entering) (from - playing.start).coerceAtLeast(Duration.ZERO) else null
         var more = true
-        read(playing, offset ?: Duration.ZERO).takeWhile { more }.collect { item ->
+        // Once something past the still picture has been read, failing to read on changes nothing.
+        read(playing, offset ?: Duration.ZERO).catch { if (more) onUnreadable(it) }.takeWhile { more }.collect { item ->
             if (offset != null && item.at <= offset) {
                 // Video only makes sense from its keyframe on, so what leads up to the moment goes by at once.
                 item.picture()?.let { emit(it) }

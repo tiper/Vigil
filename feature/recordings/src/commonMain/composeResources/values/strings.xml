@@ -1,8 +1,11 @@
 <resources>
     <string name="recordings_empty_title">Nothing recorded yet</string>
     <string name="recordings_empty_body">Set this camera to record on motion or all the time, and what it sees shows up here. Recordings stay on this device.</string>
+    <string name="recordings_unreadable_title">Couldn't read the recordings</string>
+    <string name="recordings_unreadable_body">Vigil couldn't open the folder it keeps them in on this device. To try again, go back and open the recordings once more.</string>
     <string name="camera_settings">Camera settings</string>
     <string name="nothing_recorded_here">Nothing was recorded at this time</string>
+    <string name="recording_unreadable">Couldn't read this recording</string>
     <string name="previous_event">Previous event</string>
     <string name="next_event">Next event</string>
     <string name="back_10">Back 10 seconds</string>

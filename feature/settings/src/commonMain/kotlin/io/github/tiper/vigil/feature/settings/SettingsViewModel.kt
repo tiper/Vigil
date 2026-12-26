@@ -47,7 +47,7 @@ data class SettingsUiState(
     val footage: FootageUiState? = null,
 )
 
-/** @param bytes how much there is, or `null` while it's being added up. */
+/** @param bytes how much there is, or `null` while it's being added up, or when it can't be. */
 data class FootageUiState(val retention: FootageRetention, val bytes: Long?)
 
 @Inject

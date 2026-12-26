@@ -27,6 +27,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -96,9 +97,12 @@ import io.github.tiper.vigil.feature.recordings.resources.go_to_day
 import io.github.tiper.vigil.feature.recordings.resources.next_event
 import io.github.tiper.vigil.feature.recordings.resources.nothing_recorded_here
 import io.github.tiper.vigil.feature.recordings.resources.previous_event
+import io.github.tiper.vigil.feature.recordings.resources.recording_unreadable
 import io.github.tiper.vigil.feature.recordings.resources.recordings_empty_body
 import io.github.tiper.vigil.feature.recordings.resources.recordings_empty_title
 import io.github.tiper.vigil.feature.recordings.resources.recordings_title
+import io.github.tiper.vigil.feature.recordings.resources.recordings_unreadable_body
+import io.github.tiper.vigil.feature.recordings.resources.recordings_unreadable_title
 import io.github.tiper.vigil.feature.recordings.resources.save_clip
 import io.github.tiper.vigil.feature.recordings.resources.save_clip_body
 import io.github.tiper.vigil.feature.recordings.resources.saving_clip
@@ -207,6 +211,12 @@ fun RecordingsScreen(
         Scaffold(topBar = { BackTopBar(title, onBack, actions) }) { padding ->
             when {
                 footage == null -> Unit
+                footage.isUnreadable -> EmptyState(
+                    Icons.Default.Warning,
+                    stringResource(Res.string.recordings_unreadable_title),
+                    stringResource(Res.string.recordings_unreadable_body),
+                    Modifier.padding(padding),
+                )
                 !hasFootage -> EmptyState(
                     VigilIcons.History,
                     stringResource(Res.string.recordings_empty_title),
@@ -320,11 +330,17 @@ private fun FootagePicture(viewModel: RecordingsViewModel, modifier: Modifier) {
         )
         if (state.playing && state.speed == 1) AudioPlayer(viewModel.sound)
         val position by viewModel.position.collectAsStateWithLifecycle()
+        val isUnreadable by viewModel.isUnreadable.collectAsStateWithLifecycle()
         val footage = state.timeline
-        if (!state.playing && footage != null && position?.let { it in footage } == false) {
+        val missing = when {
+            !state.playing && footage != null && position?.let { it in footage } == false -> Res.string.nothing_recorded_here
+            !state.playing && isUnreadable -> Res.string.recording_unreadable
+            else -> null
+        }
+        if (missing != null) {
             Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
                 Text(
-                    stringResource(Res.string.nothing_recorded_here),
+                    stringResource(missing),
                     color = Color.White,
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier

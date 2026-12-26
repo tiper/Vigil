@@ -86,9 +86,13 @@ fun FootageRetention.expired(segments: List<FootageSegment>, now: Instant, short
 
 private const val BYTES_PER_GIGABYTE = 1_000_000_000L
 
-/** One camera's footage in order, for finding what to play at any moment. */
+/**
+ * One camera's footage in order, for finding what to play at any moment.
+ *
+ * @param isUnreadable what was recorded couldn't be looked up, so having no [segments] doesn't mean there are none.
+ */
 @OptIn(ExperimentalTime::class)
-class FootageTimeline(segments: List<FootageSegment>) {
+class FootageTimeline(segments: List<FootageSegment>, val isUnreadable: Boolean = false) {
     val segments: List<FootageSegment> = segments.sortedBy { it.start }
 
     val start: Instant? get() = segments.firstOrNull()?.start

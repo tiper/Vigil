@@ -18,6 +18,9 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.asFlow
 import kotlinx.coroutines.flow.dropWhile
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -46,17 +49,19 @@ class FootagePlayerTest {
         val seconds = mutableListOf<Int>()
         val positions = mutableListOf<Instant>()
         var ended = false
+        var unreadable = 0
     }
 
-    private fun TestScope.play(from: Int, playing: Boolean, speed: Int = 1, timeline: () -> FootageTimeline = { FootageTimeline(segments) }): Played {
+    private fun TestScope.play(from: Int, playing: Boolean, speed: Int = 1, read: (FootageSegment, Duration) -> Flow<FootageItem> = ::read, timeline: () -> FootageTimeline = { FootageTimeline(segments) }): Played {
         val played = Played()
         backgroundScope.launch {
             playFootage(
                 Playback(epoch + from.seconds, playing, speed),
                 timeline,
-                ::read,
+                read,
                 onPosition = { played.positions += it },
                 onEnd = { played.ended = true },
+                onUnreadable = { played.unreadable++ },
                 clock = testScheduler.timeSource,
             ).collect { played.seconds += ((it as CameraFeed.Video).frame.timestamp / 90_000).toInt() }
         }
@@ -118,6 +123,27 @@ class FootagePlayerTest {
         val played = play(from = 30, playing = false)
         assertEquals(emptyList(), played.seconds)
         assertEquals(emptyList(), played.positions)
+    }
+
+    @Test
+    fun aSegmentThatCannotBeReadIsPassedOver() = runTest {
+        val played = play(from = 8, playing = true, read = { segment, from -> if (segment == segments[1]) flow { error("Can't open the file") } else read(segment, from) })
+        advanceTimeBy(10.seconds)
+        assertEquals(listOf(8, 9, 60, 61, 62, 63), played.seconds)
+        assertEquals(1, played.unreadable)
+        assertTrue(played.ended)
+    }
+
+    @Test
+    fun aFailurePastTheMomentShownIsNotAboutIt() = runTest {
+        val played = play(from = 5, playing = false, read = { segment, from ->
+            flow {
+                emitAll(read(segment, from).take(3))
+                error("Can't read on")
+            }
+        })
+        assertEquals(listOf(4, 5), played.seconds)
+        assertEquals(0, played.unreadable)
     }
 
     @Test

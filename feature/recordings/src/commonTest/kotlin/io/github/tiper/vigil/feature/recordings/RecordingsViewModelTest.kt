@@ -26,6 +26,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.ExperimentalTime
@@ -33,11 +34,13 @@ import kotlin.time.Instant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
@@ -90,6 +93,54 @@ class RecordingsViewModelTest {
         assertEquals(at(50), recordings.position.value)
         assertFalse(recordings.state.value.playing)
         assertEquals(listOf("a", "b", "c"), recordings.state.value.events.map { it.id })
+    }
+
+    @Test
+    fun recordingsThatCannotBeLookedUpAreNotTakenForNone() = runTest {
+        footage.unreadable = true
+        val timeline = assertNotNull(recordings().state.value.timeline)
+        assertTrue(timeline.isUnreadable)
+    }
+
+    @Test
+    fun aMomentThatCannotBeReadIsSaidUntilAnotherIsShown() = runTest {
+        footage.items = flow { error("Can't open the file") }
+        val recordings = recordings()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { recordings.picture.collect {} }
+        assertTrue(recordings.isUnreadable.value)
+
+        footage.items = flow {
+            emit(FootageItem.Picture(10.seconds, ByteArray(1)))
+            awaitCancellation()
+        }
+        recordings.seek(at(10))
+        assertFalse(recordings.isUnreadable.value)
+    }
+
+    @Test
+    fun goingFromOneUnreadableMomentToAnotherSaysSoThroughout() = runTest {
+        footage.items = flow {
+            delay(10.milliseconds)
+            error("Can't open the file")
+        }
+        val recordings = recordings()
+        val dispatcher = UnconfinedTestDispatcher(testScheduler)
+        val said = mutableListOf<Boolean>()
+        backgroundScope.launch(dispatcher) { recordings.isUnreadable.collect { said += it } }
+        backgroundScope.launch(dispatcher) { recordings.picture.collect {} }
+        advanceTimeBy(20.milliseconds)
+        recordings.seek(at(10))
+        advanceTimeBy(20.milliseconds)
+        assertEquals(listOf(false, true), said)
+    }
+
+    @Test
+    fun playingWhatCannotBeReadPausesAndSaysSo() = runTest {
+        footage.items = flow { error("Can't open the file") }
+        val recordings = recordings(openAt = at(20))
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { recordings.picture.collect {} }
+        assertFalse(recordings.state.value.playing)
+        assertTrue(recordings.isUnreadable.value)
     }
 
     @Test

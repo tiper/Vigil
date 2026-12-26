@@ -1,8 +1,11 @@
 <resources>
     <string name="recordings_empty_title">Ainda não há gravações</string>
     <string name="recordings_empty_body">Ponha esta câmara a gravar com movimento ou sempre, e o que ela vir aparece aqui. As gravações ficam neste dispositivo.</string>
+    <string name="recordings_unreadable_title">Não foi possível ler as gravações</string>
+    <string name="recordings_unreadable_body">O Vigil não conseguiu abrir a pasta onde as guarda neste dispositivo. Volte atrás e abra-as de novo para tentar outra vez.</string>
     <string name="camera_settings">Definições da câmara</string>
     <string name="nothing_recorded_here">Não há gravação deste momento</string>
+    <string name="recording_unreadable">Não foi possível ler esta gravação</string>
     <string name="previous_event">Evento anterior</string>
     <string name="next_event">Evento seguinte</string>
     <string name="back_10">Recuar 10 segundos</string>

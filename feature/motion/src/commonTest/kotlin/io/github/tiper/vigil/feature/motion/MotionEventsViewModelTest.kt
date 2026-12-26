@@ -171,6 +171,13 @@ class MotionEventsViewModelTest {
     }
 
     @Test
+    fun noEventCountsAsRecordedWhenRecordingsCannotBeRead() = runTest {
+        footage.unreadable = true
+        val log = log()
+        assertFalse(log.isRecorded(log.state.value.shown.first()).first())
+    }
+
+    @Test
     fun undoingARemovalPutsTheEventsBackAndKeepsTheirClips() = runTest {
         val log = log()
         val removed = log.clearShown()
