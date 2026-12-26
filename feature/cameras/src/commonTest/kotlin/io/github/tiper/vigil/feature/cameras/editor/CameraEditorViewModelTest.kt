@@ -1094,6 +1094,43 @@ class CameraEditorViewModelTest {
         assertEquals(mapOf(cameras.cameras.value.single().id to RecordingMode.Always), settings.state.value.recording)
     }
 
+    /** Stored, but not its recording: the editor still has it when the address of another one is typed. */
+    @Test
+    fun anotherCameraFoundAfterOneWasHalfSavedDoesntReplaceIt() = runTest {
+        val editor = foundCamera()
+        editor.updateForm { it.copy(name = "Door", recording = RecordingMode.Always) }
+        settings.failing = true
+        editor.save()
+        advanceUntilIdle()
+        val first = cameras.cameras.value.single()
+
+        settings.failing = false
+        editor.findAnother()
+        editor.updateForm { it.copy(name = "Garden", address = "192.168.1.21") }
+        editor.detect()
+        advanceUntilIdle()
+        editor.save()
+        advanceUntilIdle()
+        assertEquals(listOf("Door", "Garden"), cameras.cameras.value.map { it.name })
+        assertEquals(first, cameras.cameras.value.first())
+    }
+
+    @Test
+    fun anotherFullAddressTypedAfterOneWasHalfSavedDoesntReplaceIt() = runTest {
+        val editor = editor()
+        editor.setAdvanced(true)
+        editor.updateForm { it.copy(name = "Door", url = "http://door/video", recording = RecordingMode.Always) }
+        settings.failing = true
+        editor.save()
+        advanceUntilIdle()
+
+        settings.failing = false
+        editor.updateForm { it.copy(name = "Garden", url = "http://garden/video") }
+        editor.save()
+        advanceUntilIdle()
+        assertEquals(listOf("Door", "Garden"), cameras.cameras.value.map { it.name })
+    }
+
     @Test
     fun aDeleteThatFailsSaysSoAndLeavesTheEditorOpen() = runTest {
         cameras.cameras.value = listOf(Camera(CameraId("a"), "Door", StreamSource.Mjpeg("http://door")))

@@ -137,7 +137,13 @@ internal class GridReorder(
         val current = tiles.value
         val place = placeOf(id, order.orEmpty(), current)
         holding = false
-        if (!moved || id !in current || place == current.indexOf(id)) order = null else onPlace(id, place, ::settled)
+        if (!moved || id !in current || place == current.indexOf(id)) {
+            order = null
+        } else {
+            val placed = order
+            // Not if another tile has been lifted since, which shows an order of its own.
+            onPlace(id, place) { if (order === placed) order = null }
+        }
         if (!moved) onHeld(id)
         scope.launch {
             tile(id)?.let { tile ->
@@ -153,7 +159,7 @@ internal class GridReorder(
         order = null
     }
 
-    /** The saved order has arrived, or the new one couldn't be saved. */
+    /** The saved order has arrived. */
     fun settled() {
         if (!holding) order = null
     }

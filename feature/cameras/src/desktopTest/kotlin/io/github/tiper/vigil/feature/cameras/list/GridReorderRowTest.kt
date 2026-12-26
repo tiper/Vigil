@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -74,6 +75,25 @@ class GridReorderRowTest {
         advance()
         reorder.drop()
         assertEquals(listOf("b", "c", "a"), reorder.order)
+        notSaved()
+        assertNull(reorder.order)
+    }
+
+    @Test
+    fun aPlaceNotSavedLeavesTheNextOneBe() = inRow(LayoutDirection.Ltr) { reorder, x, advance, _ ->
+        fun drag() {
+            reorder.lift(Offset(x(60f), 25f))
+            reorder.carry(Offset(x(280f), 25f))
+            advance()
+            reorder.drop()
+        }
+        drag()
+        val firstNotSaved = notSaved
+        drag()
+        val shown = reorder.order
+        assertNotNull(shown)
+        firstNotSaved()
+        assertEquals(shown, reorder.order)
         notSaved()
         assertNull(reorder.order)
     }

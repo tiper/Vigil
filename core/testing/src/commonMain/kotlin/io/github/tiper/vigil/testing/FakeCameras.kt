@@ -34,7 +34,7 @@ class FakeCameras(vararg cameras: Camera) : CameraRepository {
 
     override suspend fun reorder(ids: List<CameraId>) {
         if (failing) error("Disk full")
-        cameras.update { list -> ids.mapNotNull { id -> list.firstOrNull { it.id == id } } + list.filterNot { it.id in ids } }
+        cameras.update { list -> ids.distinct().mapNotNull { id -> list.firstOrNull { it.id == id } } + list.filterNot { it.id in ids } }
     }
 }
 

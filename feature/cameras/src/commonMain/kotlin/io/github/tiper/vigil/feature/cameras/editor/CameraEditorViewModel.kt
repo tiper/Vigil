@@ -157,6 +157,12 @@ class CameraEditorViewModel(
         }
     }
 
+    /**
+     * The camera to save over. A new one has it once it's stored, so that trying again after its
+     * recording or alerts weren't doesn't add it twice, until another camera is looked for.
+     */
+    private var storedId = cameraId
+
     /** Every change to the state goes through here, so the rules below hold whatever changed. */
     private fun edit(transform: (CameraEditorUiState) -> CameraEditorUiState) =
         _state.update { transform(it).forgettingTheCameraBefore(it).recordingWhatItCan() }
@@ -169,6 +175,7 @@ class CameraEditorViewModel(
         if (host == before.host) return this
         findingWebControls?.cancel()
         if (!isNew) return copy(webPtzSearch = null)
+        storedId = null
         return copy(
             form = form.copy(
                 // Back at the first address, the full one typed for another camera goes too.
@@ -225,6 +232,7 @@ class CameraEditorViewModel(
 
     /** Lets go of the camera that was found, to look for another one. */
     fun findAnother() {
+        storedId = null
         edit {
             it.copy(
                 form = it.form.copy(url = "", previewUrl = ""),
@@ -383,9 +391,6 @@ class CameraEditorViewModel(
 
     /** What couldn't be stored, to say so. */
     val failures: Flow<ChangeFailure> = _failures.receiveAsFlow()
-
-    /** A new camera has one once it's stored, so that trying again after its recording or alerts weren't doesn't add it twice. */
-    private var storedId = cameraId
 
     fun save() {
         val state = _state.value

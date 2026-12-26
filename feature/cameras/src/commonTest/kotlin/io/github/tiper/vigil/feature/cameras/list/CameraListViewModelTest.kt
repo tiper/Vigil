@@ -6,6 +6,7 @@ import io.github.tiper.vigil.domain.model.CameraId
 import io.github.tiper.vigil.domain.model.FeedFailure
 import io.github.tiper.vigil.domain.model.GridLayout
 import io.github.tiper.vigil.domain.model.StreamSource
+import io.github.tiper.vigil.domain.model.alerting
 import io.github.tiper.vigil.domain.usecase.DeleteCameraUseCase
 import io.github.tiper.vigil.domain.usecase.HearsSoundUseCase
 import io.github.tiper.vigil.domain.usecase.MoveCameraUseCase
@@ -28,6 +29,8 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -89,27 +92,32 @@ class CameraListViewModelTest {
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
         viewModel.state.first { it is CameraListUiState.Loaded }
         var putBack = 0
+        fun order() = cameras.cameras.value.map { it.id }
+        // What fails, and what shows that it worked.
         val changes = listOf(
-            ChangeFailure.NotSaved to { viewModel.move(porch.id, MoveCameraUseCase.Direction.Later) },
-            ChangeFailure.NotSaved to { viewModel.place(porch.id, 1) { putBack++ } },
-            ChangeFailure.NotSaved to { viewModel.placeGroup("Back", 0) { putBack++ } },
-            ChangeFailure.NotSaved to { viewModel.setSoundAlerts(porch, on = true) },
-            ChangeFailure.NotSaved to { viewModel.setLayout(GridLayout.entries.last()) },
-            ChangeFailure.NotSaved to { viewModel.selectGroup("Front") },
-            ChangeFailure.NotDeleted to { viewModel.delete(porch.id) },
+            Triple(ChangeFailure.NotSaved, { viewModel.move(porch.id, MoveCameraUseCase.Direction.Later) }, { order() == listOf(garden.id, porch.id) }),
+            Triple(ChangeFailure.NotSaved, { viewModel.place(porch.id, 0) { putBack++ } }, { order() == listOf(porch.id, garden.id) }),
+            Triple(ChangeFailure.NotSaved, { viewModel.placeGroup("Front", 0) { putBack++ } }, { settings.state.value.groupOrder == listOf("Front", "Back") }),
+            Triple(ChangeFailure.NotSaved, { viewModel.setSoundAlerts(porch, on = true) }, { settings.state.value.alerting(porch).motion.sound != null }),
+            Triple(ChangeFailure.NotSaved, { viewModel.setLayout(GridLayout.entries.last()) }, { settings.state.value.layout == GridLayout.entries.last() }),
+            Triple(ChangeFailure.NotSaved, { viewModel.selectGroup("Front") }, { settings.state.value.group == "Front" }),
+            Triple(ChangeFailure.NotDeleted, { viewModel.delete(porch.id) }, { order() == listOf(garden.id) }),
         )
 
         cameras.failing = true
         settings.failing = true
         changes.forEach { (_, change) -> change() }
-        assertEquals(changes.map { (failure, _) -> failure }, failures)
+        assertEquals(changes.map { (failure) -> failure }, failures)
         assertEquals(2, putBack)
 
         cameras.failing = false
         settings.failing = false
-        changes.forEach { (_, change) -> change() }
+        changes.forEachIndexed { index, (_, change, worked) ->
+            assertFalse(worked(), "$index")
+            change()
+            assertTrue(worked(), "$index")
+        }
         assertEquals(changes.size, failures.size)
         assertEquals(2, putBack)
-        assertEquals(listOf(garden.id), cameras.cameras.value.map { it.id })
     }
 }
