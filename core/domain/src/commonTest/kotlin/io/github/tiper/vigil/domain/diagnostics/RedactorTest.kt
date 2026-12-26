@@ -201,6 +201,13 @@ class RedactorTest {
     }
 
     @Test
+    fun aLongLineWithSpacedWindowsNamesEnds() {
+        val spaced = "C:\\Users\\" + "a b ".repeat(50_000)
+        assertEquals("~" + spaced.removePrefix("C:\\Users\\a"), withoutHomes(spaced))
+        assertEquals("~ b ".repeat(20_000), withoutHomes("C:\\Users\\a b ".repeat(20_000)))
+    }
+
+    @Test
     fun cameraPathsThatLookLikeHomesStay() {
         val text = "rtsp://192.0.2.5/home/live, http://cam.lan:8080/Users/list, rtsp://[fe80::1]/home/x, /data/home/x"
         assertEquals(text, withoutHomes(text))
