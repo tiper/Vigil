@@ -10,6 +10,7 @@ import io.github.tiper.vigil.domain.usecase.ObserveCameraUseCase
 import io.github.tiper.vigil.domain.usecase.ObserveFootageUseCase
 import io.github.tiper.vigil.domain.usecase.ObserveMotionEventsUseCase
 import io.github.tiper.vigil.domain.usecase.ReadFootageUseCase
+import io.github.tiper.vigil.domain.usecase.RecordingResult
 import io.github.tiper.vigil.domain.usecase.RecordingResults
 import io.github.tiper.vigil.testing.FakeCameras
 import io.github.tiper.vigil.testing.FakeFootage
@@ -22,6 +23,7 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.minutes
@@ -31,6 +33,7 @@ import kotlin.time.Instant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
@@ -38,12 +41,15 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withTimeoutOrNull
 
 @OptIn(ExperimentalTime::class, ExperimentalCoroutinesApi::class)
 class RecordingsViewModelTest {
     private val epoch = Instant.fromEpochSeconds(1_800_000_000)
     private val door = CameraId("door")
     private val footage = FakeFootage().apply { segments.value = listOf(FootageSegment(door, epoch, 60.seconds, 1)) }
+
+    private val results = RecordingResults()
 
     /** Motion at 20 s, 40 s and 57 s into the footage, and one on another camera. */
     private val events = FakeMotionEvents(
@@ -70,8 +76,9 @@ class RecordingsViewModelTest {
             observeFootage = ObserveFootageUseCase(footage),
             observeEvents = ObserveMotionEventsUseCase(events),
             readFootage = ReadFootageUseCase(footage),
-            exportFootage = ExportFootageUseCase(footage, FakeMedia(), RecordingResults()),
+            exportFootage = ExportFootageUseCase(footage, FakeMedia(), results),
             deleteFootage = DeleteFootageUseCase(footage, FakeUnsavedRecordings()),
+            results = results,
         )
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
         return viewModel
@@ -212,10 +219,33 @@ class RecordingsViewModelTest {
     }
 
     @Test
-    fun aDeleteThatFailsLeavesTheAppRunning() = runTest {
+    fun deletingOpensWhatsStillBeingRecorded() = runTest {
+        val going = FootageSegment(door, at(600), 4.seconds, 1)
+        val recordings = recordings()
+        footage.recording = going
+        footage.segments.value += going
+        recordings.deleteAll()
+        assertEquals(listOf(going), footage.segments.value)
+        assertEquals(at(600), recordings.position.value)
+    }
+
+    @Test
+    fun aDeleteThatFailsIsSaid() = runTest {
         val recordings = recordings()
         footage.failing = true
         recordings.deleteAll()
         assertEquals(1, footage.segments.value.size)
+        assertEquals(RecordingResult.NotDeleted, withTimeoutOrNull(1.seconds) { results.results.first() })
+    }
+
+    @Test
+    fun aDeleteThatFailsLeavesTheScreenWhereItWas() = runTest {
+        val recordings = recordings()
+        val before = assertNotNull(recordings.position.value)
+        footage.failing = true
+        recordings.deleteAll()
+        assertEquals(before, recordings.position.value)
+        recordings.toggle()
+        assertTrue(recordings.state.value.playing)
     }
 }

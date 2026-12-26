@@ -17,6 +17,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import io.github.tiper.vigil.core.ui.resources.Res as CoreRes
 import io.github.tiper.vigil.core.ui.resources.feed_retry
+import io.github.tiper.vigil.core.ui.resources.footage_not_deleted
 import io.github.tiper.vigil.domain.usecase.RecordingResult
 import io.github.tiper.vigil.domain.usecase.RecordingResults
 import io.github.tiper.vigil.feature.viewer.resources.Res
@@ -31,8 +32,8 @@ import io.github.tiper.vigil.ui.window.clearOfBanner
 import org.jetbrains.compose.resources.getString
 
 /**
- * Shows [content] and says how recordings ended. It sits above the screens, since leaving the
- * viewer is one way to end a recording.
+ * Shows [content] and says how recordings ended, or that some couldn't be deleted. It sits above
+ * the screens, since leaving the viewer is one way to end a recording.
  *
  * @param onPlay shows what a recording was saved as, and says whether it could.
  * @param onRetry tries again to save the recordings that were kept.
@@ -55,11 +56,12 @@ fun RecordingResultHost(results: RecordingResults, onPlay: suspend (fileName: St
                     )
                     RecordingResult.Kept -> getString(Res.string.recording_kept)
                     RecordingResult.Failed -> getString(Res.string.save_failed)
+                    RecordingResult.NotDeleted -> getString(CoreRes.string.footage_not_deleted)
                 },
                 actionLabel = when (result) {
                     is RecordingResult.Saved -> getString(Res.string.watch_saved)
                     RecordingResult.Kept -> getString(CoreRes.string.feed_retry)
-                    RecordingResult.Failed -> null
+                    RecordingResult.Failed, RecordingResult.NotDeleted -> null
                 },
                 duration = if (result is RecordingResult.Kept) SnackbarDuration.Long else SnackbarDuration.Short,
             )

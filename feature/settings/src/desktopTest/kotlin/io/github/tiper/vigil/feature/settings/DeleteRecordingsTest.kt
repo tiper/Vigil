@@ -10,12 +10,12 @@ import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.test.waitUntilExactlyOneExists
 import io.github.tiper.vigil.core.ui.resources.Res as CoreRes
 import io.github.tiper.vigil.core.ui.resources.delete
+import io.github.tiper.vigil.core.ui.resources.footage_not_deleted
 import io.github.tiper.vigil.domain.model.CameraId
 import io.github.tiper.vigil.domain.model.FootageSegment
 import io.github.tiper.vigil.feature.settings.resources.Res
 import io.github.tiper.vigil.feature.settings.resources.footage_delete_all
 import io.github.tiper.vigil.feature.settings.resources.footage_deleted
-import io.github.tiper.vigil.feature.settings.resources.footage_not_deleted
 import io.github.tiper.vigil.testing.FakeCameras
 import io.github.tiper.vigil.testing.FakeFootage
 import io.github.tiper.vigil.testing.FakeSettings
@@ -63,6 +63,6 @@ class DeleteRecordingsTest {
     @Test
     fun saysWhenSomeCouldNotBe() {
         footage.failing = true
-        deleteAll(Res.string.footage_not_deleted)
+        deleteAll(CoreRes.string.footage_not_deleted)
     }
 }

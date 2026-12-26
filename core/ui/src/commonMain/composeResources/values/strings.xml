@@ -47,6 +47,7 @@
     <string name="back">Back</string>
     <string name="cancel">Cancel</string>
     <string name="delete">Delete</string>
+    <string name="footage_not_deleted">Couldn't delete all the recordings</string>
     <string name="save">Save</string>
     <string name="close">Close</string>
     <string name="more_options">More options</string>

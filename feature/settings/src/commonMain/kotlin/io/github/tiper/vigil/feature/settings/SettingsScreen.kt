@@ -27,6 +27,7 @@ import dev.zacsweers.metrox.viewmodel.metroViewModel
 import io.github.tiper.vigil.core.ui.resources.Res as CoreRes
 import io.github.tiper.vigil.core.ui.resources.alerts_while_open
 import io.github.tiper.vigil.core.ui.resources.cancel
+import io.github.tiper.vigil.core.ui.resources.footage_not_deleted
 import io.github.tiper.vigil.core.ui.resources.show_stream_stats
 import io.github.tiper.vigil.domain.diagnostics.copiedLog
 import io.github.tiper.vigil.domain.repository.InvalidBackupException
@@ -48,7 +49,6 @@ import io.github.tiper.vigil.feature.settings.resources.export
 import io.github.tiper.vigil.feature.settings.resources.export_cameras
 import io.github.tiper.vigil.feature.settings.resources.export_cameras_body
 import io.github.tiper.vigil.feature.settings.resources.footage_deleted
-import io.github.tiper.vigil.feature.settings.resources.footage_not_deleted
 import io.github.tiper.vigil.feature.settings.resources.import_action
 import io.github.tiper.vigil.feature.settings.resources.import_cameras
 import io.github.tiper.vigil.feature.settings.resources.import_cameras_body
@@ -176,7 +176,7 @@ fun SettingsScreen(
                 state.footage?.let { footage ->
                     SectionHeader(stringResource(Res.string.section_recordings), Modifier.padding(top = 20.dp))
                     val deleted = stringResource(Res.string.footage_deleted)
-                    val notDeleted = stringResource(Res.string.footage_not_deleted)
+                    val notDeleted = stringResource(CoreRes.string.footage_not_deleted)
                     FootageRows(
                         footage,
                         viewModel,

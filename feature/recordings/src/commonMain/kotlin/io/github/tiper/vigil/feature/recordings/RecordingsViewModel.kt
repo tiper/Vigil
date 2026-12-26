@@ -21,6 +21,8 @@ import io.github.tiper.vigil.domain.usecase.ObserveCameraUseCase
 import io.github.tiper.vigil.domain.usecase.ObserveFootageUseCase
 import io.github.tiper.vigil.domain.usecase.ObserveMotionEventsUseCase
 import io.github.tiper.vigil.domain.usecase.ReadFootageUseCase
+import io.github.tiper.vigil.domain.usecase.RecordingResult
+import io.github.tiper.vigil.domain.usecase.RecordingResults
 import io.github.tiper.vigil.ui.launchCatching
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
@@ -72,6 +74,7 @@ class RecordingsViewModel(
     private val readFootage: ReadFootageUseCase,
     private val exportFootage: ExportFootageUseCase,
     private val deleteFootage: DeleteFootageUseCase,
+    private val results: RecordingResults,
 ) : ViewModel() {
     private val timeline = MutableStateFlow<FootageTimeline?>(null)
     private val playback = MutableStateFlow<Playback?>(null)
@@ -193,9 +196,16 @@ class RecordingsViewModel(
     }
 
     fun deleteAll() {
+        val place = _position.value
+        // Before they go, so that whatever is left, such as one still being recorded, opens as soon as it's known.
         playback.value = null
         _position.value = null
-        launchCatching { deleteFootage(cameraId) }
+        launchCatching(
+            onFailure = {
+                if (playback.value == null) place?.let(::seek) // Nothing went, so nothing has opened since.
+                results.report(RecordingResult.NotDeleted)
+            },
+        ) { deleteFootage(cameraId) }
     }
 
     private var resumes = false
