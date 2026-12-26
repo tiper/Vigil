@@ -113,6 +113,7 @@ fun SettingsScreen(
             snackbar.showSnackbar(message)
         }
     }
+    val pickBackup: () -> Unit = { if (!open()) scope.launch { snackbar.showSnackbar(notImported) } }
     @Suppress("DEPRECATION")
     val clipboard = LocalClipboardManager.current
     val logCopied = stringResource(Res.string.log_copied)
@@ -201,7 +202,7 @@ fun SettingsScreen(
                     )
                     ActionRow(stringResource(Res.string.export_cameras), onClick = { confirmExport = true })
                 }
-                ActionRow(stringResource(Res.string.import_cameras), onClick = { if (state.hasCameras) confirmImport = true else open() })
+                ActionRow(stringResource(Res.string.import_cameras), onClick = { if (state.hasCameras) confirmImport = true else pickBackup() })
                 ActionRow(
                     stringResource(Res.string.copy_log),
                     onClick = {
@@ -237,7 +238,7 @@ fun SettingsScreen(
             dismiss = stringResource(CoreRes.string.cancel),
             onConfirm = {
                 confirmImport = false
-                open()
+                pickBackup()
             },
             onDismiss = { confirmImport = false },
         )

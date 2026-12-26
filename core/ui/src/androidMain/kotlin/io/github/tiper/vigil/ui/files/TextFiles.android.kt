@@ -1,6 +1,8 @@
 package io.github.tiper.vigil.ui.files
 
+import android.content.ActivityNotFoundException
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -22,18 +24,29 @@ actual fun rememberSaveTextFile(onSaved: (Boolean) -> Unit): (fileName: String, 
     }
     return { fileName, text ->
         pending[0] = text
-        launcher.launch(fileName)
+        if (!launcher.launchIfAny(fileName)) {
+            pending[0] = null
+            onSaved(false)
+        }
     }
 }
 
 @Composable
-actual fun rememberOpenTextFile(onOpened: (String?) -> Unit): () -> Unit {
+actual fun rememberOpenTextFile(onOpened: (String?) -> Unit): () -> Boolean {
     val context = LocalContext.current
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         onOpened(uri?.let { runCatching { context.contentResolver.openInputStream(it)!!.use { input -> input.readBytes().decodeToString() } }.getOrNull() })
     }
     // Some file managers label .json files as plain text or nothing at all.
-    return { launcher.launch(arrayOf(MIME_TYPE, "text/*", "application/octet-stream")) }
+    return { launcher.launchIfAny(arrayOf(MIME_TYPE, "text/*", "application/octet-stream")) }
+}
+
+/** Opens the system's picker; `false` when the device has none. */
+private fun <I> ActivityResultLauncher<I>.launchIfAny(input: I): Boolean = try {
+    launch(input)
+    true
+} catch (_: ActivityNotFoundException) {
+    false
 }
 
 private const val MIME_TYPE = "application/json"

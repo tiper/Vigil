@@ -26,7 +26,8 @@ import org.junit.runner.Description
 
 /**
  * Adds a camera, watches it and goes back to the grid, in the minified app with nothing on it,
- * against `tools/fake-camera` on the computer running the emulator.
+ * against `tools/fake-camera` on the computer running the emulator. Then tries to export and
+ * import the camera list with no file picker.
  *
  * It finds things by the English words on screen, so changing those words means changing this.
  */
@@ -64,6 +65,61 @@ class MainFlowTest {
 
     @Test
     fun addsACameraAndPlaysIt() = uiAutomator {
+        startWithNothingOnIt()
+        addCamera()
+
+        val tile = tile()
+        waitForLivePicture(tile.visibleBounds)
+
+        tile.click()
+        onElement(SLOW) { textAsString() == "Live" }
+        waitForLivePicture(Rect(0, 0, device.displayWidth, device.displayHeight))
+
+        pressBack()
+        waitForLivePicture(tile().visibleBounds)
+    }
+
+    @Test
+    fun saysSoWithoutAFilePicker() = uiAutomator {
+        startWithNothingOnIt()
+        addCamera()
+        tile()
+        withoutFilePicker {
+            onElement { textAsString() == "Settings" }.click()
+            tapRow("Export camera list")
+            onElement { textAsString() == "Export" }.click()
+            val notSaved = "The camera list wasn't saved"
+            onElement { textAsString() == notSaved }
+            // Until it goes, the message can cover the row to tap next.
+            check(device.wait(Until.gone(By.text(notSaved)), SLOW)) { "\"$notSaved\" stayed on screen" }
+            tapRow("Import camera list")
+            onElement { textAsString() == "Import" }.click()
+            onElement { textAsString() == "The cameras weren't imported" }
+        }
+    }
+
+    /** Runs [block] on a device with no app to choose a file with, then gives it back its own. */
+    private fun UiAutomatorTestScope.withoutFilePicker(block: () -> Unit) {
+        // Those already off too: a run killed halfway leaves its own that way, and this one then puts it back.
+        val pickers = device.executeShellCommand("pm list packages documentsui").lines()
+            .filter { it.isNotBlank() }.map { it.removePrefix("package:").trim() }
+        try {
+            pickers.forEach { device.executeShellCommand("pm disable-user --user 0 $it") }
+            block()
+        } finally {
+            pickers.forEach { device.executeShellCommand("pm enable $it") }
+        }
+    }
+
+    /** Taps [row] in Settings, scrolled to if it's below the screen's edge. */
+    private fun UiAutomatorTestScope.tapRow(row: String) {
+        val text = By.text(row)
+        val found = device.wait(Until.findObject(text), 5_000)
+            ?: onElement { isScrollable }.scrollUntil(Direction.DOWN, Until.findObject(text))
+        checkNotNull(found) { "No $row in Settings" }.click()
+    }
+
+    private fun UiAutomatorTestScope.startWithNothingOnIt() {
         device.executeShellCommand("pm clear $VIGIL")
         // With the dialogs off, one already up when the test began is waited out, unless it has gone.
         if (device.hasObject(By.textEndsWith("isn't responding"))) {
@@ -74,7 +130,9 @@ class MainFlowTest {
             }
         }
         startApp(VIGIL)
+    }
 
+    private fun UiAutomatorTestScope.addCamera() {
         onElement(SLOW) { textAsString() == "Add camera" }.click()
         // Adding starts with a search of the network, which can list real cameras, so the test taps
         // none of them and enters the fake camera's address. The search ending moves the button, so a
@@ -91,16 +149,6 @@ class MainFlowTest {
         // So it's tapped again if the camera hasn't reached the grid.
         onElement { isAddButton() }.click()
         if (onElementOrNull(5_000) { isTile() } == null) onElementOrNull(0) { isAddButton() }?.click()
-
-        val tile = tile()
-        waitForLivePicture(tile.visibleBounds)
-
-        tile.click()
-        onElement(SLOW) { textAsString() == "Live" }
-        waitForLivePicture(Rect(0, 0, device.displayWidth, device.displayHeight))
-
-        pressBack()
-        waitForLivePicture(tile().visibleBounds)
     }
 
     /** The camera's place in the grid, which also says when it's reconnecting or failed. */
