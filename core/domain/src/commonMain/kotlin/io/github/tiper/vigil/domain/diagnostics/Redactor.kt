@@ -2,7 +2,7 @@ package io.github.tiper.vigil.domain.diagnostics
 
 /**
  * Takes what could point at someone's cameras out of a report's text: addresses, user names and
- * passwords, and the cameras' own names.
+ * passwords, and the cameras' own names. Home folders go too, as they hold the user's account name.
  */
 class Redactor(names: Collection<String> = emptyList()) {
     // Longest first, so "Garage door" goes before "Garage" can split it.
@@ -13,6 +13,7 @@ class Redactor(names: Collection<String> = emptyList()) {
         // What's hidden already gets the mark too, so the address it's in still goes whole.
         var clean = URL.replace(withoutSignIns(text.replace(HIDDEN, MARK), MARK)) { "${it.groupValues[1]}://<address>${closing(it.value)}" }
             .replace(MARK, HIDDEN)
+        clean = withoutHomes(clean)
         clean = EMAIL.replace(clean, "<email>")
         clean = MAC.replace(clean, "<mac>")
         clean = IPV4.replace(clean, "<address>")
@@ -127,3 +128,18 @@ private val PATH_SIGN_IN = Regex("""(?<![A-Za-z0-9])($SIGN_IN_FIELDS)=""", Regex
 internal const val NEXT_FIELDS = "$SIGN_IN_FIELDS|channel|stream"
 
 private val NEXT_FIELD = Regex("_(?:$NEXT_FIELDS)=", RegexOption.IGNORE_CASE)
+
+/**
+ * [text] with each home folder, named after the user's account, written as `~`, and the rest of its
+ * path kept: `/Users/…`, `/home/…`, `C:\Users\…` and an iOS app's own. One right after a host, a
+ * path's other folders or a word stays, as in a camera's `rtsp://…/home/live`.
+ */
+internal fun withoutHomes(text: String): String = HOME.replace(text, "~")
+
+/**
+ * A Windows name can hold spaces, so one runs to the `\` after it if there's one, else to a space.
+ * Escaped, as in JSON, the separators come doubled.
+ */
+private val HOME = Regex(
+    """(?<![\w.~\]-])(?:(?:/Users|(?:/var)?/home)/[^/\s"'<>|:*?)\],;]+|[A-Za-z]:[\\/]+[Uu]sers[\\/]+(?:[^\\/\r\n"'<>|:*?)\],;]+(?=\\)|[^\\/\s"'<>|:*?)\],;]+)|(?:/private)?/var/mobile/Containers/Data/Application/[0-9A-Fa-f-]{36})""",
+)

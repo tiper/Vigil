@@ -12,4 +12,13 @@ class DiagnosticsTest {
         assertTrue("notedsecret" !in recent && "thrownsecret" !in recent, recent)
         assertTrue("192.0.2.5" in recent, "the address stays: $recent")
     }
+
+    @Test
+    fun notesAndProblemsKeepNoHomeFolders() {
+        Diagnostics.note("storage", "saving to /home/alice/.config/vigil")
+        Diagnostics.problem(IllegalStateException("/Users/alice/clips/a.mp4: open failed", IllegalStateException("C:\\Users\\alice\\x")), "recording")
+        val recent = Diagnostics.recent.takeLast(2).joinToString("\n")
+        assertTrue("alice" !in recent, recent)
+        assertTrue("~/.config/vigil" in recent && "~/clips/a.mp4" in recent, "the rest of each path stays: $recent")
+    }
 }

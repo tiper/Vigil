@@ -176,4 +176,34 @@ class RedactorTest {
         assertEquals("Failed rtsp://<address> then", redact("Failed rtsp://[2001:db8::1]:554/live then"))
         assertEquals("Failed rtsp://<address> then", redact("Failed rtsp://[2001:db8:1234:abcd:<hidden>:bbbb:cccc:dddd] then"))
     }
+
+    @Test
+    fun homeFoldersBecomeATilde() {
+        assertEquals(
+            "Can't read ~/Library/Application Support/Vigil/cameras.json (No such file)",
+            withoutHomes("Can't read /Users/alice/Library/Application Support/Vigil/cameras.json (No such file)"),
+        )
+        assertEquals("open ~/.local/share/vigil failed", withoutHomes("open /home/alice/.local/share/vigil failed"))
+        assertEquals("open ~/.config", withoutHomes("open /var/home/alice/.config"))
+        assertEquals("""at ~\AppData\Roaming\Vigil""", withoutHomes("""at C:\Users\Alice Smith\AppData\Roaming\Vigil"""))
+        assertEquals("""at ~\\AppData and ~/x""", withoutHomes("""at c:\\users\\alice\\AppData and C:/Users/alice/x"""))
+        assertEquals("""no C:\Users\ or ~ here""", withoutHomes("""no C:\Users\ or C:\Users\alice here"""))
+        assertEquals("file://~/clip.mp4", withoutHomes("file:///Users/alice/clip.mp4"))
+        assertEquals("[in ~, ~]", withoutHomes("[in /Users/alice, /home/alice]"))
+        assertEquals(
+            "(~/Documents/clips)",
+            withoutHomes("(/private/var/mobile/Containers/Data/Application/0B9F2C1E-4A5D-4E6F-8A7B-1C2D3E4F5A6B/Documents/clips)"),
+        )
+    }
+
+    @Test
+    fun cameraPathsThatLookLikeHomesStay() {
+        val text = "rtsp://192.0.2.5/home/live, http://cam.lan:8080/Users/list, rtsp://[fe80::1]/home/x, /data/home/x"
+        assertEquals(text, withoutHomes(text))
+    }
+
+    @Test
+    fun reportsLoseHomeFoldersToo() {
+        assertEquals("Can't read ~/cams.json", redact("Can't read /Users/alice/cams.json"))
+    }
 }

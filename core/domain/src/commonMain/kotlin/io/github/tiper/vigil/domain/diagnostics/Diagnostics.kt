@@ -23,9 +23,9 @@ object Diagnostics {
         keep("$category PROBLEM: ${error::class.simpleName}: ${error.message}" + (error.cause?.let { " (cause ${it::class.simpleName}: ${it.message})" } ?: ""))
     }
 
-    /** Every line loses its sign-ins here, as they can come in any message, an error's too. */
+    /** Every line loses its sign-ins and home folders here, as they can come in any message, an error's too. */
     private fun keep(line: String) {
-        val stamped = "${Clock.System.now().timeOfDay()} ${withoutSignIns(line)}"
+        val stamped = "${Clock.System.now().timeOfDay()} ${withoutHomes(withoutSignIns(line))}"
         lines.update { (it + stamped).takeLast(KEPT) }
     }
 }

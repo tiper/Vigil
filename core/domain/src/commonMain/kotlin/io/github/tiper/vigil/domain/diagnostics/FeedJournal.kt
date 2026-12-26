@@ -146,7 +146,7 @@ const val COPIED_LOG_LIMIT = 60_000
 
 /**
  * What Settings > Copy log copies: the version, the [feeds] journal, then the [notes], each line
- * [withoutSignIns] once more, whoever wrote it, as the log is pasted into public issues. When it's too long for an issue, the
+ * [withoutSignIns] and [withoutHomes] once more, whoever wrote it, as the log is pasted into public issues. When it's too long for an issue, the
  * part with more lines left loses its oldest, until it fits.
  */
 fun copiedLog(
@@ -154,8 +154,8 @@ fun copiedLog(
     feeds: List<String> = FeedJournal.shared.lines(),
     notes: List<String> = Diagnostics.recent,
 ): String {
-    val feeds = feeds.mapTo(mutableListOf(), ::withoutSignIns)
-    val notes = notes.mapTo(mutableListOf(), ::withoutSignIns)
+    val feeds = feeds.mapTo(mutableListOf()) { withoutHomes(withoutSignIns(it)) }
+    val notes = notes.mapTo(mutableListOf()) { withoutHomes(withoutSignIns(it)) }
     val lines = { listOf("Vigil ${version.orEmpty()}", "Feeds (UTC):") + feeds + "Notes (UTC):" + notes }
     // Each line and the line break after it; the last has none, which leaves a character to spare.
     var length = lines().sumOf { it.length + 1 }

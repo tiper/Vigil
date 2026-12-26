@@ -32,4 +32,10 @@ class CopiedLogTest {
         )
         assertTrue("feedsecret" !in log && "notesecret" !in log, log)
     }
+
+    @Test
+    fun noHomeFoldersInAnyLine() {
+        val log = copiedLog("1.0", feeds = listOf("10:00:00.000 /Users/alice/a"), notes = listOf("10:00:01.000 rtsp: /home/alice/b"))
+        assertTrue("alice" !in log && "~/a" in log && "~/b" in log, log)
+    }
 }
