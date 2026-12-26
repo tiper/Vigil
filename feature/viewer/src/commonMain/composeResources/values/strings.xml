@@ -13,6 +13,7 @@
     <string name="recording_saved">Recording saved to %1$s</string>
     <string name="recording_incomplete">Recording saved to %1$s, but part of it couldn't be read</string>
     <string name="recording_stopped_full">Storage is almost full. Recording stopped and saved to %1$s</string>
+    <string name="recording_stopped_full_incomplete">Storage is almost full. Recording stopped and saved to %1$s, but part of it couldn't be read</string>
     <string name="recording_kept">Couldn't save the recording. Vigil keeps it for 7 days from when it was made.</string>
     <string name="save_failed">Couldn't save the file</string>
     <string name="edit_camera">Edit camera</string>

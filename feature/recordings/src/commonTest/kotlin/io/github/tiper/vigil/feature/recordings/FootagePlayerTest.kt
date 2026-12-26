@@ -147,6 +147,17 @@ class FootagePlayerTest {
     }
 
     @Test
+    fun stoppingPastWhereASegmentFailsSaysSo() = runTest {
+        val played = play(from = 8, playing = false, read = { segment, from ->
+            flow {
+                emitAll(read(segment, from).take(1))
+                error("Can't read on")
+            }
+        })
+        assertEquals(1, played.unreadable)
+    }
+
+    @Test
     fun footageRecordedMeanwhileIsPlayedToo() = runTest {
         var now = segments.take(1)
         val played = play(from = 6, playing = true) { FootageTimeline(now) }

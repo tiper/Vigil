@@ -100,9 +100,10 @@ internal class DefaultFootageRepository(
         lock.withLock { files[segment.key]?.let { SystemFileSystem.source(it).buffered() } }?.use { source ->
             if (!FootageFile.readHeader(source)) throw IOException("Not footage this version reads")
             source.skip(offset - FootageFile.HEADER_BYTES)
-            // A segment is only listed once it has a piece, so one without any is damaged. Later on, damage is where it ends.
-            emit(FootageFile.read(source) ?: throw IOException("Nothing in it can be read"))
-            while (true) emit(FootageFile.read(source) ?: break)
+            var last: FootageItem? = null
+            while (true) last = (FootageFile.read(source) ?: break).also { emit(it) }
+            // A segment lasts until its last piece, even once a crash cut it short: ending before that, it lost some.
+            if (last == null || last.at.inWholeMilliseconds < segment.duration.inWholeMilliseconds) throw IOException("Damaged or cut short")
         }
     }.flowOn(io)
 

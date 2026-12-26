@@ -12,6 +12,7 @@ import io.github.tiper.vigil.domain.usecase.RecordingResult
 import io.github.tiper.vigil.domain.usecase.RecordingResults
 import io.github.tiper.vigil.feature.viewer.resources.Res
 import io.github.tiper.vigil.feature.viewer.resources.recording_incomplete
+import io.github.tiper.vigil.feature.viewer.resources.recording_stopped_full_incomplete
 import kotlin.test.Test
 import org.jetbrains.compose.resources.getString
 
@@ -23,6 +24,12 @@ class RecordingResultHostTest {
     @Test
     fun saysWhenPartOfAClipCouldNotBeRead() =
         says(RecordingResult.Saved(SavedMedia("a.mov", MediaLocation.Folder("Movies")), incomplete = true)) { getString(Res.string.recording_incomplete, "Movies") }
+
+    @Test
+    fun saysBothWhenStorageIsFullAndPartOfAClipCouldNotBeRead() =
+        says(RecordingResult.Saved(SavedMedia("a.mov", MediaLocation.Folder("Movies")), storageFull = true, incomplete = true)) {
+            getString(Res.string.recording_stopped_full_incomplete, "Movies")
+        }
 
     private fun says(result: RecordingResult, text: suspend () -> String) = runComposeUiTest {
         val results = RecordingResults()
