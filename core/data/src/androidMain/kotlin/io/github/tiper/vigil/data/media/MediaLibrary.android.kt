@@ -90,7 +90,13 @@ private class AndroidMediaLibrary(private val context: Context) : MediaLibrary {
 
     private fun ownVideo(fileName: String) = File(ownVideos(), fileName)
 
-    override fun freeSpace(): Long = context.cacheDir.usableSpace
+    /**
+     * Shared storage, where videos go on every version: it can be on another disk than Vigil's own files,
+     * an SD card the phone has taken in as its storage, say. Vigil's cache when that storage isn't there.
+     */
+    override fun freeSpace(): Long = freeSpaceAt((context.getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: context.cacheDir).path)
+
+    override fun freeSpace(directory: String): Long = freeSpaceAt(directory)
 
     private enum class Collection { Images, Video }
 
