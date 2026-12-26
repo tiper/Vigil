@@ -31,7 +31,7 @@ internal data class Playback(val from: Instant, val playing: Boolean, val speed:
  * them, until there's no more.
  *
  * @param timeline the footage as it is now, which grows and loses its oldest while this plays.
- * @param onPosition told the moment each picture is from, as it's played; still, told [Playback.from] once that has been read.
+ * @param onPosition told the moment each picture is from, as it's played; still, told [Playback.from] once reading got that far.
  * @param onSound given the sound that goes with the picture, at normal speed.
  * @param onEnd told when playing ran out of footage.
  * @param onUnreadable told why a segment, or the rest of it, couldn't be read. Playing goes on with the next one.
@@ -58,14 +58,10 @@ internal fun playFootage(
         val playing = segment
         val offset = if (entering) (from - playing.start).coerceAtLeast(Duration.ZERO) else null
         var more = true
-        var failed = false
-        // Once something past the still picture has been read, failing to read on changes nothing.
-        read(playing, offset ?: Duration.ZERO).catch {
-            if (more) {
-                failed = true
-                onUnreadable(it)
-            }
-        }.takeWhile { more }.collect { item ->
+        // Still, whether the picture shown is the one of that moment, and not an earlier one: failing to read on changes nothing then.
+        var reached = false
+        read(playing, offset ?: Duration.ZERO).catch { if (!reached) onUnreadable(it) }.takeWhile { more }.collect { item ->
+            if (!playback.playing && offset != null) reached = item.at >= offset
             if (offset != null && item.at <= offset) {
                 // Video only makes sense from its keyframe on, so what leads up to the moment goes by at once.
                 item.picture()?.let { emit(it) }
@@ -82,8 +78,7 @@ internal fun playFootage(
             }
         }
         if (!playback.playing) {
-            // Not as each picture leading up to the moment goes by: reading may yet fail before it.
-            if (!failed) onPosition(from)
+            if (reached) onPosition(from)
             // The picture stays up for as long as anyone looks at it.
             awaitCancellation()
         }

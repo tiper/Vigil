@@ -157,6 +157,19 @@ class RecordingsViewModelTest {
     }
 
     @Test
+    fun playingToWhereARecordingBreaksOffPausesOnItsLastPicture() = runTest {
+        footage.items = flow {
+            emit(FootageItem.Picture(20.seconds, ByteArray(1)))
+            error("Can't read on")
+        }
+        val recordings = recordings(openAt = at(20))
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { recordings.picture.collect {} }
+        assertFalse(recordings.state.value.playing)
+        assertEquals(at(20), recordings.position.value)
+        assertFalse(recordings.isUnreadable.value)
+    }
+
+    @Test
     fun opensOnAPictureWhenRecordingHasOnlyJustGoneOn() = runTest {
         footage.segments.value += FootageSegment(door, at(600), 4.seconds, 1)
         assertEquals(at(600), recordings().position.value)

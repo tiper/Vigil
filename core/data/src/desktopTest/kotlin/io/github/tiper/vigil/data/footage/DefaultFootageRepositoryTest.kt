@@ -241,8 +241,12 @@ class DefaultFootageRepositoryTest {
 
     @Test
     fun oneCutShortByACrashIsReadToItsNewEnd() = runTest {
-        repository().record(camera, start).apply { listOf(0, 2_000, 4_000).forEach { add(frame(it)) } }
-        root.walk().single { it.isFile }.run { writeBytes(readBytes().run { copyOf(size - 3) }) }
+        repository().record(camera, start).apply { listOf(0, 2_000, 4_000).forEach { add(frame(it)) }; close() }
+        // As a crash leaves it: not finished, and its last piece only partly written.
+        root.walk().single { it.isFile }.run {
+            resolveSibling("1800000000000.part").writeBytes(readBytes().run { copyOf(size - 3) })
+            delete()
+        }
 
         val footage = repository()
         val segment = footage.observeSegments().first().single()
