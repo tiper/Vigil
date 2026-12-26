@@ -146,15 +146,20 @@ private const val NAME = """[^\\/\s"'<>|:*?)\],;&#]+"""
 
 private const val UNIX_HOME = """(?:/Users|(?:/var)?/home)/$NAME"""
 
+private const val WINDOWS_USERS = """[A-Za-z]:[\\/]+[Uu]sers[\\/]+"""
+
 /**
- * A Windows name can hold spaces, quotes and brackets, so one runs to the `\` or `/` after it, or
- * to the `"` that closes a quoted folder, if there's one, else as [NAME] does. It doesn't end in a
- * space, so it doesn't run on through a sentence to a path after it, nor past a query's `&` or `#`.
- * Escaped, as in JSON, the separators come doubled.
+ * A Windows name can hold spaces, quotes, brackets, `&` and `#`, so one runs to the `\` or `/`
+ * after it, or to the `"` that closes a quoted folder, if there's one, else as [NAME] does. It
+ * doesn't end in a space, so it doesn't run on through a sentence to a path after it. Escaped, as
+ * in JSON, the separators come doubled.
  */
-private const val WINDOWS_HOME = """[A-Za-z]:[\\/]+[Uu]sers[\\/]+(?:[^\\/\r\n"<>|:*?&#]*[^\\/\s"<>|:*?&#](?=[\\/"])|$NAME)"""
+private const val WINDOWS_HOME = """$WINDOWS_USERS(?:[^\\/\r\n"<>|:*?]*[^\\/\s"<>|:*?](?=[\\/"])|$NAME)"""
+
+/** As [WINDOWS_HOME], but a query's value: there `&` and `#` end it, so the rest of the query stays. */
+private const val QUERY_WINDOWS_HOME = """(?<==)$WINDOWS_USERS(?:[^\\/\r\n"<>|:*?&#]*[^\\/\s"<>|:*?&#](?=[\\/"&#])|$NAME)"""
 
 private const val IOS_HOME = """(?:/private)?/var/mobile/Containers/Data/Application/[0-9A-Fa-f-]{36}"""
 
 /** Not right after what can come before a camera's path: a host, a bracket, another folder or a word. */
-private val HOME = Regex("""(?<![\w.~\]-])(?:$UNIX_HOME|$WINDOWS_HOME|$IOS_HOME)""")
+private val HOME = Regex("""(?<![\w.~\]-])(?:$UNIX_HOME|$QUERY_WINDOWS_HOME|$WINDOWS_HOME|$IOS_HOME)""")
