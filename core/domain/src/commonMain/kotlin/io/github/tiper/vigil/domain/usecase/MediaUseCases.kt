@@ -155,8 +155,11 @@ class RetryUnsavedRecordingsUseCase(private val unsaved: UnsavedRecordingReposit
 
 /** How a recording ended, or that some couldn't be deleted. */
 sealed interface RecordingResult {
-    /** @param storageFull it stopped by itself, to leave room to save it. */
-    data class Saved(val media: SavedMedia, val storageFull: Boolean = false) : RecordingResult
+    /**
+     * @param storageFull it stopped by itself, to leave room to save it.
+     * @param incomplete part of it couldn't be read, and was left out.
+     */
+    data class Saved(val media: SavedMedia, val storageFull: Boolean = false, val incomplete: Boolean = false) : RecordingResult
 
     /** It couldn't be saved, but can be tried again: see [RetryUnsavedRecordingsUseCase]. */
     data object Kept : RecordingResult

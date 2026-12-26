@@ -147,6 +147,31 @@ class FootagePlayerTest {
     }
 
     @Test
+    fun stoppingPastWhereASegmentFailsSaysSo() = runTest {
+        val played = play(from = 7, playing = false, read = { segment, from ->
+            flow {
+                emitAll(read(segment, from).take(1))
+                error("Can't read on")
+            }
+        })
+        assertEquals(1, played.unreadable)
+        assertEquals(emptyList(), played.positions)
+    }
+
+    @Test
+    fun stoppingOnTheLastPictureBeforeASegmentFailsShowsIt() = runTest {
+        val played = play(from = 6, playing = false, read = { segment, from ->
+            flow {
+                emitAll(read(segment, from).take(1))
+                error("Can't read on")
+            }
+        })
+        assertEquals(listOf(6), played.seconds)
+        assertEquals(listOf(epoch + 6.seconds), played.positions)
+        assertEquals(0, played.unreadable)
+    }
+
+    @Test
     fun footageRecordedMeanwhileIsPlayedToo() = runTest {
         var now = segments.take(1)
         val played = play(from = 6, playing = true) { FootageTimeline(now) }

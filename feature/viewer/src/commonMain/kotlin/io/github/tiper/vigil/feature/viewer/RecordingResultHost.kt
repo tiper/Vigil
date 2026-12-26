@@ -21,9 +21,11 @@ import io.github.tiper.vigil.core.ui.resources.footage_not_deleted
 import io.github.tiper.vigil.domain.usecase.RecordingResult
 import io.github.tiper.vigil.domain.usecase.RecordingResults
 import io.github.tiper.vigil.feature.viewer.resources.Res
+import io.github.tiper.vigil.feature.viewer.resources.recording_incomplete
 import io.github.tiper.vigil.feature.viewer.resources.recording_kept
 import io.github.tiper.vigil.feature.viewer.resources.recording_saved
 import io.github.tiper.vigil.feature.viewer.resources.recording_stopped_full
+import io.github.tiper.vigil.feature.viewer.resources.recording_stopped_full_incomplete
 import io.github.tiper.vigil.feature.viewer.resources.save_failed
 import io.github.tiper.vigil.feature.viewer.resources.video_gone
 import io.github.tiper.vigil.feature.viewer.resources.watch_saved
@@ -51,7 +53,12 @@ fun RecordingResultHost(results: RecordingResults, onPlay: suspend (fileName: St
             val chosen = snackbarHostState.showSnackbar(
                 when (result) {
                     is RecordingResult.Saved -> getString(
-                        if (result.storageFull) Res.string.recording_stopped_full else Res.string.recording_saved,
+                        when {
+                            result.storageFull && result.incomplete -> Res.string.recording_stopped_full_incomplete
+                            result.storageFull -> Res.string.recording_stopped_full
+                            result.incomplete -> Res.string.recording_incomplete
+                            else -> Res.string.recording_saved
+                        },
                         describe(result.media.location),
                     )
                     RecordingResult.Kept -> getString(Res.string.recording_kept)
