@@ -27,6 +27,7 @@ import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -156,41 +157,44 @@ internal class DefaultDeviceCameraRepository(
         return settings.copy(credentials = settings.credentials.copy(password = kept)).also { cache.value = it }
     }
 
-    private suspend fun write(settings: DeviceCameraSettings) {
-        withContext(ioDispatcher) {
-            store.write(
-                KEY,
-                json.encodeToString(
-                    Entity(
-                        enabled = settings.enabled,
-                        lens = settings.lens.name,
-                        width = settings.mode.width,
-                        height = settings.mode.height,
-                        frameRate = settings.mode.frameRate,
-                        sound = settings.sound,
-                        night = settings.night,
-                        nightMono = settings.nightMono,
-                        comeBack = settings.comeBack,
-                        makerListChecked = settings.makerListChecked,
-                        interruption = settings.interruption?.kind?.name,
-                        interruptedAt = settings.interruption?.at?.toEpochMilliseconds(),
-                        username = settings.credentials.username,
-                        cameraId = settings.cameraId.value,
-                    ),
+    /** Finished once begun, so that the file, the password and what's shown agree even when the screen is closed. */
+    private suspend fun write(settings: DeviceCameraSettings) = withContext(NonCancellable + ioDispatcher) {
+        store.write(
+            KEY,
+            json.encodeToString(
+                Entity(
+                    enabled = settings.enabled,
+                    lens = settings.lens.name,
+                    width = settings.mode.width,
+                    height = settings.mode.height,
+                    frameRate = settings.mode.frameRate,
+                    sound = settings.sound,
+                    night = settings.night,
+                    nightMono = settings.nightMono,
+                    comeBack = settings.comeBack,
+                    makerListChecked = settings.makerListChecked,
+                    interruption = settings.interruption?.kind?.name,
+                    interruptedAt = settings.interruption?.at?.toEpochMilliseconds(),
+                    username = settings.credentials.username,
+                    cameraId = settings.cameraId.value,
                 ),
-            )
-        }
+            ),
+        )
         // After the file, so that a file that can't be written leaves the password as it was too.
         val password = settings.credentials.password
+        val shown = cache.value?.credentials?.password
         if (password != standIn && password != keptPassword) {
             try {
-                withContext(ioDispatcher) { secrets.write(PASSWORD, password) }
+                secrets.write(PASSWORD, password)
+                keptPassword = password
             } catch (e: Exception) {
-                // The rest is in the file: shown with the password still kept, as the next start reads them.
-                cache.value?.let { cache.value = settings.copy(credentials = settings.credentials.copy(password = it.credentials.password)) }
-                throw e
+                // Only a new password fails the change: one that couldn't be kept since the start is tried again with each.
+                if (password != shown) {
+                    // The rest is in the file: shown with the password still kept, as the next start reads them.
+                    shown?.let { cache.value = settings.copy(credentials = settings.credentials.copy(password = it)) }
+                    throw e
+                }
             }
-            keptPassword = password
         }
         cache.value = settings
     }

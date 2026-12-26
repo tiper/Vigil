@@ -263,6 +263,18 @@ class DeviceCameraRepositoryTest {
     }
 
     @Test
+    fun aChangeSavedWhileThePasswordStillCantBeKeptDoesntFail() = runTest {
+        secrets.isOpen = false
+        val repository = repository()
+        val made = repository.observeSettings().first().credentials.password
+
+        repository.update { it.copy(sound = true) }
+
+        assertEquals(made, repository.observeSettings().first().credentials.password)
+        assertTrue(repository().observeSettings().first().sound)
+    }
+
+    @Test
     fun whatStoppedTheCameraIsKept() = runTest {
         val paused = DeviceCameraInterruption(DeviceCameraInterruption.Kind.Paused, Instant.fromEpochMilliseconds(1_700_000_000_123))
         repository().update { it.copy(interruption = paused) }
