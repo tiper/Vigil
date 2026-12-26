@@ -67,4 +67,5 @@
         <item quantity="one">%1$d coisa a fazer</item>
         <item quantity="other">%1$d coisas a fazer</item>
     </plurals>
+    <string name="setting_not_saved">Não foi possível guardar esta definição</string>
 </resources>

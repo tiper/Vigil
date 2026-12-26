@@ -5,6 +5,8 @@ import io.github.tiper.vigil.domain.lock.AppLock
 import io.github.tiper.vigil.domain.model.CameraId
 import io.github.tiper.vigil.domain.model.FootageRetention
 import io.github.tiper.vigil.domain.model.FootageSegment
+import io.github.tiper.vigil.domain.model.QuietHours
+import io.github.tiper.vigil.domain.model.ViewSettings
 import io.github.tiper.vigil.domain.repository.AppLockRepository
 import io.github.tiper.vigil.domain.repository.CameraBackupRepository
 import io.github.tiper.vigil.domain.repository.InvalidBackupException
@@ -29,11 +31,13 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.ExperimentalTime
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -44,6 +48,7 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withTimeoutOrNull
 
 @OptIn(ExperimentalCoroutinesApi::class, ExperimentalTime::class)
 class SettingsViewModelTest {
@@ -123,6 +128,30 @@ class SettingsViewModelTest {
         viewModel.confirmRetention()
         assertNull(viewModel.retentionToConfirm.value)
         assertEquals(fewerDays, kept)
+    }
+
+    @Test
+    fun aSettingThatCannotBeSavedSaysSoAndStaysAsItWas() = runTest {
+        settings.failing = true
+        val changes = listOf(
+            { viewModel.showStreamStats(true) },
+            { viewModel.watchInBackground(true) },
+            { viewModel.quietHours(QuietHours(22 * 60, 7 * 60)) },
+            { viewModel.chooseRetention(FootageRetention(maxGigabytes = 50)) },
+            { viewModel.chooseRetention(fewerDays); viewModel.confirmRetention() },
+        )
+        changes.forEach { change ->
+            change()
+            assertNotNull(withTimeoutOrNull(1.seconds) { viewModel.notSaved.first() })
+        }
+        assertEquals(ViewSettings(), settings.state.value)
+    }
+
+    @Test
+    fun aSavedSettingSaysNothing() = runTest {
+        viewModel.showStreamStats(true)
+        assertNull(withTimeoutOrNull(1.seconds) { viewModel.notSaved.first() })
+        assertTrue(settings.state.value.showStreamStats)
     }
 
     @Test

@@ -3,6 +3,7 @@ package io.github.tiper.vigil.data.repository
 import io.github.tiper.vigil.data.platform.KeyValueStore
 import io.github.tiper.vigil.data.platform.Secret
 import io.github.tiper.vigil.data.platform.SecretStore
+import io.github.tiper.vigil.domain.model.Credentials
 import io.github.tiper.vigil.domain.model.DeviceCameraInterruption
 import io.github.tiper.vigil.domain.model.DeviceCameraLens
 import io.github.tiper.vigil.domain.model.DeviceCameraMode
@@ -34,8 +35,12 @@ import kotlinx.serialization.json.Json
 class DeviceCameraRepositoryTest {
     private class MapStore : KeyValueStore {
         val values = mutableMapOf<String, String>()
+        var failing = false
         override suspend fun read(key: String) = values[key]
-        override suspend fun write(key: String, value: String) { values[key] = value }
+        override suspend fun write(key: String, value: String) {
+            check(!failing) { "Disk full" }
+            values[key] = value
+        }
         override suspend fun delete(key: String) { values.remove(key) }
     }
 
@@ -204,6 +209,69 @@ class DeviceCameraRepositoryTest {
         assertEquals(DeviceCameraLens.Front, kept.lens)
         assertNotEquals(before.credentials.password, kept.credentials.password)
         assertEquals(DeviceCameraSettings.DEFAULT_USERNAME, kept.credentials.username)
+    }
+
+    @Test
+    fun aNewPasswordThatCannotBeSavedChangesNothing() = runTest {
+        val repository = repository()
+        val before = repository.observeSettings().first()
+        files.failing = true
+
+        assertFailsWith<IllegalStateException> { repository.newPassword() }
+
+        files.failing = false
+        assertEquals(before, repository.observeSettings().first())
+        assertEquals(before, repository().observeSettings().first())
+    }
+
+    @Test
+    fun aSignInThatCannotBeSavedChangesNothing() = runTest {
+        val repository = repository()
+        val before = repository.observeSettings().first()
+        files.failing = true
+
+        assertFailsWith<IllegalStateException> { repository.update { it.copy(credentials = Credentials("garden", "another-password")) } }
+
+        files.failing = false
+        assertEquals(before, repository.observeSettings().first())
+        assertEquals(before, repository().observeSettings().first())
+    }
+
+    @Test
+    fun aSignInWhosePasswordCannotBeKeptShowsWhatTheNextStartReads() = runTest {
+        val repository = repository()
+        val before = repository.observeSettings().first()
+        secrets.isOpen = false
+
+        assertFailsWith<IllegalStateException> { repository.update { it.copy(credentials = Credentials("garden", "another-password")) } }
+
+        secrets.isOpen = true
+        val shown = repository.observeSettings().first().credentials
+        assertEquals(Credentials("garden", before.credentials.password), shown)
+        assertEquals(shown, repository().observeSettings().first().credentials)
+    }
+
+    @Test
+    fun aPasswordThatCouldNotBeKeptIsKeptWithTheNextChange() = runTest {
+        secrets.isOpen = false
+        val repository = repository()
+        val made = repository.observeSettings().first().credentials.password
+
+        secrets.isOpen = true
+        repository.update { it.copy(sound = true) }
+        assertEquals(made, repository().observeSettings().first().credentials.password)
+    }
+
+    @Test
+    fun aChangeSavedWhileThePasswordStillCantBeKeptDoesntFail() = runTest {
+        secrets.isOpen = false
+        val repository = repository()
+        val made = repository.observeSettings().first().credentials.password
+
+        repository.update { it.copy(sound = true) }
+
+        assertEquals(made, repository.observeSettings().first().credentials.password)
+        assertTrue(repository().observeSettings().first().sound)
     }
 
     @Test
