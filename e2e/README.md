@@ -2,7 +2,7 @@
 
 `MainFlowTest` has three tests. The first does what a new user does first: adds a camera by its address, sees it in the grid, opens it until it's live, and goes back to the grid. It checks that the fake camera's colour bars are on screen at each step, so a picture that never arrives fails it.
 
-The second switches off the emulator's file picker, to check that exporting and importing the camera list say so when they can't, and switches it on again. The third puts a stand-in of its own in the picker's place, to check that importing says nothing when you cancel, and says so when the file can't be read. If a run is killed halfway, run the tests again, or switch the picker back on with `adb shell pm enable` and the package that `adb shell pm list packages documentsui` names. On a phone they would switch off the phone's own picker, so use an emulator.
+The second switches off the emulator's file picker, to check that exporting and importing the camera list say so when they can't, and switches it on again. The third puts a stand-in of its own in the picker's place, to check that importing says nothing when you cancel, and says so when the file can't be read. If a run is killed halfway, run the tests again, or switch the picker back on with `adb shell pm enable` and the package that `adb shell pm list packages documentsui` names, and remove the stand-in with `adb uninstall io.github.tiper.vigil.e2e.test`. On a phone they would switch off the phone's own picker, so use an emulator.
 
 Start the fake camera, which keeps running, then run the tests from a second terminal:
 
