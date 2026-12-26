@@ -50,9 +50,7 @@ private class DesktopMediaLibrary : MediaLibrary {
 
     override fun freeSpace(): Long = freeSpace(videos.toString())
 
-    /** Asks the nearest folder there is: a missing one, or a link to a disk that's gone, would have no space at all. */
-    override fun freeSpace(directory: String): Long =
-        generateSequence(File(directory).absoluteFile, File::getParentFile).firstOrNull(File::exists)?.usableSpace ?: 0
+    override fun freeSpace(directory: String): Long = freeSpaceAt(directory)
 
     /** Held until this Vigil ends, however it does: the system lets go of it. */
     private var using: FileLock? = null
