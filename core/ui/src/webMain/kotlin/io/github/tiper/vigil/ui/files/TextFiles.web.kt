@@ -14,12 +14,9 @@ actual fun rememberSaveTextFile(onSaved: (Boolean) -> Unit): (fileName: String, 
 }
 
 @Composable
-actual fun rememberOpenTextFile(onOpened: (String?) -> Unit): () -> Boolean {
+actual fun rememberOpenTextFile(onOpened: (String?) -> Unit): () -> Unit {
     val callback = rememberUpdatedState(onOpened)
-    return {
-        pickText { text -> callback.value(text) }
-        true
-    }
+    return { pickText { text -> callback.value(text) } }
 }
 
 private fun download(fileName: String, text: String): Unit = js(
@@ -35,7 +32,7 @@ private fun download(fileName: String, text: String): Unit = js(
     }""",
 )
 
-/** Browsers don't report a cancelled file chooser, so [onText] is only called when a file was picked. */
+/** [onText] is only called when a file was picked: cancelling doesn't fire `change`. */
 private fun pickText(onText: (String?) -> Unit): Unit = js(
     """{
     const input = document.createElement('input');

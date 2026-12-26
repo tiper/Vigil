@@ -32,13 +32,15 @@ actual fun rememberSaveTextFile(onSaved: (Boolean) -> Unit): (fileName: String, 
 }
 
 @Composable
-actual fun rememberOpenTextFile(onOpened: (String?) -> Unit): () -> Boolean {
+actual fun rememberOpenTextFile(onOpened: (String?) -> Unit): () -> Unit {
     val context = LocalContext.current
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        onOpened(uri?.let { runCatching { context.contentResolver.openInputStream(it)!!.use { input -> input.readBytes().decodeToString() } }.getOrNull() })
+        if (uri != null) {
+            onOpened(runCatching { context.contentResolver.openInputStream(uri)!!.use { it.readBytes().decodeToString() } }.getOrNull())
+        }
     }
     // Some file managers label .json files as plain text or nothing at all.
-    return { launcher.launchIfAny(arrayOf(MIME_TYPE, "text/*", "application/octet-stream")) }
+    return { if (!launcher.launchIfAny(arrayOf(MIME_TYPE, "text/*", "application/octet-stream"))) onOpened(null) }
 }
 
 /** Opens the system's picker; `false` when the device has none. */

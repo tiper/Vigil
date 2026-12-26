@@ -42,18 +42,17 @@ actual fun rememberSaveTextFile(onSaved: (Boolean) -> Unit): (fileName: String, 
 
 @OptIn(ExperimentalForeignApi::class)
 @Composable
-actual fun rememberOpenTextFile(onOpened: (String?) -> Unit): () -> Boolean {
+actual fun rememberOpenTextFile(onOpened: (String?) -> Unit): () -> Unit {
     val controller = LocalUIViewController.current
     val callback = rememberUpdatedState(onOpened)
     val delegate = remember { PickerDelegate() }
     return {
         delegate.onPicked = { urls ->
-            callback.value(urls.firstOrNull()?.let { NSString.stringWithContentsOfURL(it, NSUTF8StringEncoding, null) })
+            urls.firstOrNull()?.let { callback.value(NSString.stringWithContentsOfURL(it, NSUTF8StringEncoding, null)) }
         }
         val picker = UIDocumentPickerViewController(forOpeningContentTypes = listOf(UTTypeJSON, UTTypePlainText), asCopy = true)
         picker.delegate = delegate
         controller.presentViewController(picker, animated = true, completion = null)
-        true
     }
 }
 

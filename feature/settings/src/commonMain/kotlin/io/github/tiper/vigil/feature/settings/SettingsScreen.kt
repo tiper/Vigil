@@ -104,16 +104,14 @@ fun SettingsScreen(
     val notImported = stringResource(Res.string.cameras_not_imported)
     val save = rememberSaveTextFile { ok -> scope.launch { snackbar.showSnackbar(if (ok) saved else notSaved) } }
     val open = rememberOpenTextFile { text ->
-        if (text == null) return@rememberOpenTextFile
         scope.launch {
-            val message = viewModel.restore(text).fold(
+            val message = if (text == null) notImported else viewModel.restore(text).fold(
                 onSuccess = { count -> getPluralString(Res.plurals.cameras_imported, count, count) },
                 onFailure = { if (it is InvalidBackupException) notAList else notImported },
             )
             snackbar.showSnackbar(message)
         }
     }
-    val pickBackup: () -> Unit = { if (!open()) scope.launch { snackbar.showSnackbar(notImported) } }
     @Suppress("DEPRECATION")
     val clipboard = LocalClipboardManager.current
     val logCopied = stringResource(Res.string.log_copied)
@@ -202,7 +200,7 @@ fun SettingsScreen(
                     )
                     ActionRow(stringResource(Res.string.export_cameras), onClick = { confirmExport = true })
                 }
-                ActionRow(stringResource(Res.string.import_cameras), onClick = { if (state.hasCameras) confirmImport = true else pickBackup() })
+                ActionRow(stringResource(Res.string.import_cameras), onClick = { if (state.hasCameras) confirmImport = true else open() })
                 ActionRow(
                     stringResource(Res.string.copy_log),
                     onClick = {
@@ -238,7 +236,7 @@ fun SettingsScreen(
             dismiss = stringResource(CoreRes.string.cancel),
             onConfirm = {
                 confirmImport = false
-                pickBackup()
+                open()
             },
             onDismiss = { confirmImport = false },
         )

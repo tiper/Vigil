@@ -5,4 +5,19 @@
     <queries>
         <package android:name="io.github.tiper.vigil.e2e" />
     </queries>
+
+    <application>
+        <!-- Off except in the test that uses it: on, it would count as a file picker in the one that has none. -->
+        <activity
+            android:name=".StandInFilePicker"
+            android:enabled="false"
+            android:exported="true"
+            android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="android.intent.action.OPEN_DOCUMENT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity>
+    </application>
 </manifest>

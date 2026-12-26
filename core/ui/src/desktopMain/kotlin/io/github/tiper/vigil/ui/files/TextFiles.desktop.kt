@@ -16,11 +16,10 @@ actual fun rememberSaveTextFile(onSaved: (Boolean) -> Unit): (fileName: String, 
 }
 
 @Composable
-actual fun rememberOpenTextFile(onOpened: (String?) -> Unit): () -> Boolean {
+actual fun rememberOpenTextFile(onOpened: (String?) -> Unit): () -> Unit {
     val callback = rememberUpdatedState(onOpened)
     return {
-        callback.value(choose(FileDialog.LOAD, null)?.let { runCatching { it.readText() }.getOrNull() })
-        true
+        choose(FileDialog.LOAD, null)?.let { file -> callback.value(runCatching { file.readText() }.getOrNull()) }
     }
 }
 
