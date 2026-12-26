@@ -147,11 +147,12 @@ private const val NAME = """[^\\/\s"'<>|:*?)\],;&#]+"""
 private const val UNIX_HOME = """(?:/Users|(?:/var)?/home)/$NAME"""
 
 /**
- * A Windows name can hold spaces, quotes and brackets, so one runs to the `\` or `/` after it if
- * there's one, else as [NAME] does. It doesn't end in a space, so it doesn't run on through a
- * sentence to a path after it. Escaped, as in JSON, the separators come doubled.
+ * A Windows name can hold spaces, quotes and brackets, so one runs to the `\` or `/` after it, or
+ * to the `"` that closes a quoted folder, if there's one, else as [NAME] does. It doesn't end in a
+ * space, so it doesn't run on through a sentence to a path after it, nor past a query's `&` or `#`.
+ * Escaped, as in JSON, the separators come doubled.
  */
-private const val WINDOWS_HOME = """[A-Za-z]:[\\/]+[Uu]sers[\\/]+(?:[^\\/\r\n"<>|:*?]*[^\\/\s"<>|:*?](?=[\\/])|$NAME)"""
+private const val WINDOWS_HOME = """[A-Za-z]:[\\/]+[Uu]sers[\\/]+(?:[^\\/\r\n"<>|:*?&#]*[^\\/\s"<>|:*?&#](?=[\\/"])|$NAME)"""
 
 private const val IOS_HOME = """(?:/private)?/var/mobile/Containers/Data/Application/[0-9A-Fa-f-]{36}"""
 
