@@ -67,4 +67,5 @@
         <item quantity="one">%1$d thing to do</item>
         <item quantity="other">%1$d things to do</item>
     </plurals>
+    <string name="setting_not_saved">Couldn't save this setting</string>
 </resources>

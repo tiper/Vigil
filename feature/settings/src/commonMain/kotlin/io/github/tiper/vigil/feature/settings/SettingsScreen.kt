@@ -12,6 +12,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -19,7 +20,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -59,6 +62,7 @@ import io.github.tiper.vigil.feature.settings.resources.section_alerts
 import io.github.tiper.vigil.feature.settings.resources.section_cameras
 import io.github.tiper.vigil.feature.settings.resources.section_privacy
 import io.github.tiper.vigil.feature.settings.resources.section_recordings
+import io.github.tiper.vigil.feature.settings.resources.setting_not_saved
 import io.github.tiper.vigil.feature.settings.resources.settings
 import io.github.tiper.vigil.feature.settings.resources.show_stream_stats_body
 import io.github.tiper.vigil.feature.settings.resources.sync
@@ -82,8 +86,10 @@ import io.github.tiper.vigil.ui.notifications.canWatchInBackground
 import io.github.tiper.vigil.ui.notifications.rememberNotificationAccess
 import io.github.tiper.vigil.ui.platform.canSync
 import io.github.tiper.vigil.ui.window.clearOfBanner
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.getPluralString
+import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
@@ -102,6 +108,13 @@ fun SettingsScreen(
     val notSaved = stringResource(Res.string.camera_list_not_saved)
     val notAList = stringResource(Res.string.camera_list_invalid)
     val notImported = stringResource(Res.string.cameras_not_imported)
+    val haptics = LocalHapticFeedback.current
+    LaunchedEffect(viewModel) {
+        viewModel.notSaved.collectLatest {
+            haptics.performHapticFeedback(HapticFeedbackType.Reject)
+            snackbar.showSnackbar(getString(Res.string.setting_not_saved))
+        }
+    }
     val save = rememberSaveTextFile { ok -> scope.launch { snackbar.showSnackbar(if (ok) saved else notSaved) } }
     val open = rememberOpenTextFile { text ->
         if (text == null) return@rememberOpenTextFile

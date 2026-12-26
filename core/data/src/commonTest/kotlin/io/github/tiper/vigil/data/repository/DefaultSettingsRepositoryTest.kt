@@ -10,6 +10,7 @@ import io.github.tiper.vigil.domain.model.RecordingMode
 import io.github.tiper.vigil.domain.model.ViewSettings
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFails
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
@@ -22,10 +23,12 @@ class DefaultSettingsRepositoryTest {
     private class Files : KeyValueStore {
         val files = HashMap<String, String>()
         var writes = 0
+        var failing = false
 
         override suspend fun read(key: String) = files[key]
 
         override suspend fun write(key: String, value: String) {
+            if (failing) error("Disk full")
             writes++
             files[key] = value
         }
@@ -76,6 +79,16 @@ class DefaultSettingsRepositoryTest {
 
         assertEquals(1, files.writes)
         assertEquals(1, seen.size)
+    }
+
+    @Test
+    fun aSettingThatCannotBeWrittenIsNotShownAsChosen() = runTest {
+        val repository = repository()
+        files.failing = true
+
+        assertFails { repository.updateViewSettings { it.copy(showStreamStats = true) } }
+
+        assertEquals(ViewSettings(), repository.observeViewSettings().first())
     }
 
     @Test

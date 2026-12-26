@@ -25,6 +25,8 @@ import io.github.tiper.vigil.domain.usecase.SetQuietHoursUseCase
 import io.github.tiper.vigil.domain.usecase.SetShowStreamStatsUseCase
 import io.github.tiper.vigil.domain.usecase.SetWatchInBackgroundUseCase
 import io.github.tiper.vigil.ui.launchCatching
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -33,6 +35,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 
 data class SettingsUiState(
@@ -85,13 +88,18 @@ class SettingsViewModel(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SettingsUiState())
 
-    fun showStreamStats(show: Boolean) {
-        launchCatching { setShowStreamStats(show) }
+    private val _notSaved = Channel<Unit>(Channel.CONFLATED)
+
+    /** Each time a setting couldn't be kept, as on a full disk, to say so: its row still shows what's kept. */
+    val notSaved: Flow<Unit> = _notSaved.receiveAsFlow()
+
+    private fun save(block: suspend () -> Unit) {
+        launchCatching(onFailure = { _notSaved.trySend(Unit) }) { block() }
     }
 
-    fun watchInBackground(watch: Boolean) {
-        launchCatching { setWatchInBackground(watch) }
-    }
+    fun showStreamStats(show: Boolean) = save { setShowStreamStats(show) }
+
+    fun watchInBackground(watch: Boolean) = save { setWatchInBackground(watch) }
 
     private val _retentionToConfirm = MutableStateFlow<FootageRetention?>(null)
 
@@ -99,15 +107,13 @@ class SettingsViewModel(
     val retentionToConfirm: StateFlow<FootageRetention?> = _retentionToConfirm.asStateFlow()
 
     /** Keeps recordings within [retention], asking first through [retentionToConfirm] if that deletes any, or when it can't tell. */
-    fun chooseRetention(retention: FootageRetention) {
-        launchCatching {
-            if (catching { retentionDeletes(retention) }.getOrDefault(true)) _retentionToConfirm.value = retention else setFootageRetention(retention)
-        }
+    fun chooseRetention(retention: FootageRetention) = save {
+        if (catching { retentionDeletes(retention) }.getOrDefault(true)) _retentionToConfirm.value = retention else setFootageRetention(retention)
     }
 
     fun confirmRetention() {
         val retention = _retentionToConfirm.getAndUpdate { null } ?: return
-        launchCatching { setFootageRetention(retention) }
+        save { setFootageRetention(retention) }
     }
 
     fun dismissRetention() {
@@ -117,9 +123,7 @@ class SettingsViewModel(
     /** Deletes everything this device recorded by itself, and the recordings that couldn't be saved. @return whether all of it went. */
     suspend fun deleteFootage(): Boolean = catching { deleteFootage.all() }.onFailure { Diagnostics.problem(it, "ui") }.isSuccess
 
-    fun quietHours(hours: QuietHours?) {
-        launchCatching { setQuietHours(hours) }
-    }
+    fun quietHours(hours: QuietHours?) = save { setQuietHours(hours) }
 
     /** Every camera, as a file's text. */
     suspend fun backup(): String = exportCameras()

@@ -61,4 +61,5 @@
     <string name="app_lock_on">On</string>
     <string name="footage_shorten_title">Delete older recordings?</string>
     <string name="footage_shorten_body">You have more recordings than this keeps. The oldest are deleted until the rest fit. Videos you saved stay.</string>
+    <string name="setting_not_saved">Couldn't save this setting</string>
 </resources>
