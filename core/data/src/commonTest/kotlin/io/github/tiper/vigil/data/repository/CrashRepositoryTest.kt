@@ -43,6 +43,13 @@ class CrashRepositoryTest {
     }
 
     @Test
+    fun aReportLosesHomeFolders() = runTest {
+        crashes.keep("Can't read /Users/alice/cams.json")
+
+        assertEquals("Can't read ~/cams.json", crashes.waiting())
+    }
+
+    @Test
     fun aForgottenReportIsGone() = runTest {
         crashes.keep("Error")
         crashes.forget()

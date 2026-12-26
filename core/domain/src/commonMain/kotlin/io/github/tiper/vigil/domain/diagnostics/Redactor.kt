@@ -2,7 +2,7 @@ package io.github.tiper.vigil.domain.diagnostics
 
 /**
  * Takes what could point at someone's cameras out of a report's text: addresses, user names and
- * passwords, and the cameras' own names. Home folders go too, as they hold the user's account name.
+ * passwords, and the cameras' own names.
  */
 class Redactor(names: Collection<String> = emptyList()) {
     // Longest first, so "Garage door" goes before "Garage" can split it.
@@ -13,7 +13,6 @@ class Redactor(names: Collection<String> = emptyList()) {
         // What's hidden already gets the mark too, so the address it's in still goes whole.
         var clean = URL.replace(withoutSignIns(text.replace(HIDDEN, MARK), MARK)) { "${it.groupValues[1]}://<address>${closing(it.value)}" }
             .replace(MARK, HIDDEN)
-        clean = withoutHomes(clean)
         clean = EMAIL.replace(clean, "<email>")
         clean = MAC.replace(clean, "<mac>")
         clean = IPV4.replace(clean, "<address>")
@@ -64,6 +63,9 @@ class Redactor(names: Collection<String> = emptyList()) {
  * cameras take in the path or query, as [StreamPaths][io.github.tiper.vigil.domain.model.StreamPaths] fills them in.
  */
 fun withoutSignIns(text: String): String = withoutSignIns(text, HIDDEN)
+
+/** A line as the copied log and crash reports keep it: with no sign-ins and no home folders. */
+internal fun forLog(text: String): String = withoutHomes(withoutSignIns(text))
 
 internal fun withoutSignIns(text: String, mark: String): String =
     hidePathFields(QUERY_SIGN_IN.replace(USER_INFO.replace(text, "//")) { "${it.groupValues[1]}=$mark" }, mark)
@@ -132,14 +134,25 @@ private val NEXT_FIELD = Regex("_(?:$NEXT_FIELDS)=", RegexOption.IGNORE_CASE)
 /**
  * [text] with each home folder, named after the user's account, written as `~`, and the rest of its
  * path kept: `/Users/…`, `/home/…`, `C:\Users\…` and an iOS app's own. One right after a host, a
- * path's other folders or a word stays, as in a camera's `rtsp://…/home/live`.
+ * path's other folders or a word stays, as in a camera's `rtsp://…/home/live`, but one that starts
+ * a query's value goes, as in `?file=/home/live`: for a log, taking out too much is the safer way
+ * to be wrong. Not for stream paths, which [StreamPaths][io.github.tiper.vigil.domain.model.StreamPaths]
+ * checks with [Redactor] and which start with `/`.
  */
-internal fun withoutHomes(text: String): String = HOME.replace(text, "~")
+fun withoutHomes(text: String): String = HOME.replace(text, "~")
+
+/** A name as macOS and Linux allow it, up to what can follow a path in a message. */
+private const val NAME = """[^/\s"'<>|:*?)\],;]+"""
+
+private const val UNIX_HOME = """(?:/Users|(?:/var)?/home)/$NAME"""
 
 /**
- * A Windows name can hold spaces, so one runs to the `\` after it if there's one, else to a space.
- * Escaped, as in JSON, the separators come doubled.
+ * A Windows name can hold spaces, quotes and brackets, so one runs to the `\` after it if there's
+ * one, else as [NAME] does. Escaped, as in JSON, the separators come doubled.
  */
-private val HOME = Regex(
-    """(?<![\w.~\]-])(?:(?:/Users|(?:/var)?/home)/[^/\s"'<>|:*?)\],;]+|[A-Za-z]:[\\/]+[Uu]sers[\\/]+(?:[^\\/\r\n"'<>|:*?)\],;]+(?=\\)|[^\\/\s"'<>|:*?)\],;]+)|(?:/private)?/var/mobile/Containers/Data/Application/[0-9A-Fa-f-]{36})""",
-)
+private const val WINDOWS_HOME = """[A-Za-z]:[\\/]+[Uu]sers[\\/]+(?:[^\\/\r\n"<>|:*?]+(?=\\)|[^\\/\s"'<>|:*?)\],;]+)"""
+
+private const val IOS_HOME = """(?:/private)?/var/mobile/Containers/Data/Application/[0-9A-Fa-f-]{36}"""
+
+/** Not right after what can come before a camera's path: a host, a bracket, another folder or a word. */
+private val HOME = Regex("""(?<![\w.~\]-])(?:$UNIX_HOME|$WINDOWS_HOME|$IOS_HOME)""")

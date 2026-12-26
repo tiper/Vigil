@@ -154,8 +154,8 @@ fun copiedLog(
     feeds: List<String> = FeedJournal.shared.lines(),
     notes: List<String> = Diagnostics.recent,
 ): String {
-    val feeds = feeds.mapTo(mutableListOf()) { withoutHomes(withoutSignIns(it)) }
-    val notes = notes.mapTo(mutableListOf()) { withoutHomes(withoutSignIns(it)) }
+    val feeds = feeds.mapTo(mutableListOf(), ::forLog)
+    val notes = notes.mapTo(mutableListOf(), ::forLog)
     val lines = { listOf("Vigil ${version.orEmpty()}", "Feeds (UTC):") + feeds + "Notes (UTC):" + notes }
     // Each line and the line break after it; the last has none, which leaves a character to spare.
     var length = lines().sumOf { it.length + 1 }

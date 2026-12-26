@@ -25,7 +25,7 @@ object Diagnostics {
 
     /** Every line loses its sign-ins and home folders here, as they can come in any message, an error's too. */
     private fun keep(line: String) {
-        val stamped = "${Clock.System.now().timeOfDay()} ${withoutHomes(withoutSignIns(line))}"
+        val stamped = "${Clock.System.now().timeOfDay()} ${forLog(line)}"
         lines.update { (it + stamped).takeLast(KEPT) }
     }
 }
