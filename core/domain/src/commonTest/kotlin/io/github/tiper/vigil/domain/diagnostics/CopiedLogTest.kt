@@ -43,5 +43,7 @@ class CopiedLogTest {
     fun aHomeFolderInAQueryGoesWithWhatLooksLikeIt() {
         val log = copiedLog("1.0", feeds = emptyList(), notes = listOf("10:00:01.000 rtsp: -> PLAY rtsp://192.0.2.5/play?file=/home/alice/clip.mp4&path=/home/live"))
         assertTrue(log.endsWith("rtsp://192.0.2.5/play?file=~/clip.mp4&path=~"), log)
+        val short = copiedLog("1.0", feeds = emptyList(), notes = listOf("10:00:01.000 rtsp: -> PLAY rtsp://192.0.2.5/play?file=/home/alice&path=1#t=2"))
+        assertTrue(short.endsWith("rtsp://192.0.2.5/play?file=~&path=1#t=2"), short)
     }
 }

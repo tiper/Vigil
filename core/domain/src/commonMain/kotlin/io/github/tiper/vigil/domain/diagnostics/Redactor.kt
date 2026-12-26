@@ -141,16 +141,17 @@ private val NEXT_FIELD = Regex("_(?:$NEXT_FIELDS)=", RegexOption.IGNORE_CASE)
  */
 fun withoutHomes(text: String): String = HOME.replace(text, "~")
 
-/** A name as macOS and Linux allow it, up to what can follow a path in a message. */
-private const val NAME = """[^/\s"'<>|:*?)\],;]+"""
+/** A name as macOS and Linux allow it, up to what can follow a path in a message or a query's value. */
+private const val NAME = """[^\\/\s"'<>|:*?)\],;&#]+"""
 
 private const val UNIX_HOME = """(?:/Users|(?:/var)?/home)/$NAME"""
 
 /**
- * A Windows name can hold spaces, quotes and brackets, so one runs to the `\` after it if there's
- * one, else as [NAME] does. Escaped, as in JSON, the separators come doubled.
+ * A Windows name can hold spaces, quotes and brackets, so one runs to the `\` or `/` after it if
+ * there's one, else as [NAME] does. It doesn't end in a space, so it doesn't run on through a
+ * sentence to a path after it. Escaped, as in JSON, the separators come doubled.
  */
-private const val WINDOWS_HOME = """[A-Za-z]:[\\/]+[Uu]sers[\\/]+(?:[^\\/\r\n"<>|:*?]+(?=\\)|[^\\/\s"'<>|:*?)\],;]+)"""
+private const val WINDOWS_HOME = """[A-Za-z]:[\\/]+[Uu]sers[\\/]+(?:[^\\/\r\n"<>|:*?]*[^\\/\s"<>|:*?](?=[\\/])|$NAME)"""
 
 private const val IOS_HOME = """(?:/private)?/var/mobile/Containers/Data/Application/[0-9A-Fa-f-]{36}"""
 
