@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.yield
 
@@ -82,7 +83,7 @@ class FakeFootage(
     /** Still being recorded, which [deleteAll] keeps. */
     var recording: FootageSegment? = null
 
-    override fun observeSegments(): Flow<List<FootageSegment>> = if (unreadable) flow { error("Can't list the folder") } else segments
+    override fun observeSegments(): Flow<List<FootageSegment>> = segments.onStart { if (unreadable) error("Can't list the folder") }
     override suspend fun record(cameraId: CameraId, start: Instant): FootageWriter = error("Not used")
     /** What each [read] gives. */
     var items: Flow<FootageItem> = emptyFlow()
