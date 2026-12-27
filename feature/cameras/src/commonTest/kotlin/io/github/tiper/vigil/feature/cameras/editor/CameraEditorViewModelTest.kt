@@ -19,11 +19,13 @@ import io.github.tiper.vigil.domain.model.StreamDetection
 import io.github.tiper.vigil.domain.model.StreamPaths
 import io.github.tiper.vigil.domain.model.StreamSource
 import io.github.tiper.vigil.domain.model.StreamTrial
+import io.github.tiper.vigil.domain.model.ViewSettings
 import io.github.tiper.vigil.domain.model.WebPtz
 import io.github.tiper.vigil.domain.model.WebPtzBrand
 import io.github.tiper.vigil.domain.model.hostAndPort
 import io.github.tiper.vigil.domain.repository.CameraRepository
 import io.github.tiper.vigil.domain.repository.RtspProbeRepository
+import io.github.tiper.vigil.domain.repository.SettingsRepository
 import io.github.tiper.vigil.domain.usecase.AddCameraChannelsUseCase
 import io.github.tiper.vigil.domain.usecase.DeleteCameraUseCase
 import io.github.tiper.vigil.domain.usecase.DetectCameraStreamsUseCase
@@ -103,7 +105,7 @@ class CameraEditorViewModelTest {
     @AfterTest
     fun tearDown() = Dispatchers.resetMain()
 
-    private fun editor(cameraId: CameraId? = null, found: DiscoveredDevice? = null, stored: CameraRepository = cameras) = CameraEditorViewModel(
+    private fun editor(cameraId: CameraId? = null, found: DiscoveredDevice? = null, stored: CameraRepository = cameras, recordings: SettingsRepository = settings) = CameraEditorViewModel(
         cameraId = cameraId,
         found = found,
         observeCamera = ObserveCameraUseCase(cameras),
@@ -118,7 +120,7 @@ class CameraEditorViewModelTest {
         recordCamera = RecordCameraUseCase(FakeMedia(), FakeFeeds(ending = true), RecordingResults()),
         recordingSupport = RecordingSupportUseCase(FakeFootage()),
         observeRecordingMode = ObserveRecordingModeUseCase(settings),
-        setRecordingMode = SetRecordingModeUseCase(settings),
+        setRecordingMode = SetRecordingModeUseCase(recordings),
         observeOwnAlerts = ObserveOwnAlertsUseCase(settings),
         setOwnAlerts = SetOwnAlertsUseCase(settings),
         setWatchInBackground = SetWatchInBackgroundUseCase(settings),
@@ -1107,6 +1109,7 @@ class CameraEditorViewModelTest {
 
         settings.failing = false
         editor.findAnother()
+        onvif.device = device.copy(profiles = device.profiles.map { it.copy(rtspUrl = it.rtspUrl?.replace("192.168.1.20", "192.168.1.20:8554")) })
         editor.updateForm { it.copy(name = "Garden", port = "8080") }
         editor.detect()
         advanceUntilIdle()
@@ -1119,18 +1122,59 @@ class CameraEditorViewModelTest {
 
     @Test
     fun anotherFullAddressTypedAfterOneWasHalfSavedDoesntReplaceIt() = runTest {
+        val editor = halfSaved()
+        editor.updateForm { it.copy(name = "Garden", url = "http://garden/video") }
+        editor.save()
+        advanceUntilIdle()
+        assertEquals(listOf("Door", "Garden"), cameras.cameras.value.map { it.name })
+    }
+
+    @Test
+    fun anotherStreamOfTheSameHostDoesntReplaceTheOneHalfSaved() = runTest {
+        val editor = halfSaved()
+        editor.updateForm { it.copy(name = "Garden", url = "http://door/video?channel=2") }
+        editor.save()
+        advanceUntilIdle()
+        assertEquals(listOf("http://door/video", "http://door/video?channel=2"), cameras.cameras.value.map { it.source.url })
+    }
+
+    @Test
+    fun goingBackToTheAddressOfTheOneHalfSavedAddsNoSecondCamera() = runTest {
+        val editor = halfSaved()
+        editor.updateForm { it.copy(url = "http://garden/video") }
+        editor.updateForm { it.copy(url = "http://door/video", group = "Front") }
+        editor.save()
+        advanceUntilIdle()
+        assertEquals("Front", cameras.cameras.value.single().group)
+    }
+
+    /** The editor after storing a camera at `http://door/video`, but not its recording. What's saved next is. */
+    private fun TestScope.halfSaved(): CameraEditorViewModel {
         val editor = editor()
         editor.setAdvanced(true)
         editor.updateForm { it.copy(name = "Door", url = "http://door/video", recording = RecordingMode.Always) }
         settings.failing = true
         editor.save()
         advanceUntilIdle()
-
         settings.failing = false
-        editor.updateForm { it.copy(name = "Garden", url = "http://garden/video") }
+        return editor
+    }
+
+    @Test
+    fun aRecordingModeThatIsntSavedDoesntKeepTheAlertsFromBeing() = runTest {
+        val full = object : SettingsRepository by settings {
+            override suspend fun updateViewSettings(transform: (ViewSettings) -> ViewSettings) = error("Disk full")
+        }
+        val editor = editor(recordings = full)
+        val failures = failuresOf(editor)
+        editor.setAdvanced(true)
+        editor.updateForm { it.copy(name = "Door", url = "http://door/video", motion = MotionSettings(enabled = true)) }
         editor.save()
         advanceUntilIdle()
-        assertEquals(listOf("Door", "Garden"), cameras.cameras.value.map { it.name })
+        assertEquals(listOf(ChangeFailure.NotSaved), failures)
+        assertFalse(editor.state.value.isSaved)
+        assertTrue(settings.state.value.ownAlerts.getValue(cameras.cameras.value.single().id).enabled)
+        assertTrue(settings.state.value.watchInBackground)
     }
 
     /** The [cameras], each saved a second after it's asked for. */
@@ -1154,12 +1198,14 @@ class CameraEditorViewModelTest {
     @Test
     fun anotherAddressTypedWhileOneIsHalfSavedDoesntReplaceIt() = runTest {
         val editor = editor(stored = slow)
+        val failures = failuresOf(editor)
         editor.setAdvanced(true)
         editor.updateForm { it.copy(name = "Door", url = "http://door/video", recording = RecordingMode.Always) }
         settings.failing = true
         editor.save()
         editor.updateForm { it.copy(name = "Garden", url = "http://garden/video") }
         advanceUntilIdle()
+        assertEquals(listOf(ChangeFailure.NotSaved), failures)
 
         settings.failing = false
         editor.save()

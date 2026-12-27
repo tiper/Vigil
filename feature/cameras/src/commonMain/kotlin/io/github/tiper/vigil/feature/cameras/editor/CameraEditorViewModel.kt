@@ -157,12 +157,6 @@ class CameraEditorViewModel(
         }
     }
 
-    /**
-     * The camera to save over. A new one has it once it's stored, so that trying again after its
-     * recording or alerts weren't doesn't add it twice, until another camera is looked for.
-     */
-    private var storedId = cameraId
-
     /** Every change to the state goes through here, so the rules below hold whatever changed. */
     private fun edit(transform: (CameraEditorUiState) -> CameraEditorUiState) =
         _state.update { transform(it).forgettingTheCameraBefore(it).recordingWhatItCan() }
@@ -175,7 +169,6 @@ class CameraEditorViewModel(
         if (host == before.host) return this
         findingWebControls?.cancel()
         if (!isNew) return copy(webPtzSearch = null)
-        storedId = null
         return copy(
             form = form.copy(
                 // Back at the first address, the full one typed for another camera goes too.
@@ -230,10 +223,12 @@ class CameraEditorViewModel(
         else -> this
     }
 
-    /** Lets go of the camera that was found, to look for another one; not while it's being saved, which ends with this form. */
+    /**
+     * Lets go of the camera that was found, to look for another one. Does nothing during a save,
+     * which would otherwise finish on the next camera's form.
+     */
     fun findAnother() {
         if (_state.value.isSaving) return
-        storedId = null
         edit {
             it.copy(
                 form = it.form.copy(url = "", previewUrl = ""),
@@ -393,18 +388,25 @@ class CameraEditorViewModel(
     /** What couldn't be stored, to say so. */
     val failures: Flow<ChangeFailure> = _failures.receiveAsFlow()
 
+    /**
+     * The new camera, once it's stored. Trying again after its recording or alerts weren't doesn't
+     * add it twice, while a form with another stream by then is another camera, not to be saved over it.
+     */
+    private var added: Camera? = null
+
     fun save() {
         val state = _state.value
         val form = state.form
         // Alerts just turned on are wanted with Vigil closed too: a phone in a pocket is what they're for.
         val alertsTurnedOn = form.motion.alerts && !state.savedForm.motion.alerts
+        val source = form.toStreamSource()
         edit { it.copy(isSaving = true) }
         launchCatching(onFailure = { notSaved() }) {
             val result = saveCamera(
                 SaveCameraUseCase.Params(
-                    id = storedId,
+                    id = cameraId ?: added?.takeIf { it.source == source.withoutProtectTls() }?.id,
                     name = state.name,
-                    source = form.toStreamSource(),
+                    source = source,
                     credentials = Credentials(form.username.trim(), form.password),
                     previewUrl = form.previewUrl,
                     group = form.group,
@@ -419,12 +421,14 @@ class CameraEditorViewModel(
             )
             when (result) {
                 is SaveCameraUseCase.Result.Saved -> {
-                    // Not once the address of another camera has been typed, or that one would be saved over it.
-                    if (_state.value.host == state.host) storedId = result.camera.id
+                    added = result.camera
                     learn()
-                    setRecordingMode(result.camera.id, form.recording)
-                    setOwnAlerts(result.camera.id, form.motion)
-                    if (alertsTurnedOn) setWatchInBackground(true)
+                    // Each is tried, whatever became of the one before.
+                    listOfNotNull(
+                        catching { setRecordingMode(result.camera.id, form.recording) },
+                        catching { setOwnAlerts(result.camera.id, form.motion) },
+                        if (alertsTurnedOn) catching { setWatchInBackground(true) } else null,
+                    ).forEach { it.getOrThrow() }
                     edit { it.copy(isSaving = false, isSaved = true) }
                 }
                 is SaveCameraUseCase.Result.Invalid -> edit { it.copy(isSaving = false, errors = result.errors, refusals = it.refusals + 1) }
