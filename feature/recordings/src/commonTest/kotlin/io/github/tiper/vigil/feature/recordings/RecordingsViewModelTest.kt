@@ -264,6 +264,13 @@ class RecordingsViewModelTest {
     }
 
     @Test
+    fun opensAtAnEventAfterTheFootageOnItsLastPictureWhileTheNewestRecordingLastsNoTime() = runTest {
+        // A recording that stopped after its first piece lasts no time for good.
+        footage.segments.value += FootageSegment(door, at(600), Duration.ZERO, 1)
+        assertEquals(at(60) - 1.milliseconds, recordings(openAt = at(70)).position.value)
+    }
+
+    @Test
     fun opensAtAnEventWhileTheNewestRecordingLastsNoTime() = runTest {
         footage.segments.value += FootageSegment(door, at(600), Duration.ZERO, 1)
         assertEquals(at(17), recordings(openAt = at(20)).position.value)

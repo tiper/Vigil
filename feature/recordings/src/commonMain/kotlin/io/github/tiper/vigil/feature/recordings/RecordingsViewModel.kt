@@ -142,11 +142,14 @@ class RecordingsViewModel(
                     // Opens on the last moments recorded, which is most often what's being looked for.
                     footage.lastMoments()?.let { show(it, playing = false) }
                 } else {
-                    // Not while the newest recording lasts no time and nothing from just before the event on can play,
-                    // as after Delete all: playing would end at once.
+                    // From just before the event, or else the last picture before it. With neither, as just after
+                    // Delete all, playing would end at once, so it waits for a recording to last some time.
                     val from = at - EVENT_LEAD
-                    val newest = footage.segments.lastOrNull() ?: return@collect
-                    if (footage.recordedAfter(from) != null || newest.duration > Duration.ZERO) show(from, playing = true)
+                    if (footage.recordedAfter(from) != null) {
+                        show(from, playing = true)
+                    } else {
+                        footage.segments.lastOrNull { it.duration > Duration.ZERO }?.let { show(it.end - 1.milliseconds, playing = true) }
+                    }
                 }
             }
         }
