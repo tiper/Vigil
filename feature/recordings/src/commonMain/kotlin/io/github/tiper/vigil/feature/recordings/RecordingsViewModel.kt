@@ -142,7 +142,7 @@ class RecordingsViewModel(
                 val last = footage.stretches.lastOrNull()?.start
                 if (playback.value == null && end != null && last != null) {
                     val from = at?.minus(EVENT_LEAD) ?: maxOf(last, end - OPENS_BEFORE_END)
-                    // Nor on a stretch that lasts no time yet: until a second more of it is written, no segment covers its one moment.
+                    // Nor on a stretch that lasts no time yet, unless what's asked for comes before it: until a second more of it is written, no segment covers its one moment.
                     if (end > last || from < last) show(from, playing = at != null)
                 }
             }
