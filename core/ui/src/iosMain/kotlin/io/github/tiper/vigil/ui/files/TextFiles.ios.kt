@@ -34,7 +34,7 @@ actual fun rememberSaveTextFile(onSaved: (Boolean) -> Unit): (fileName: String, 
     return { fileName, text ->
         // The picker exports a copy of a file, so it's written somewhere temporary first, off the main thread.
         val url = NSURL.fileURLWithPath(NSTemporaryDirectory() + fileName)
-        scope.launchOn(Dispatchers.IO, { url.writeText(text) }) { written ->
+        scope.launchOn(Dispatchers.IO, { oneWriteAtATime { url.writeText(text) } }) { written ->
             if (!written) {
                 callback.value(false)
             } else {

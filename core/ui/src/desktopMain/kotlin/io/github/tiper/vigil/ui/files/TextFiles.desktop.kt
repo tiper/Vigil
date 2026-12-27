@@ -19,7 +19,7 @@ actual fun rememberSaveTextFile(onSaved: (Boolean) -> Unit): (fileName: String, 
             callback.value(false)
         } else {
             // A network drive can be slow to write, and the window mustn't wait on it.
-            scope.launchOn(Dispatchers.IO, { runCatching { file.writeText(text) }.isSuccess }) { callback.value(it) }
+            scope.launchOn(Dispatchers.IO, { oneWriteAtATime { runCatching { file.writeText(text) }.isSuccess } }) { callback.value(it) }
         }
     }
 }
