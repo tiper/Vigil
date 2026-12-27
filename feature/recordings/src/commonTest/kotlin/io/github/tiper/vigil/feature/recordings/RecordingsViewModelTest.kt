@@ -260,9 +260,15 @@ class RecordingsViewModelTest {
 
     @Test
     fun opensAtAnEventAfterTheFootageOnItsLastPicture() = runTest {
+        footage.items = flowOf(FootageItem.Picture(Duration.ZERO, ByteArray(1)))
         val recordings = recordings(openAt = at(70))
+        val pictures = mutableListOf<CameraFeed>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { recordings.picture.collect { pictures += it } }
+
         assertEquals(at(60) - 1.milliseconds, recordings.position.value)
         assertFalse(recordings.state.value.playing)
+        assertEquals(listOf(60.seconds - 1.milliseconds), footage.reads)
+        assertEquals(1, pictures.size)
     }
 
     @Test
