@@ -28,7 +28,6 @@ import javax.imageio.ImageIO
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
-import kotlin.test.assertFalse
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.ExperimentalTime
@@ -87,7 +86,8 @@ class RecordingsScreenTest {
         footage.segments.value += started
         viewModel.deleteAll()
         waitUntilDoesNotExist(picture)
-        assertFalse(playing.get(), "The deleted footage is still being played")
+        // The player stops off the main thread, so it may stop just after the picture goes.
+        waitUntil { !playing.get() }
 
         footage.segments.value = listOf(started.copy(duration = 1.seconds))
         waitUntilExactlyOneExists(picture)
