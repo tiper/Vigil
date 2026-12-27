@@ -932,9 +932,25 @@ class CameraEditorViewModelTest {
         assertEquals("rtsps://192.0.2.5:322/videoMain", editor.state.value.form.url)
         assertEquals("rtsps://192.0.2.5:322/videoSub", editor.state.value.form.previewUrl)
 
-        editor.updateForm { it.copy(address = "rtsps://192.0.2.5:7441") }
+        editor.updateForm { it.copy(address = "rtsps://192.0.2.5:8322") }
         editor.chooseBrand(CameraBrand.all.first { it.name.startsWith("Hikvision") })
-        assertEquals("rtsps://192.0.2.5:7441/Streaming/Channels/101", editor.state.value.form.url)
+        assertEquals("rtsps://192.0.2.5:8322/Streaming/Channels/101", editor.state.value.form.url)
+    }
+
+    @Test
+    fun aPortTypedWithHttpsIsntTheStreams() = runTest {
+        val editor = editor()
+        editor.updateForm { it.copy(address = "https://192.0.2.5:8443") }
+        editor.chooseBrand(CameraBrand.all.first { it.name == "Foscam" })
+        assertEquals("rtsps://192.0.2.5:322/videoMain", editor.state.value.form.url)
+    }
+
+    @Test
+    fun aPortTypedWithHttpIsntTheStreams() = runTest {
+        val editor = editor()
+        editor.updateForm { it.copy(address = "http://192.0.2.5:8080") }
+        editor.chooseBrand(CameraBrand.all.first { it.name == "Foscam" })
+        assertEquals("rtsp://192.0.2.5:88/videoMain", editor.state.value.form.url)
     }
 
     @Test
