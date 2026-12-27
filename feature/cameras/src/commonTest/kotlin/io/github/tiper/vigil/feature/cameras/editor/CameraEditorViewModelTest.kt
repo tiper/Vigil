@@ -954,6 +954,20 @@ class CameraEditorViewModelTest {
     }
 
     @Test
+    fun aFoundCamerasWebPortIsntTheStreams() = runTest {
+        val editor = editor(found = DiscoveredDevice("http://192.0.2.10:8000/onvif/device_service"))
+        editor.chooseBrand(CameraBrand.all.first { it.name == "Foscam" })
+        assertEquals("rtsp://192.0.2.10:88/videoMain", editor.state.value.form.url)
+    }
+
+    @Test
+    fun aFoundStreamsPortIsKept() = runTest {
+        val editor = editor(found = DiscoveredDevice("rtsp://192.0.2.11:8554", name = "Phone"))
+        editor.chooseBrand(null)
+        assertEquals("rtsp://192.0.2.11:8554/", editor.state.value.form.url)
+    }
+
+    @Test
     fun anUnlistedBrandGetsTheCameraAlone() = runTest {
         val editor = editor()
         editor.updateForm { it.copy(address = "[fe80::1]", port = "8554") }

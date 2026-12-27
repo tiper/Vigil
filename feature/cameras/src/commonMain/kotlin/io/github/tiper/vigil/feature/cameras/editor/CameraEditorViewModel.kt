@@ -75,7 +75,7 @@ import kotlinx.coroutines.launch
 
 /**
  * Adds a new camera when [cameraId] is `null`, otherwise edits the existing one. A new one can
- * start from a camera the scan [found], with its name, address and port filled in.
+ * start from a camera the scan [found], with its name, address and, for a bare RTSP stream, port filled in.
  */
 @AssistedInject
 class CameraEditorViewModel(
@@ -112,9 +112,10 @@ class CameraEditorViewModel(
             hearsSound = hearsSound(),
             savesClips = recordCamera.isSupported,
             recordsBy = recordingSupport.background.takeIf { recordingSupport.isSupported },
-            form = found?.let {
-                val (host, port) = hostAndPort(it.url)
-                CameraForm(address = urlHost(host), port = port?.toString().orEmpty())
+            form = found?.let { device ->
+                val (host, port) = hostAndPort(device.url)
+                // An ONVIF service's port is its web server's, not the streams': the search still asks the service where it was found.
+                CameraForm(address = urlHost(host), port = port.takeUnless { device.isOnvif }?.toString().orEmpty())
             } ?: CameraForm(),
             suggestedName = found?.let { it.name ?: it.hardware },
         ),
