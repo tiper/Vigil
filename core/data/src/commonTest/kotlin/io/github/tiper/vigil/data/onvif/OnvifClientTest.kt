@@ -440,6 +440,20 @@ class OnvifClientTest {
     }
 
     @Test
+    fun aDeviceOnHttpsHasItsPictureFetchedOverHttps() = runTest {
+        val secure = "https://10.0.0.5/onvif/device_service"
+        val client = client(
+            answers = arrayOf(
+                "GetProfiles" to "<GetProfilesResponse>${profile("main")}</GetProfilesResponse>",
+                "GetSnapshotUri" to "<GetSnapshotUriResponse><MediaUri><Uri>http://10.0.0.5/still</Uri></MediaUri></GetSnapshotUriResponse>",
+            ),
+        )
+
+        assertEquals("https://10.0.0.5/still", client.snapshotUri(secure, "main", null))
+        assertEquals("https://10.0.0.5/still", client.inspect(secure, null).profiles.single().snapshotUrl)
+    }
+
+    @Test
     fun asksForTheDeviceAndItsProfilesAtOnce() = runTest {
         val bothAsked = CompletableDeferred<Unit>()
         val urisAsked = CompletableDeferred<Unit>()

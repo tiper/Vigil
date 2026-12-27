@@ -46,7 +46,8 @@ import kotlinx.coroutines.withTimeoutOrNull
  *
  * For a camera whose address is on HTTPS or RTSPS, every address Vigil guesses is on TLS too: HTTPS
  * for ONVIF and RTSPS for streams, on the port typed or the scheme's own, so a guess never sends the
- * password in the clear. Streams the camera lists over ONVIF are tried as it gives them.
+ * password in the clear. Streams the camera lists over ONVIF are tried as it gives them, but for a
+ * still picture on plain HTTP, which goes over HTTPS like the ONVIF it was asked over.
  */
 @Inject
 class DetectCameraStreamsUseCase(

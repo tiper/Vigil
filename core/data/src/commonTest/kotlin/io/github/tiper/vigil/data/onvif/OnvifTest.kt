@@ -87,6 +87,16 @@ class OnvifTest {
     }
 
     @Test
+    fun aPictureOfADeviceOnHttpsIsFetchedOverHttpsToo() {
+        val device = "https://cam.example.com:8443/onvif/device_service"
+        assertEquals("https://cam.example.com:8443/still.jpg", OnvifClient.withHostOf("http://192.0.2.5/still.jpg", device, keepPort = true))
+        assertEquals("https://cam.example.com:8443/still.jpg", OnvifClient.withHostOf("http://192.0.2.5:80/still.jpg", device, keepPort = true))
+        // One the device already serves over HTTPS stays where it said, and streams are RTSP's to give.
+        assertEquals("https://cam.example.com:9443/still.jpg", OnvifClient.withHostOf("https://192.0.2.5:9443/still.jpg", device, keepPort = true))
+        assertEquals("rtsp://cam.example.com:554/live", OnvifClient.withHostOf("rtsp://192.0.2.5:554/live", device, keepPort = true))
+    }
+
+    @Test
     fun onlyWholeNumbersAreMotorSteps() {
         assertEquals(1300 to 350, OnvifClient.motorSteps(mapOf("x" to "1300", "y" to "350")))
         assertEquals(0 to 700, OnvifClient.motorSteps(mapOf("x" to "0", "y" to "700")))

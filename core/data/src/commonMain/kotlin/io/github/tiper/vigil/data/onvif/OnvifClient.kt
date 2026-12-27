@@ -15,6 +15,7 @@ import io.github.tiper.vigil.domain.model.OnvifUnsupportedException
 import io.github.tiper.vigil.domain.model.PtzPreset
 import io.github.tiper.vigil.domain.model.PtzVelocity
 import io.ktor.http.URLBuilder
+import io.ktor.http.URLProtocol
 import io.ktor.http.Url
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -530,14 +531,16 @@ internal class OnvifClient(private val soap: OnvifSoapClient) {
          * Devices often advertise their LAN address even when reached through another (port
          * forwarding, VPN, a hostname). Point [url] at the host the user actually connected to.
          * A service moved to the device's port goes over its scheme too: on a device reached over
-         * HTTPS, one advertised as plain HTTP would otherwise send the password in the clear.
+         * HTTPS, one advertised as plain HTTP would otherwise send the password in the clear. So
+         * does anything else such a device names on plain HTTP, its still picture say, whatever
+         * [keepPort] says.
          */
         fun withHostOf(url: String, deviceUrl: String, keepPort: Boolean): String {
             val device = Url(deviceUrl)
             val target = runCatching { Url(url) }.getOrNull() ?: return url
             return URLBuilder(target).apply {
                 host = device.host
-                if (!keepPort) {
+                if (!keepPort || device.protocol == URLProtocol.HTTPS && target.protocol == URLProtocol.HTTP) {
                     protocol = device.protocol
                     port = device.port
                 }
