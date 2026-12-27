@@ -367,8 +367,8 @@ class CameraEditorViewModel(
     /**
      * For cameras detection couldn't place: fills in [brand]'s usual address to check and save, or
      * just the camera's own for one that isn't listed. A camera typed on HTTPS or RTSPS stays on
-     * RTSPS, at its usual port unless one was typed with rtsp(s):// or in the port field: a
-     * brand's own port is for plain RTSP, and one typed with http(s):// is the web page's.
+     * RTSPS, at its usual port unless one was typed with rtsp(s)://, with no scheme, or in the port
+     * field: a brand's own port is for plain RTSP, and one typed with http(s):// is the web page's.
      */
     fun chooseBrand(brand: CameraBrand?) {
         val form = _state.value.form
@@ -588,7 +588,7 @@ private fun hostOf(address: String): String = hostAndPort(address).first.lowerca
 /** Longer than people pause while typing a password, so the camera is only asked once they're done. */
 private val SIGN_IN_PAUSE = 3.seconds
 
-/** The schemes, none included, whose port in a typed address is the stream's. */
+/** The schemes, or none, whose port in a typed address is the stream's. */
 private val STREAM_SCHEMES = setOf("", "rtsp", "rtsps")
 
 /**
