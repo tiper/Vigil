@@ -22,7 +22,14 @@ class NotedSecretStoreTest {
         /** Holds writes back until it's completed. */
         var gate: CompletableDeferred<Unit>? = null
 
-        override suspend fun lookUp(key: String) = values[key]?.takeIf { isOpen }?.let(Secret::Found) ?: Secret.Missing
+        /** Holds back the answer to the next look, once it's read, until it's completed. */
+        var lookUpGate: CompletableDeferred<Unit>? = null
+
+        override suspend fun lookUp(key: String): Secret {
+            val found = values[key]?.takeIf { isOpen }?.let(Secret::Found) ?: Secret.Missing
+            lookUpGate?.also { lookUpGate = null }?.await()
+            return found
+        }
 
         override suspend fun write(key: String, value: String) {
             check(isWritable) { "refused" }
@@ -187,6 +194,22 @@ class NotedSecretStoreTest {
         advanceUntilIdle()
 
         assertEquals(Secret.Found("new"), secrets.lookUp("app-lock"))
+    }
+
+    /** A PIN removed while it was being read, before there were notes, isn't noted back as one held. */
+    @Test
+    fun aSecretDeletedWhileBeingNotedStaysMissing() = runTest {
+        keyring.values["app-lock"] = "pin"
+        val gate = CompletableDeferred<Unit>().also { keyring.lookUpGate = it }
+        launch { secrets.lookUp("app-lock") }
+        runCurrent()
+        launch { secrets.delete("app-lock") }
+        runCurrent()
+
+        gate.complete(Unit)
+        advanceUntilIdle()
+
+        assertEquals(Secret.Missing, secrets.lookUp("app-lock"))
     }
 
     /** The note is only kept for what an earlier version wrote, and isn't worth losing the secret over. */

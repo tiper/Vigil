@@ -30,13 +30,14 @@ internal actual fun createSecretStore(fallback: KeyValueStore): SecretStore {
 internal class NotedSecretStore(private val keyring: SecretStore?, private val files: KeyValueStore) : SecretStore {
     private val unencrypted = PlainSecretStore(files)
 
-    /** So that a move into [keyring] can't bring back what a [write] or [delete] has just replaced. */
+    /** So that a move into [keyring], or a note, can't bring back what a [write] or [delete] has just replaced. */
     private val lock = Mutex()
 
     override suspend fun lookUp(key: String): Secret {
         (keyring?.lookUp(key) as? Secret.Found)?.let { found ->
             // Notes what an earlier version wrote before there were notes; a note that can't be written costs only that.
-            if (!isNoted(key)) catching { note(key) }
+            // Only while it's still there, as a note outliving a deleted secret would keep Vigil locked for good.
+            if (!isNoted(key)) catching { lock.withLock { if (keyring.lookUp(key) == found && !isNoted(key)) note(key) } }
             // What a move cut short left behind. Only the same secret: a different one isn't this copy's to remove. And only
             // once noted, as the copy is what locks without a note. Checked first without the lock, so most reads don't wait.
             catching {
