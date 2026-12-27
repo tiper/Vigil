@@ -1201,6 +1201,16 @@ class CameraEditorViewModelTest {
     }
 
     @Test
+    fun savingTwiceAtOnceAddsOneCamera() = runTest {
+        val editor = foundCamera(slow)
+        editor.save()
+        editor.save()
+        advanceUntilIdle()
+        assertEquals(1, cameras.cameras.value.size)
+        assertTrue(editor.state.value.isSaved)
+    }
+
+    @Test
     fun theCameraBeingSavedIsntLetGoOfForAnother() = runTest {
         val editor = foundCamera(slow)
         editor.save()

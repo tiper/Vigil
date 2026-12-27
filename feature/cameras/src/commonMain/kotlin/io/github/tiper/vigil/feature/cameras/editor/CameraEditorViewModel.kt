@@ -396,6 +396,7 @@ class CameraEditorViewModel(
 
     fun save() {
         val state = _state.value
+        if (state.isSaving) return
         val form = state.form
         // Alerts just turned on are wanted with Vigil closed too: a phone in a pocket is what they're for.
         val alertsTurnedOn = form.motion.alerts && !state.savedForm.motion.alerts
