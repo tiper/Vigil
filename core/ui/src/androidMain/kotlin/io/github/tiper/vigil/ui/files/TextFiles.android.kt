@@ -28,7 +28,9 @@ actual fun rememberSaveTextFile(onSaved: (Boolean) -> Unit): (fileName: String, 
             callback.value(false)
         } else {
             // A cloud provider may upload the file as it's written, so the screen mustn't wait on it.
-            scope.launchOn(Dispatchers.IO, { oneWriteAtATime { context.writeText(uri, text) } }) { callback.value(it) }
+            scope.launchOn(Dispatchers.IO, { oneWriteAtATime { context.writeText(uri, text) } }) {
+                callback.value(it)
+            }
         }
     }
     return { fileName, text ->

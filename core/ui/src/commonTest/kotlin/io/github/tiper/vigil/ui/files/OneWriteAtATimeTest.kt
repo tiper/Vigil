@@ -11,7 +11,7 @@ import kotlinx.coroutines.yield
 @OptIn(ExperimentalCoroutinesApi::class)
 class OneWriteAtATimeTest {
     @Test
-    fun overlappingWritesLeaveTheLaterOneWhole() = runTest {
+    fun overlappingWritesDontMix() = runTest {
         val disk = StandardTestDispatcher(testScheduler, name = "disk")
         val file = StringBuilder()
         // Empties the file, then writes a character at a time, as a slow drive takes it.
