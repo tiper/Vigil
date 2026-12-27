@@ -1,8 +1,11 @@
 package io.github.tiper.vigil.e2e.test
 
+import android.content.ComponentName
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Rect
+import android.net.Uri
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.EditText
 import androidx.test.platform.app.InstrumentationRegistry
@@ -27,7 +30,7 @@ import org.junit.runner.Description
 /**
  * Adds a camera, watches it and goes back to the grid, in the minified app with nothing on it,
  * against `tools/fake-camera` on the computer running the emulator. Then tries to export and
- * import the camera list with no file picker.
+ * import the camera list with no file picker, and to import it from a file that can't be read.
  *
  * It finds things by the English words on screen, so changing those words means changing this.
  */
@@ -98,17 +101,50 @@ class MainFlowTest {
         }
     }
 
-    /** Runs [block] on a device with no app to choose a file with, then gives it back its own. */
-    private fun UiAutomatorTestScope.withoutFilePicker(block: () -> Unit) {
+    @Test
+    fun saysSoWhenTheFileCantBeRead() = uiAutomator {
+        startWithNothingOnIt()
+        withoutFilePicker(standIn = true) {
+            onElement(SLOW) { textAsString() == "Settings" }.click()
+            val notImported = "The cameras weren't imported"
+            StandInFilePicker.picked = null
+            StandInFilePicker.timesOpened = 0
+            tapRow("Import camera list")
+            check(onElementOrNull(5_000) { textAsString() == notImported } == null) { "Cancelling said \"$notImported\"" }
+            check(StandInFilePicker.timesOpened == 1) { "The file picker didn't open" }
+            // Nothing on the device answers for this address, as when a file has gone since it was listed.
+            StandInFilePicker.picked = Uri.parse("content://$VIGIL.gone/cameras.json")
+            tapRow("Import camera list")
+            onElement { textAsString() == notImported }
+        }
+    }
+
+    /**
+     * Runs [block] on a device with no app to choose a file with, or only [StandInFilePicker] if
+     * [standIn], then gives it back its own.
+     */
+    private fun UiAutomatorTestScope.withoutFilePicker(standIn: Boolean = false, block: () -> Unit) {
         // Those already off too: a run killed halfway leaves its own that way, and this one then puts it back.
         val pickers = device.executeShellCommand("pm list packages documentsui").lines()
             .filter { it.isNotBlank() }.map { it.removePrefix("package:").trim() }
         try {
+            // Set even when it isn't wanted: a run killed halfway can leave it on.
+            turnStandIn(on = standIn)
             pickers.forEach { device.executeShellCommand("pm disable-user --user 0 $it") }
             block()
         } finally {
             pickers.forEach { device.executeShellCommand("pm enable $it") }
+            turnStandIn(on = false)
         }
+    }
+
+    private fun turnStandIn(on: Boolean) {
+        val context = InstrumentationRegistry.getInstrumentation().context
+        context.packageManager.setComponentEnabledSetting(
+            ComponentName(context, StandInFilePicker::class.java),
+            if (on) PackageManager.COMPONENT_ENABLED_STATE_ENABLED else PackageManager.COMPONENT_ENABLED_STATE_DEFAULT,
+            PackageManager.DONT_KILL_APP,
+        )
     }
 
     /** Taps [row] in Settings, scrolled to if it's below the screen's edge. */
