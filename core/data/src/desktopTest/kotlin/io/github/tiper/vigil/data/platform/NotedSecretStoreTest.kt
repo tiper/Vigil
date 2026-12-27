@@ -4,6 +4,10 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
 import kotlin.test.assertFalse
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 
 class NotedSecretStoreTest {
@@ -15,10 +19,14 @@ class NotedSecretStoreTest {
         var isOpen = true
         var isWritable = true
 
+        /** Holds writes back until it's completed. */
+        var gate: CompletableDeferred<Unit>? = null
+
         override suspend fun lookUp(key: String) = values[key]?.takeIf { isOpen }?.let(Secret::Found) ?: Secret.Missing
 
         override suspend fun write(key: String, value: String) {
             check(isWritable) { "refused" }
+            gate?.await()
             values[key] = value
         }
 
@@ -113,12 +121,56 @@ class NotedSecretStoreTest {
 
     /** Nor does one whose note can't be written leave the files, where it's all that would still lock. */
     @Test
-    fun aSecretThatCantBeNotedStaysInTheFiles() = runTest {
+    fun aSecretIsNotedBeforeItLeavesTheFiles() = runTest {
         files.values["secret.app-lock"] = "pin"
-        files.isReadOnly = true
+        files.refused = setOf("held.app-lock")
 
         assertEquals(Secret.Found("pin"), secrets.lookUp("app-lock"))
+        // Then found in the keyring, still without its note.
+        assertEquals(Secret.Found("pin"), secrets.lookUp("app-lock"))
         assertEquals(Secret.Found("pin"), fallback.lookUp("app-lock"))
+    }
+
+    /** A move cut short after the keyring took the secret leaves a copy in the files, which goes on a later read. */
+    @Test
+    fun aCopyLeftByAMoveCutShortGoesLater() = runTest {
+        files.values["secret.app-lock"] = "pin"
+        files.refused = setOf("held.app-lock")
+        secrets.lookUp("app-lock")
+        files.refused = emptySet()
+
+        assertEquals(Secret.Found("pin"), secrets.lookUp("app-lock"))
+
+        assertFalse(files.values.values.any { it == "pin" })
+        keyring.isOpen = false
+        assertEquals(Secret.Unreadable, secrets.lookUp("app-lock"))
+    }
+
+    /** One written to the files since, without the keyring, is newer than the keyring's, and stays. */
+    @Test
+    fun aNewerCopyBesideTheKeyringsStays() = runTest {
+        secrets.write("camera.1.password", "old")
+        fallback.write("camera.1.password", "new")
+
+        secrets.lookUp("camera.1.password")
+
+        assertEquals(Secret.Found("new"), fallback.lookUp("camera.1.password"))
+    }
+
+    /** A PIN removed while it was moving stays removed, rather than the move bringing it back. */
+    @Test
+    fun aSecretDeletedWhileMovingStaysDeleted() = runTest {
+        fallback.write("app-lock", "pin")
+        val gate = CompletableDeferred<Unit>().also { keyring.gate = it }
+        launch { secrets.lookUp("app-lock") }
+        runCurrent()
+        launch { secrets.delete("app-lock") }
+        runCurrent()
+
+        gate.complete(Unit)
+        advanceUntilIdle()
+
+        assertEquals(Secret.Missing, secrets.lookUp("app-lock"))
     }
 
     /** The note is only kept for what an earlier version wrote, and isn't worth losing the secret over. */
@@ -174,10 +226,13 @@ class NotedSecretStoreTest {
         val values = mutableMapOf<String, String>()
         var isReadOnly = false
 
+        /** Files it won't write, though it still deletes them. */
+        var refused = emptySet<String>()
+
         override suspend fun read(key: String) = values[key]
 
         override suspend fun write(key: String, value: String) {
-            check(!isReadOnly) { "read-only" }
+            check(!isReadOnly && key !in refused) { "read-only" }
             values[key] = value
         }
 

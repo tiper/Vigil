@@ -3,6 +3,8 @@ package io.github.tiper.vigil.data.platform
 import com.github.javakeyring.Keyring
 import com.github.javakeyring.PasswordAccessException
 import io.github.tiper.vigil.domain.catching
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * Uses the OS keyring: macOS Keychain, Windows Credential Manager or the Linux Secret Service.
@@ -28,40 +30,56 @@ internal actual fun createSecretStore(fallback: KeyValueStore): SecretStore {
 internal class NotedSecretStore(private val keyring: SecretStore?, private val files: KeyValueStore) : SecretStore {
     private val unencrypted = PlainSecretStore(files)
 
+    /** So that a move into [keyring] can't bring back what a [write] or [delete] has just replaced. */
+    private val lock = Mutex()
+
     override suspend fun lookUp(key: String): Secret {
         (keyring?.lookUp(key) as? Secret.Found)?.let { found ->
             // Notes what an earlier version wrote before there were notes; a note that can't be written costs only that.
             if (!isNoted(key)) catching { note(key) }
+            // What a move cut short left behind: only the same secret, as one written since without the keyring is newer,
+            // and only once noted, as the copy is what locks without a note.
+            catching { lock.withLock { if (unencrypted.lookUp(key) == found && isNoted(key)) unencrypted.delete(key) } }
             return found
         }
         // The files hold what was written while the keyring was out of reach, by this version or an earlier one.
-        val copy = unencrypted.lookUp(key) as? Secret.Found ?: return if (isNoted(key)) Secret.Unreadable else Secret.Missing
-        // Into the keyring, now that it's within reach. Noted before the copy goes, since without a note that copy is what
-        // locks; a step that fails keeps it.
-        if (keyring != null) catching {
-            keyring.write(key, copy.value)
-            note(key)
-            unencrypted.delete(key)
-        }
+        val copy = unencrypted.lookUp(key) as? Secret.Found
+            ?: return if (isNoted(key)) Secret.Unreadable else Secret.Missing
+        if (keyring != null) catching { lock.withLock { move(key, copy, keyring) } }
         return copy
     }
 
+    /**
+     * Into [keyring], now that it's within reach, unless [copy] was replaced meanwhile. Noted before the copy goes, since
+     * without a note that copy is what locks; a step that fails keeps it.
+     */
+    private suspend fun move(key: String, copy: Secret.Found, keyring: SecretStore) {
+        if (unencrypted.lookUp(key) != copy) return
+        keyring.write(key, copy.value)
+        note(key)
+        unencrypted.delete(key)
+    }
+
     override suspend fun write(key: String, value: String) {
-        if (keyring == null) {
-            unencrypted.write(key, value)
-        } else {
-            keyring.write(key, value)
-            // An older copy in the files would otherwise be let in by whenever the keyring won't open.
-            catching { unencrypted.delete(key) }
+        lock.withLock {
+            if (keyring == null) {
+                unencrypted.write(key, value)
+            } else {
+                keyring.write(key, value)
+                // An older copy in the files would otherwise be let in by whenever the keyring won't open.
+                catching { unencrypted.delete(key) }
+            }
+            // The secret is saved by now, and a PIN said not to be saved but in use would keep its owner out.
+            catching { note(key) }
         }
-        // The secret is saved by now, and a PIN said not to be saved but in use would keep its owner out.
-        catching { note(key) }
     }
 
     override suspend fun delete(key: String) {
-        files.delete(noteName(key))
-        keyring?.delete(key)
-        unencrypted.delete(key)
+        lock.withLock {
+            files.delete(noteName(key))
+            keyring?.delete(key)
+            unencrypted.delete(key)
+        }
     }
 
     private suspend fun isNoted(key: String) = files.read(noteName(key)) != null
