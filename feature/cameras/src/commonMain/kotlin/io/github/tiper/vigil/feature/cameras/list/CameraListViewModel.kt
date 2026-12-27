@@ -26,6 +26,7 @@ import io.github.tiper.vigil.domain.usecase.ObservePreviewStatsUseCase
 import io.github.tiper.vigil.domain.usecase.SelectGroupUseCase
 import io.github.tiper.vigil.domain.usecase.SetGridLayoutUseCase
 import io.github.tiper.vigil.domain.usecase.SetSoundAlertsUseCase
+import io.github.tiper.vigil.feature.cameras.ChangeFailure
 import io.github.tiper.vigil.ui.launchCatching
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.hours
@@ -33,6 +34,7 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.ExperimentalTime
 import kotlin.time.Instant
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
@@ -41,6 +43,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 
@@ -98,35 +101,51 @@ class CameraListViewModel(
     /** [camera]'s stream stats while the setting is on, otherwise `null`. */
     fun stats(camera: Camera): Flow<StreamStats?> = observePreviewStats(camera)
 
+    private val _failures = Channel<ChangeFailure>(Channel.CONFLATED)
+
+    /** What couldn't be stored, to say so. */
+    val failures: Flow<ChangeFailure> = _failures.receiveAsFlow()
+
     fun delete(id: CameraId) {
-        launchCatching { deleteCamera(id) }
+        launchCatching(onFailure = { _failures.trySend(ChangeFailure.NotDeleted) }) { deleteCamera(id) }
     }
 
     fun move(id: CameraId, direction: MoveCameraUseCase.Direction) {
         val visible = (state.value as? CameraListUiState.Loaded)?.cameras?.map { it.id } ?: return
-        launchCatching { moveCamera(id, direction, visible) }
+        change { moveCamera(id, direction, visible) }
     }
 
-    fun place(id: CameraId, index: Int) {
+    /** @param onNotSaved puts the camera back where it was, on the screen. */
+    fun place(id: CameraId, index: Int, onNotSaved: () -> Unit) {
         val visible = (state.value as? CameraListUiState.Loaded)?.cameras?.map { it.id } ?: return
-        launchCatching { moveCamera(id, index, visible) }
+        change(onNotSaved) { moveCamera(id, index, visible) }
     }
 
     /** Subscribes this device to what [camera] hears, or unsubscribes it; no other device is touched. */
     fun setSoundAlerts(camera: Camera, on: Boolean) {
-        launchCatching { setSoundAlerts.invoke(camera, on) }
+        change { setSoundAlerts.invoke(camera, on) }
     }
 
     fun setLayout(layout: GridLayout) {
-        launchCatching { setGridLayout(layout) }
+        change { setGridLayout(layout) }
     }
 
     fun selectGroup(group: String?) {
-        launchCatching { selectGroup.invoke(group) }
+        change { selectGroup.invoke(group) }
     }
 
-    fun placeGroup(group: String, index: Int) {
-        launchCatching { moveGroup(group, index) }
+    /** @param onNotSaved puts the group back where it was, on the screen. */
+    fun placeGroup(group: String, index: Int, onNotSaved: () -> Unit) {
+        change(onNotSaved) { moveGroup(group, index) }
+    }
+
+    private fun change(onNotSaved: () -> Unit = {}, block: suspend () -> Unit) {
+        launchCatching(
+            onFailure = {
+                onNotSaved()
+                _failures.trySend(ChangeFailure.NotSaved)
+            },
+        ) { block() }
     }
 }
 

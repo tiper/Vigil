@@ -6,15 +6,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
@@ -27,6 +27,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ScaffoldDefaults
+import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -61,6 +63,7 @@ import io.github.tiper.vigil.domain.model.hostAndPort
 import io.github.tiper.vigil.domain.model.isWorking
 import io.github.tiper.vigil.domain.usecase.SaveCameraUseCase.ValidationError
 import io.github.tiper.vigil.feature.cameras.DeleteCameraDialog
+import io.github.tiper.vigil.feature.cameras.rememberChangeFailures
 import io.github.tiper.vigil.feature.cameras.resources.Res
 import io.github.tiper.vigil.feature.cameras.resources.add_camera
 import io.github.tiper.vigil.feature.cameras.resources.alerts_motion
@@ -85,6 +88,7 @@ import io.github.tiper.vigil.ui.components.Fold
 import io.github.tiper.vigil.ui.components.MainButton
 import io.github.tiper.vigil.ui.components.SCREEN_MARGIN
 import io.github.tiper.vigil.ui.focus.verticalScrollKeepingFocus
+import io.github.tiper.vigil.ui.window.clearOfBanner
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.StringResource
@@ -108,6 +112,7 @@ fun CameraEditorScreen(
     LaunchedEffect(state.isSaved) {
         if (state.isSaved) onSaved()
     }
+    val snackbar = rememberChangeFailures(viewModel.failures)
     val form = state.form
     val scroll = rememberScrollState()
     var opened by rememberSaveable { mutableStateOf(at) }
@@ -161,6 +166,9 @@ fun CameraEditorScreen(
         }
     }
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbar, Modifier.clearOfBanner()) },
+        // The keyboard is up when something was just typed, and mustn't cover what the snackbar says.
+        contentWindowInsets = ScaffoldDefaults.contentWindowInsets.union(WindowInsets.ime),
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(if (state.isNew) Res.string.editor_title_add else Res.string.editor_title_edit), Modifier.semantics { heading() }) },
@@ -199,7 +207,7 @@ fun CameraEditorScreen(
         }
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding().verticalScrollKeepingFocus(scroll),
+            modifier = Modifier.fillMaxSize().padding(padding).verticalScrollKeepingFocus(scroll),
         ) {
             Column(
                 verticalArrangement = Arrangement.spacedBy(12.dp),

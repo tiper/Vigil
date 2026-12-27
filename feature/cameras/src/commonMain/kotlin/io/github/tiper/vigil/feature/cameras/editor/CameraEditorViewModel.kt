@@ -51,9 +51,13 @@ import io.github.tiper.vigil.domain.usecase.SetRecordingModeUseCase
 import io.github.tiper.vigil.domain.usecase.SetWatchInBackgroundUseCase
 import io.github.tiper.vigil.domain.usecase.SpotsMotionInVideoUseCase
 import io.github.tiper.vigil.domain.usecase.TakeCameraPictureUseCase
+import io.github.tiper.vigil.feature.cameras.ChangeFailure
+import io.github.tiper.vigil.ui.launchCatching
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -62,6 +66,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -218,8 +223,12 @@ class CameraEditorViewModel(
         else -> this
     }
 
-    /** Lets go of the camera that was found, to look for another one. */
+    /**
+     * Lets go of the camera that was found, to look for another one. Does nothing during a save,
+     * which would otherwise finish on the next camera's form.
+     */
     fun findAnother() {
+        if (_state.value.isSaving) return
         edit {
             it.copy(
                 form = it.form.copy(url = "", previewUrl = ""),
@@ -374,48 +383,64 @@ class CameraEditorViewModel(
         }
     }
 
+    private val _failures = Channel<ChangeFailure>(Channel.CONFLATED)
+
+    /** What couldn't be stored, to say so. */
+    val failures: Flow<ChangeFailure> = _failures.receiveAsFlow()
+
+    /**
+     * The new camera, once it's stored. Trying again after its recording or alerts weren't doesn't
+     * add it twice, while a form with another address by then is another camera, not to be saved over it.
+     */
+    private var added: Camera? = null
+
     fun save() {
         val state = _state.value
+        if (state.isSaving) return
         val form = state.form
         // Alerts just turned on are wanted with Vigil closed too: a phone in a pocket is what they're for.
         val alertsTurnedOn = form.motion.alerts && !state.savedForm.motion.alerts
+        val source = form.toStreamSource()
         edit { it.copy(isSaving = true) }
-        viewModelScope.launch {
-            val result = catching {
-                saveCamera(
-                    SaveCameraUseCase.Params(
-                        id = cameraId,
-                        name = state.name,
-                        source = form.toStreamSource(),
-                        credentials = Credentials(form.username.trim(), form.password),
-                        previewUrl = form.previewUrl,
-                        group = form.group,
-                        onvif = state.onvif,
-                        webPtz = form.webPtz?.takeIf { state.onvif?.supportsPtz != true }?.let { it.copy(url = it.url.trim()) },
-                        // Left as it was: alerts are this device's, set below.
-                        motion = state.sharedAlerts,
-                        orientation = form.orientation,
-                        talkLoudness = form.talkLoudness,
-                        certificate = form.certificate,
-                    ),
-                )
-            }.getOrNull()
-            // The camera is saved even if its recording, kept apart, isn't: saving again would add it twice.
-            if (result is SaveCameraUseCase.Result.Saved) {
-                learn()
-                catching { setRecordingMode(result.camera.id, form.recording) }
-                catching { setOwnAlerts(result.camera.id, form.motion) }
-                if (alertsTurnedOn) catching { setWatchInBackground(true) }
-            }
-            // One that couldn't be stored can be tried again.
-            edit {
-                when (result) {
-                    is SaveCameraUseCase.Result.Saved -> it.copy(isSaving = false, isSaved = true)
-                    is SaveCameraUseCase.Result.Invalid -> it.copy(isSaving = false, errors = result.errors, refusals = it.refusals + 1)
-                    null -> it.copy(isSaving = false)
+        launchCatching(onFailure = { notSaved() }) {
+            val result = saveCamera(
+                SaveCameraUseCase.Params(
+                    id = cameraId ?: added?.takeIf { it.source.url == source.withoutProtectTls().url }?.id,
+                    name = state.name,
+                    source = source,
+                    credentials = Credentials(form.username.trim(), form.password),
+                    previewUrl = form.previewUrl,
+                    group = form.group,
+                    onvif = state.onvif,
+                    webPtz = form.webPtz?.takeIf { state.onvif?.supportsPtz != true }?.let { it.copy(url = it.url.trim()) },
+                    // Left as it was: alerts are this device's, set below.
+                    motion = state.sharedAlerts,
+                    orientation = form.orientation,
+                    talkLoudness = form.talkLoudness,
+                    certificate = form.certificate,
+                ),
+            )
+            when (result) {
+                is SaveCameraUseCase.Result.Saved -> {
+                    added = result.camera
+                    learn()
+                    // Each is tried, whatever became of the one before.
+                    listOfNotNull(
+                        catching { setRecordingMode(result.camera.id, form.recording) },
+                        catching { setOwnAlerts(result.camera.id, form.motion) },
+                        if (alertsTurnedOn) catching { setWatchInBackground(true) } else null,
+                    ).forEach { it.getOrThrow() }
+                    edit { it.copy(isSaving = false, isSaved = true) }
                 }
+                is SaveCameraUseCase.Result.Invalid -> edit { it.copy(isSaving = false, errors = result.errors, refusals = it.refusals + 1) }
             }
         }
+    }
+
+    /** Everything typed stays, to try again. */
+    private fun notSaved() {
+        edit { it.copy(isSaving = false) }
+        _failures.trySend(ChangeFailure.NotSaved)
     }
 
     /**
@@ -464,25 +489,21 @@ class CameraEditorViewModel(
 
     fun delete() {
         val id = cameraId ?: return
-        viewModelScope.launch {
-            // Left open when it couldn't be deleted, to try again.
-            if (catching { deleteCamera(id) }.isSuccess) edit { it.copy(isSaved = true) }
+        launchCatching(onFailure = { _failures.trySend(ChangeFailure.NotDeleted) }) {
+            deleteCamera(id)
+            edit { it.copy(isSaved = true) }
         }
     }
 
     /** For a recorder: every channel it found becomes a camera, named after the form's. */
     fun saveAllChannels() {
         val current = _state.value
+        if (current.isSaving || current.isSaved) return
         val streams = current.streams.ifEmpty { return }
         edit { it.copy(isSaving = true) }
-        viewModelScope.launch {
-            val errors = catching { addChannels(current.name, streams, Credentials(current.form.username.trim(), current.form.password)) }
-            edit {
-                errors.fold(
-                    onSuccess = { errors -> if (errors.isEmpty()) it.copy(isSaving = false, isSaved = true) else it.copy(isSaving = false, errors = errors, refusals = it.refusals + 1) },
-                    onFailure = { _ -> it.copy(isSaving = false) },
-                )
-            }
+        launchCatching(onFailure = { notSaved() }) {
+            val errors = addChannels(current.name, streams, Credentials(current.form.username.trim(), current.form.password))
+            edit { if (errors.isEmpty()) it.copy(isSaving = false, isSaved = true) else it.copy(isSaving = false, errors = errors, refusals = it.refusals + 1) }
         }
     }
 

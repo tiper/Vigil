@@ -11,7 +11,10 @@ interface CameraRepository {
 
     suspend fun save(camera: Camera)
 
-    /** Saves [cameras] at once, as [save] would one by one. */
+    /**
+     * Saves [cameras] in one go, as [save] would one by one. This default stops at the first that
+     * fails and keeps those before it; the repository that stores them overrides it to save all or none.
+     */
     suspend fun saveAll(cameras: List<Camera>) = cameras.forEach { save(it) }
 
     suspend fun delete(id: CameraId)

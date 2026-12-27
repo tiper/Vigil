@@ -183,7 +183,7 @@ internal fun FoundConnection(state: CameraEditorUiState, viewModel: CameraEditor
     if (channels.isNotEmpty()) StreamChoice(channels, state.selectedStream, viewModel::selectStream)
     if (state.form.previewUrl.isNotBlank()) Text(stringResource(Res.string.preview_in_grids), style = MaterialTheme.typography.bodySmall)
     UnfoundStreamFields(state, viewModel)
-    TextButton(onClick = viewModel::findAnother) { Text(stringResource(Res.string.use_another_address)) }
+    TextButton(onClick = viewModel::findAnother, enabled = !state.isSaving) { Text(stringResource(Res.string.use_another_address)) }
 }
 
 /** For a recorder, whose cameras can all be added at once. */

@@ -12,6 +12,7 @@ import io.github.tiper.vigil.domain.model.DeviceCameraLens
 import io.github.tiper.vigil.domain.model.LightLevel
 import io.github.tiper.vigil.domain.model.MotionEvent
 import io.github.tiper.vigil.domain.model.OnvifBinding
+import io.github.tiper.vigil.domain.model.Rotation
 import io.github.tiper.vigil.domain.model.SoundSensitivity
 import io.github.tiper.vigil.domain.model.StreamSource
 import io.github.tiper.vigil.domain.model.TalkLoudness
@@ -533,6 +534,25 @@ class CameraViewerViewModelTest {
         val viewer = viewer()
         runCurrent()
         assertNull(viewer.soundAlerts.value)
+    }
+
+    @Test
+    fun aChangeToTheCameraThatIsntSavedIsSaid() = runTest {
+        val viewer = viewer()
+        val messages = messagesOf(viewer)
+        cameras.failing = true
+        settings.failing = true
+        viewer.rotate()
+        viewer.trust("ab".repeat(32))
+        viewer.setSoundAlerts(true)
+        runCurrent()
+        assertEquals(List<ViewerMessage>(3) { ViewerMessage.NotSaved }, messages)
+
+        cameras.failing = false
+        viewer.rotate()
+        runCurrent()
+        assertEquals(3, messages.size)
+        assertEquals(Rotation.Quarter, cameras.cameras.value.first { it.id == CameraId("a") }.orientation.rotation)
     }
 
     @OptIn(ExperimentalTime::class)

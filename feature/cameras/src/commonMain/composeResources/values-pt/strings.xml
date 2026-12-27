@@ -101,6 +101,7 @@
     <string name="web_ptz_foscam">Foscam (HD)</string>
     <string name="web_ptz_foscam_legacy">Foscam (antigas), Wanscam, Tenvis e semelhantes</string>
     <string name="delete_camera_body">A palavra-passe guardada também é eliminada. Os eventos de movimento e as gravações ficam.</string>
+    <string name="camera_not_deleted">A câmara não foi eliminada</string>
     <string name="discard_title">Rejeitar as alterações?</string>
     <string name="discard">Rejeitar</string>
     <string name="keep_editing">Continuar a editar</string>

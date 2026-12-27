@@ -14,7 +14,7 @@ import kotlinx.coroutines.flow.update
 /** A plain MJPEG camera named and addressed after [id]. */
 fun camera(id: String) = Camera(CameraId(id), id, StreamSource.Mjpeg("http://$id"))
 
-/** Cameras kept in memory; saving and deleting throw while [failing]. */
+/** Cameras kept in memory; changing them throws while [failing]. */
 class FakeCameras(vararg cameras: Camera) : CameraRepository {
     val cameras = MutableStateFlow(cameras.toList())
     var failing = false
@@ -32,7 +32,10 @@ class FakeCameras(vararg cameras: Camera) : CameraRepository {
         cameras.update { list -> list.filterNot { it.id == id } }
     }
 
-    override suspend fun reorder(ids: List<CameraId>) = Unit
+    override suspend fun reorder(ids: List<CameraId>) {
+        if (failing) error("Disk full")
+        cameras.update { list -> ids.distinct().mapNotNull { id -> list.firstOrNull { it.id == id } } + list.filterNot { it.id in ids } }
+    }
 }
 
 /** View settings kept in memory; changing them throws while [failing]. */
