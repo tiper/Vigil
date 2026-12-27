@@ -6,6 +6,7 @@ import dev.zacsweers.metro.Inject
 import io.github.tiper.vigil.data.platform.KeyValueStore
 import io.github.tiper.vigil.domain.diagnostics.CrashRepository
 import io.github.tiper.vigil.domain.diagnostics.Redactor
+import io.github.tiper.vigil.domain.diagnostics.withoutHomes
 import io.github.tiper.vigil.domain.repository.CameraRepository
 import kotlin.coroutines.Continuation
 import kotlin.coroutines.EmptyCoroutineContext
@@ -14,7 +15,7 @@ import kotlinx.coroutines.flow.first
 
 /**
  * Keeps the report as it was written, camera details and all, in the app's own storage, and
- * cleans it on the way out, with the camera names known by then.
+ * cleans it on the way out, with the camera names known by then, and of home folders.
  */
 @Inject
 @ContributesBinding(AppScope::class)
@@ -32,7 +33,8 @@ internal class DefaultCrashRepository(
 
     override suspend fun waiting(): String? {
         val report = store.read(KEY) ?: return null
-        return Redactor(cameras.observeCameras().first().map { it.name })(report)
+        // Home folders first, as a camera named like one, "home", would break the path up.
+        return Redactor(cameras.observeCameras().first().map { it.name })(withoutHomes(report))
     }
 
     override suspend fun forget() = store.delete(KEY)

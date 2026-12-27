@@ -64,6 +64,9 @@ class Redactor(names: Collection<String> = emptyList()) {
  */
 fun withoutSignIns(text: String): String = withoutSignIns(text, HIDDEN)
 
+/** A line as the copied log keeps it: with no sign-ins and no home folders. */
+internal fun forLog(text: String): String = withoutHomes(withoutSignIns(text))
+
 internal fun withoutSignIns(text: String, mark: String): String =
     hidePathFields(QUERY_SIGN_IN.replace(USER_INFO.replace(text, "//")) { "${it.groupValues[1]}=$mark" }, mark)
 
@@ -127,3 +130,36 @@ private val PATH_SIGN_IN = Regex("""(?<![A-Za-z0-9])($SIGN_IN_FIELDS)=""", Regex
 internal const val NEXT_FIELDS = "$SIGN_IN_FIELDS|channel|stream"
 
 private val NEXT_FIELD = Regex("_(?:$NEXT_FIELDS)=", RegexOption.IGNORE_CASE)
+
+/**
+ * [text] with each home folder, named after the user's account, written as `~`, and the rest of its
+ * path kept: `/Users/…`, `/home/…`, `C:\Users\…` and an iOS app's own. One right after a host, a
+ * path's other folders or a word stays, as in a camera's `rtsp://…/home/live`, but one that starts
+ * a query's value goes, as in `?file=/home/live`: for a log, taking out too much is the safer way
+ * to be wrong. Not for stream paths, which [StreamPaths][io.github.tiper.vigil.domain.model.StreamPaths]
+ * checks with [Redactor] and which start with `/`.
+ */
+fun withoutHomes(text: String): String = HOME.replace(text, "~")
+
+/** A name as macOS and Linux allow it, up to what can follow a path in a message or a query's value. */
+private const val NAME = """[^\\/\s"'<>|:*?)\],;&#]+"""
+
+private const val UNIX_HOME = """(?:/Users|(?:/var)?/home)/$NAME"""
+
+private const val WINDOWS_USERS = """[A-Za-z]:[\\/]+[Uu]sers[\\/]+"""
+
+/**
+ * A Windows name can hold spaces, quotes, brackets, `&` and `#`, so one runs to the `\` or `/`
+ * after it, or to the `"` that closes a quoted folder, if there's one, else as [NAME] does. It
+ * doesn't end in a space, so it doesn't run on through a sentence to a path after it. Escaped, as
+ * in JSON, the separators come doubled.
+ */
+private const val WINDOWS_HOME = """$WINDOWS_USERS(?:[^\\/\r\n"<>|:*?]*[^\\/\s"<>|:*?](?=[\\/"])|$NAME)"""
+
+/** As [WINDOWS_HOME], but a query's value: there `&` and `#` end it, so the rest of the query stays. */
+private const val QUERY_WINDOWS_HOME = """(?<==)$WINDOWS_USERS(?:[^\\/\r\n"<>|:*?&#]*[^\\/\s"<>|:*?&#](?=[\\/"&#])|$NAME)"""
+
+private const val IOS_HOME = """(?:/private)?/var/mobile/Containers/Data/Application/[0-9A-Fa-f-]{36}"""
+
+/** Not right after what can come before a camera's path: a host, a bracket, another folder or a word. */
+private val HOME = Regex("""(?<![\w.~\]-])(?:$UNIX_HOME|$QUERY_WINDOWS_HOME|$WINDOWS_HOME|$IOS_HOME)""")

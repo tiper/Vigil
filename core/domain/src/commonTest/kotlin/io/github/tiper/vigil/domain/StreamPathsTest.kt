@@ -24,6 +24,11 @@ class StreamPathsTest {
     }
 
     @Test
+    fun aPathThatLooksLikeAHomeFolderIsKept() {
+        assertEquals("/home/live", StreamPaths.of("rtsp://192.0.2.5/home/live", null, null)?.main)
+    }
+
+    @Test
     fun theUsualPortIsntKept() {
         assertEquals(StreamPaths("/stream1"), StreamPaths.of("rtsp://camera.local/stream1", null, null))
         assertEquals(StreamPaths("/"), StreamPaths.of("rtsp://192.0.2.5:554", "", null))

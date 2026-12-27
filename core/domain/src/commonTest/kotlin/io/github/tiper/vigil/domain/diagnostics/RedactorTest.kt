@@ -176,4 +176,46 @@ class RedactorTest {
         assertEquals("Failed rtsp://<address> then", redact("Failed rtsp://[2001:db8::1]:554/live then"))
         assertEquals("Failed rtsp://<address> then", redact("Failed rtsp://[2001:db8:1234:abcd:<hidden>:bbbb:cccc:dddd] then"))
     }
+
+    @Test
+    fun homeFoldersBecomeATilde() {
+        assertEquals(
+            "Can't read ~/Library/Application Support/Vigil/cameras.json (No such file)",
+            withoutHomes("Can't read /Users/alice/Library/Application Support/Vigil/cameras.json (No such file)"),
+        )
+        assertEquals("open ~/.local/share/vigil failed", withoutHomes("open /home/alice/.local/share/vigil failed"))
+        assertEquals("open ~/.config", withoutHomes("open /var/home/alice/.config"))
+        assertEquals("""at ~\AppData\Roaming\Vigil""", withoutHomes("""at C:\Users\Alice Smith\AppData\Roaming\Vigil"""))
+        assertEquals("""at ~\\AppData and ~/x""", withoutHomes("""at c:\\users\\alice\\AppData and C:/Users/alice/x"""))
+        assertEquals("""~\AppData and ~\x""", withoutHomes("""C:\Users\O'Brien\AppData and C:\Users\John (Work)\x"""))
+        assertEquals("~/AppData", withoutHomes("C:/Users/Alice Smith/AppData"))
+        assertEquals("~ could not read /etc/x\n~/y", withoutHomes("C:\\Users\\bob could not read /etc/x\nC:/Users/carol/y"))
+        assertEquals("""at ~:\x and "~\x" then""", withoutHomes("""at C:\Users\bob:\x and "C:\Users\al\x" then"""))
+        assertEquals("""open "~" then""", withoutHomes("""open "C:\Users\Alice Smith" then"""))
+        assertEquals("?file=~&next=/etc/x", withoutHomes("?file=C:/Users/alice&next=/etc/x"))
+        assertEquals("?file=~#next/x", withoutHomes("?file=C:/Users/alice#next/x"))
+        assertEquals("?file=~&next=/etc/x", withoutHomes("?file=C:/Users/Alice Smith&next=/etc/x"))
+        assertEquals("?file=~#next/x", withoutHomes("?file=C:/Users/Alice Smith#next/x"))
+        assertEquals("""~\AppData and ~\x""", withoutHomes("""C:\Users\Alice#Smith\AppData and C:\Users\Tom & Jerry\x"""))
+        assertEquals("""no C:\Users\ or ~ here""", withoutHomes("""no C:\Users\ or C:\Users\alice here"""))
+        assertEquals("file://~/clip.mp4", withoutHomes("file:///Users/alice/clip.mp4"))
+        assertEquals("[in ~, ~]", withoutHomes("[in /Users/alice, /home/alice]"))
+        assertEquals(
+            "(~/Documents/clips)",
+            withoutHomes("(/private/var/mobile/Containers/Data/Application/0B9F2C1E-4A5D-4E6F-8A7B-1C2D3E4F5A6B/Documents/clips)"),
+        )
+    }
+
+    @Test
+    fun aLongLineWithSpacedWindowsNamesEnds() {
+        val spaced = "C:\\Users\\" + "a b ".repeat(50_000)
+        assertEquals("~" + spaced.removePrefix("C:\\Users\\a"), withoutHomes(spaced))
+        assertEquals("~ b ".repeat(20_000), withoutHomes("C:\\Users\\a b ".repeat(20_000)))
+    }
+
+    @Test
+    fun cameraPathsThatLookLikeHomesStay() {
+        val text = "rtsp://192.0.2.5/home/live, http://cam.lan:8080/Users/list, rtsp://[fe80::1]/home/x, /data/home/x"
+        assertEquals(text, withoutHomes(text))
+    }
 }

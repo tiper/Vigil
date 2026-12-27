@@ -32,4 +32,18 @@ class CopiedLogTest {
         )
         assertTrue("feedsecret" !in log && "notesecret" !in log, log)
     }
+
+    @Test
+    fun noHomeFoldersInAnyLine() {
+        val log = copiedLog("1.0", feeds = listOf("10:00:00.000 /Users/alice/a"), notes = listOf("10:00:01.000 rtsp: /home/alice/b"))
+        assertTrue("alice" !in log && "~/a" in log && "~/b" in log, log)
+    }
+
+    @Test
+    fun aHomeFolderInAQueryGoesWithWhatLooksLikeIt() {
+        val log = copiedLog("1.0", feeds = emptyList(), notes = listOf("10:00:01.000 rtsp: -> PLAY rtsp://192.0.2.5/play?file=/home/alice/clip.mp4&path=/home/live"))
+        assertTrue(log.endsWith("rtsp://192.0.2.5/play?file=~/clip.mp4&path=~"), log)
+        val short = copiedLog("1.0", feeds = emptyList(), notes = listOf("10:00:01.000 rtsp: -> PLAY rtsp://192.0.2.5/play?file=/home/alice&path=1#t=2"))
+        assertTrue(short.endsWith("rtsp://192.0.2.5/play?file=~&path=1#t=2"), short)
+    }
 }
