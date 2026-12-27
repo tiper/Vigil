@@ -390,7 +390,7 @@ class CameraEditorViewModel(
 
     /**
      * The new camera, once it's stored. Trying again after its recording or alerts weren't doesn't
-     * add it twice, while a form with another stream by then is another camera, not to be saved over it.
+     * add it twice, while a form with another address by then is another camera, not to be saved over it.
      */
     private var added: Camera? = null
 
@@ -404,7 +404,7 @@ class CameraEditorViewModel(
         launchCatching(onFailure = { notSaved() }) {
             val result = saveCamera(
                 SaveCameraUseCase.Params(
-                    id = cameraId ?: added?.takeIf { it.source == source.withoutProtectTls() }?.id,
+                    id = cameraId ?: added?.takeIf { it.source.url == source.withoutProtectTls().url }?.id,
                     name = state.name,
                     source = source,
                     credentials = Credentials(form.username.trim(), form.password),

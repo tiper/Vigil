@@ -1148,6 +1148,21 @@ class CameraEditorViewModelTest {
         assertEquals("Front", cameras.cameras.value.single().group)
     }
 
+    /** The same address is the same camera, however its picture is asked for. */
+    @Test
+    fun aHalfSavedCamerasProtocolAndRefreshCanBeChangedOnTheSecondTry() = runTest {
+        val editor = halfSaved()
+        settings.failing = true
+        editor.updateForm { it.copy(protocol = Protocol.Snapshot) }
+        editor.save()
+        advanceUntilIdle()
+        settings.failing = false
+        editor.updateForm { it.copy(refreshSeconds = "5") }
+        editor.save()
+        advanceUntilIdle()
+        assertEquals(StreamSource.Snapshot("http://door/video", 5.seconds), cameras.cameras.value.single().source)
+    }
+
     /** The editor after storing a camera at `http://door/video`, but not its recording. What's saved next is. */
     private fun TestScope.halfSaved(): CameraEditorViewModel {
         val editor = editor()
