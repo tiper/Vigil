@@ -91,9 +91,10 @@ class OnvifTest {
         val device = "https://cam.example.com:8443/onvif/device_service"
         assertEquals("https://cam.example.com:8443/still.jpg", OnvifClient.withHostOf("http://192.0.2.5/still.jpg", device, keepPort = true))
         assertEquals("https://cam.example.com:8443/still.jpg", OnvifClient.withHostOf("http://192.0.2.5:80/still.jpg", device, keepPort = true))
-        // One the device already serves over HTTPS stays where it said, and streams are RTSP's to give.
+        // A picture already on HTTPS keeps its port, and RTSP streams are left as given.
         assertEquals("https://cam.example.com:9443/still.jpg", OnvifClient.withHostOf("https://192.0.2.5:9443/still.jpg", device, keepPort = true))
         assertEquals("rtsp://cam.example.com:554/live", OnvifClient.withHostOf("rtsp://192.0.2.5:554/live", device, keepPort = true))
+        assertEquals("http://cam.example.com:8081/still.jpg", OnvifClient.withHostOf("http://192.0.2.5:8081/still.jpg", "http://cam.example.com:8080/onvif/device_service", keepPort = true))
     }
 
     @Test
