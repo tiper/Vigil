@@ -15,6 +15,7 @@ import io.github.tiper.vigil.domain.model.OnvifUnsupportedException
 import io.github.tiper.vigil.domain.model.PtzPreset
 import io.github.tiper.vigil.domain.model.PtzVelocity
 import io.ktor.http.URLBuilder
+import io.ktor.http.URLProtocol
 import io.ktor.http.Url
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -531,13 +532,16 @@ internal class OnvifClient(private val soap: OnvifSoapClient) {
          * forwarding, VPN, a hostname). Point [url] at the host the user actually connected to.
          * A service moved to the device's port goes over its scheme too: on a device reached over
          * HTTPS, one advertised as plain HTTP would otherwise send the password in the clear.
+         * Anything else such a device names on plain HTTP, such as its still picture, moves to the
+         * device's scheme and port too, whatever [keepPort] says.
          */
         fun withHostOf(url: String, deviceUrl: String, keepPort: Boolean): String {
             val device = Url(deviceUrl)
             val target = runCatching { Url(url) }.getOrNull() ?: return url
             return URLBuilder(target).apply {
                 host = device.host
-                if (!keepPort) {
+                val clearOnSecure = device.protocol == URLProtocol.HTTPS && target.protocol == URLProtocol.HTTP
+                if (!keepPort || clearOnSecure) {
                     protocol = device.protocol
                     port = device.port
                 }
