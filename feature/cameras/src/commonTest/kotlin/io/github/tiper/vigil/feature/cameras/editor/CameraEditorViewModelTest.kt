@@ -1220,6 +1220,11 @@ class CameraEditorViewModelTest {
         advanceUntilIdle()
         assertEquals(1, cameras.cameras.value.size)
         assertTrue(editor.state.value.isSaved)
+
+        // As the editor closes.
+        editor.saveAllChannels()
+        advanceUntilIdle()
+        assertEquals(1, cameras.cameras.value.size)
     }
 
     @Test
