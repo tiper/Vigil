@@ -112,7 +112,7 @@ class CameraEditorViewModelTest {
         saveCamera = SaveCameraUseCase(stored),
         deleteCamera = DeleteCameraUseCase(cameras),
         detectStreams = DetectCameraStreamsUseCase(onvif, rtsp, learned),
-        addChannels = AddCameraChannelsUseCase(SaveCameraUseCase(cameras), FakeRtspProbe()),
+        addChannels = AddCameraChannelsUseCase(SaveCameraUseCase(stored), FakeRtspProbe()),
         findWebPtz = FindWebPtzUseCase(web),
         getDetectionKinds = GetDetectionKindsUseCase(onvif),
         spotsMotionInVideo = SpotsMotionInVideoUseCase(FakeKeyframes(decodesVideo)),
@@ -1192,11 +1192,13 @@ class CameraEditorViewModelTest {
         assertTrue(settings.state.value.watchInBackground)
     }
 
-    /** The [cameras], each saved a second after it's asked for. */
+    /** The [cameras], saved a second after it's asked for. */
     private val slow = object : CameraRepository by cameras {
-        override suspend fun save(camera: Camera) {
+        override suspend fun save(camera: Camera) = saveAll(listOf(camera))
+
+        override suspend fun saveAll(cameras: List<Camera>) {
             delay(1.seconds)
-            cameras.save(camera)
+            this@CameraEditorViewModelTest.cameras.saveAll(cameras)
         }
     }
 
@@ -1205,6 +1207,16 @@ class CameraEditorViewModelTest {
         val editor = foundCamera(slow)
         editor.save()
         editor.save()
+        advanceUntilIdle()
+        assertEquals(1, cameras.cameras.value.size)
+        assertTrue(editor.state.value.isSaved)
+    }
+
+    @Test
+    fun addingEveryChannelTwiceAtOnceAddsThemOnce() = runTest {
+        val editor = foundCamera(slow)
+        editor.saveAllChannels()
+        editor.saveAllChannels()
         advanceUntilIdle()
         assertEquals(1, cameras.cameras.value.size)
         assertTrue(editor.state.value.isSaved)

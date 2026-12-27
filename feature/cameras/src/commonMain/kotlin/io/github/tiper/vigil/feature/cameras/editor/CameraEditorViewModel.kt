@@ -498,6 +498,7 @@ class CameraEditorViewModel(
     /** For a recorder: every channel it found becomes a camera, named after the form's. */
     fun saveAllChannels() {
         val current = _state.value
+        if (current.isSaving) return
         val streams = current.streams.ifEmpty { return }
         edit { it.copy(isSaving = true) }
         launchCatching(onFailure = { notSaved() }) {
