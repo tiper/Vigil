@@ -18,6 +18,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
 
 /** Connections from this machine to itself, on a listener the network can't reach. */
 class KtorSyncNetworkTest {
@@ -29,6 +30,7 @@ class KtorSyncNetworkTest {
         try {
             assertFailsWith<IOException> { Socket().use { it.connect(InetSocketAddress(address, port), 5_000) } }
         } finally {
+            yield() // Lets the accept loop start, so cancelling it closes the listener.
             coroutineContext.cancelChildren()
         }
     }
