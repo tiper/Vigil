@@ -230,8 +230,9 @@ class CameraEditorViewModel(
         else -> this
     }
 
-    /** Lets go of the camera that was found, to look for another one. */
+    /** Lets go of the camera that was found, to look for another one; not while it's being saved, which ends with this form. */
     fun findAnother() {
+        if (_state.value.isSaving) return
         storedId = null
         edit {
             it.copy(
@@ -418,7 +419,8 @@ class CameraEditorViewModel(
             )
             when (result) {
                 is SaveCameraUseCase.Result.Saved -> {
-                    storedId = result.camera.id
+                    // Not once the address of another camera has been typed, or that one would be saved over it.
+                    if (_state.value.host == state.host) storedId = result.camera.id
                     learn()
                     setRecordingMode(result.camera.id, form.recording)
                     setOwnAlerts(result.camera.id, form.motion)

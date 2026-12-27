@@ -22,6 +22,7 @@ import io.github.tiper.vigil.domain.model.StreamTrial
 import io.github.tiper.vigil.domain.model.WebPtz
 import io.github.tiper.vigil.domain.model.WebPtzBrand
 import io.github.tiper.vigil.domain.model.hostAndPort
+import io.github.tiper.vigil.domain.repository.CameraRepository
 import io.github.tiper.vigil.domain.repository.RtspProbeRepository
 import io.github.tiper.vigil.domain.usecase.AddCameraChannelsUseCase
 import io.github.tiper.vigil.domain.usecase.DeleteCameraUseCase
@@ -102,11 +103,11 @@ class CameraEditorViewModelTest {
     @AfterTest
     fun tearDown() = Dispatchers.resetMain()
 
-    private fun editor(cameraId: CameraId? = null, found: DiscoveredDevice? = null) = CameraEditorViewModel(
+    private fun editor(cameraId: CameraId? = null, found: DiscoveredDevice? = null, stored: CameraRepository = cameras) = CameraEditorViewModel(
         cameraId = cameraId,
         found = found,
         observeCamera = ObserveCameraUseCase(cameras),
-        saveCamera = SaveCameraUseCase(cameras),
+        saveCamera = SaveCameraUseCase(stored),
         deleteCamera = DeleteCameraUseCase(cameras),
         detectStreams = DetectCameraStreamsUseCase(onvif, rtsp, learned),
         addChannels = AddCameraChannelsUseCase(SaveCameraUseCase(cameras), FakeRtspProbe()),
@@ -144,9 +145,9 @@ class CameraEditorViewModelTest {
 
     private fun found(editor: CameraEditorViewModel) = (editor.state.value.detection as StreamDetection.Found).streams
 
-    private fun TestScope.foundCamera(): CameraEditorViewModel {
+    private fun TestScope.foundCamera(stored: CameraRepository = cameras): CameraEditorViewModel {
         onvif.device = device
-        return editor().also {
+        return editor(stored = stored).also {
             it.updateForm { form -> form.copy(address = "192.168.1.20") }
             it.detect()
             advanceUntilIdle()
@@ -1127,6 +1128,40 @@ class CameraEditorViewModelTest {
 
         settings.failing = false
         editor.updateForm { it.copy(name = "Garden", url = "http://garden/video") }
+        editor.save()
+        advanceUntilIdle()
+        assertEquals(listOf("Door", "Garden"), cameras.cameras.value.map { it.name })
+    }
+
+    /** The [cameras], each saved a second after it's asked for. */
+    private val slow = object : CameraRepository by cameras {
+        override suspend fun save(camera: Camera) {
+            delay(1.seconds)
+            cameras.save(camera)
+        }
+    }
+
+    @Test
+    fun theCameraBeingSavedIsntLetGoOfForAnother() = runTest {
+        val editor = foundCamera(slow)
+        editor.save()
+        editor.findAnother()
+        assertTrue(editor.state.value.isFound)
+        advanceUntilIdle()
+        assertTrue(editor.state.value.isSaved)
+    }
+
+    @Test
+    fun anotherAddressTypedWhileOneIsHalfSavedDoesntReplaceIt() = runTest {
+        val editor = editor(stored = slow)
+        editor.setAdvanced(true)
+        editor.updateForm { it.copy(name = "Door", url = "http://door/video", recording = RecordingMode.Always) }
+        settings.failing = true
+        editor.save()
+        editor.updateForm { it.copy(name = "Garden", url = "http://garden/video") }
+        advanceUntilIdle()
+
+        settings.failing = false
         editor.save()
         advanceUntilIdle()
         assertEquals(listOf("Door", "Garden"), cameras.cameras.value.map { it.name })
