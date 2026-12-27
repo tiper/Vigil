@@ -75,7 +75,8 @@ import kotlinx.coroutines.launch
 
 /**
  * Adds a new camera when [cameraId] is `null`, otherwise edits the existing one. A new one can
- * start from a camera the scan [found], with its name, address and, for a bare RTSP stream, port filled in.
+ * start from a camera the scan [found], with its name, address and, for a bare RTSP stream, port
+ * filled in.
  */
 @AssistedInject
 class CameraEditorViewModel(
