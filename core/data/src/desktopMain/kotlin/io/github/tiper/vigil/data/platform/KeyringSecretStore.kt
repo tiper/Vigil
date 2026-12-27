@@ -54,11 +54,11 @@ internal class NotedSecretStore(private val keyring: SecretStore?, private val f
     }
 
     /**
-     * Into [keyring], now that it's within reach, unless [copy] was replaced meanwhile. Noted before the copy goes, since
-     * without a note that copy is what locks; a step that fails keeps it.
+     * Into [keyring], now that it's within reach, unless [copy] was replaced meanwhile, or the keyring took one of its own.
+     * Noted before the copy goes, since without a note that copy is what locks; a step that fails keeps it.
      */
     private suspend fun move(key: String, copy: Secret.Found, keyring: SecretStore) {
-        if (unencrypted.lookUp(key) != copy) return
+        if (unencrypted.lookUp(key) != copy || keyring.lookUp(key) is Secret.Found) return
         keyring.write(key, copy.value)
         note(key)
         unencrypted.delete(key)

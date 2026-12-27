@@ -159,7 +159,8 @@ class NotedSecretStoreTest {
         secrets.write("camera.1.password", "old")
         fallback.write("camera.1.password", "new")
 
-        secrets.lookUp("camera.1.password")
+        // The keyring's own is the one read while it's there.
+        assertEquals(Secret.Found("old"), secrets.lookUp("camera.1.password"))
 
         assertEquals(Secret.Found("new"), fallback.lookUp("camera.1.password"))
     }
@@ -210,6 +211,23 @@ class NotedSecretStoreTest {
         advanceUntilIdle()
 
         assertEquals(Secret.Missing, secrets.lookUp("app-lock"))
+    }
+
+    /** Nor does a move bring back an old one beside the new one in the keyring, when the files kept the old one. */
+    @Test
+    fun aSecretChangedBeforeAMoveStaysChangedWhenItsOldCopyStays() = runTest {
+        fallback.write("app-lock", "old")
+        files.undeletable = setOf("secret.app-lock")
+        val gate = CompletableDeferred<Unit>().also { keyring.gate = it }
+        launch { secrets.write("app-lock", "new") }
+        runCurrent()
+        launch { secrets.lookUp("app-lock") }
+        runCurrent()
+
+        gate.complete(Unit)
+        advanceUntilIdle()
+
+        assertEquals(Secret.Found("new"), secrets.lookUp("app-lock"))
     }
 
     /** The note is only kept for what an earlier version wrote, and isn't worth losing the secret over. */
@@ -268,6 +286,9 @@ class NotedSecretStoreTest {
         /** Files it won't write, though it still deletes them. */
         var refused = emptySet<String>()
 
+        /** Files it won't delete. */
+        var undeletable = emptySet<String>()
+
         override suspend fun read(key: String) = values[key]
 
         override suspend fun write(key: String, value: String) {
@@ -276,7 +297,7 @@ class NotedSecretStoreTest {
         }
 
         override suspend fun delete(key: String) {
-            check(!isReadOnly) { "read-only" }
+            check(!isReadOnly && key !in undeletable) { "read-only" }
             values -= key
         }
     }
