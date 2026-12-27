@@ -3,8 +3,6 @@ package io.github.tiper.vigil.ui.files
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /**
  * Reads each picked file on [disk] and hands over only the latest pick: a slow read of an earlier
@@ -15,6 +13,6 @@ internal class LatestRead(private val scope: CoroutineScope, private val disk: C
 
     fun start(read: suspend () -> String?, onRead: (String?) -> Unit) {
         latest?.cancel()
-        latest = scope.launch { onRead(withContext(disk) { read() }) }
+        latest = scope.launchOn(disk, read, onRead)
     }
 }

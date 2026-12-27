@@ -12,9 +12,17 @@ import kotlinx.coroutines.Dispatchers
 @Composable
 actual fun rememberSaveTextFile(onSaved: (Boolean) -> Unit): (fileName: String, text: String) -> Unit {
     val callback = rememberUpdatedState(onSaved)
+    val scope = rememberCoroutineScope()
     return { fileName, text ->
         val file = choose(FileDialog.SAVE, fileName)
-        callback.value(file != null && runCatching { file.writeText(text) }.isSuccess)
+        if (file == null) {
+            callback.value(false)
+        } else {
+            // A network drive can be slow to write, and the window mustn't wait on it.
+            scope.launchOn(Dispatchers.IO, { oneWriteAtATime { runCatching { file.writeText(text) }.isSuccess } }) {
+                callback.value(it)
+            }
+        }
     }
 }
 

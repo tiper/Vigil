@@ -30,18 +30,19 @@ actual fun rememberSaveTextFile(onSaved: (Boolean) -> Unit): (fileName: String, 
     val controller = LocalUIViewController.current
     val callback = rememberUpdatedState(onSaved)
     val delegate = remember { PickerDelegate() }
+    val scope = rememberCoroutineScope()
     return { fileName, text ->
-        // The picker exports a copy of a file, so it's written somewhere temporary first.
+        // The picker exports a copy of a file, so it's written somewhere temporary first, off the main thread.
         val url = NSURL.fileURLWithPath(NSTemporaryDirectory() + fileName)
-        @Suppress("CAST_NEVER_SUCCEEDS")
-        val written = (text as NSString).writeToURL(url, atomically = true, encoding = NSUTF8StringEncoding, error = null)
-        if (!written) {
-            callback.value(false)
-        } else {
-            delegate.onPicked = { urls -> callback.value(urls.isNotEmpty()) }
-            val picker = UIDocumentPickerViewController(forExportingURLs = listOf(url), asCopy = true)
-            picker.delegate = delegate
-            controller.presentViewController(picker, animated = true, completion = null)
+        scope.launchOn(Dispatchers.IO, { oneWriteAtATime { url.writeText(text) } }) { written ->
+            if (!written) {
+                callback.value(false)
+            } else {
+                delegate.onPicked = { urls -> callback.value(urls.isNotEmpty()) }
+                val picker = UIDocumentPickerViewController(forExportingURLs = listOf(url), asCopy = true)
+                picker.delegate = delegate
+                controller.presentViewController(picker, animated = true, completion = null)
+            }
         }
     }
 }
@@ -62,6 +63,12 @@ actual fun rememberOpenTextFile(onOpened: (String?) -> Unit): () -> Unit {
         picker.delegate = delegate
         controller.presentViewController(picker, animated = true, completion = null)
     }
+}
+
+@OptIn(ExperimentalForeignApi::class, BetaInteropApi::class)
+private fun NSURL.writeText(text: String): Boolean {
+    @Suppress("CAST_NEVER_SUCCEEDS")
+    return (text as NSString).writeToURL(this, atomically = true, encoding = NSUTF8StringEncoding, error = null)
 }
 
 /** The picker hands over a copy of its own, so its size holds until it's read. */
