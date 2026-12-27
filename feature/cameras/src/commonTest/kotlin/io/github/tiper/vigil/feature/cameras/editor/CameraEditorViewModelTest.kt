@@ -336,7 +336,7 @@ class CameraEditorViewModelTest {
     fun webControlsAreLookedForAtTheFullAddressTyped() = runTest {
         val editor = editor()
         editor.updateForm { it.copy(address = "https://192.0.2.5") }
-        // A brand's address is on RTSP: the HTTPS typed for the same camera still counts.
+        // A brand's address is on RTSPS: the HTTPS typed for the same camera still counts.
         editor.chooseBrand(null)
         editor.findWebControls()
         editor.chooseWebPtz(WebPtzBrand.Foscam)
@@ -921,6 +921,20 @@ class CameraEditorViewModelTest {
         assertEquals("rtsp://192.168.1.20:554/Streaming/Channels/101", state.form.url)
         assertEquals("rtsp://192.168.1.20:554/Streaming/Channels/102", state.form.previewUrl)
         assertTrue(state.isAdvanced)
+    }
+
+    @Test
+    fun aBrandKeepsACameraOnRtsps() = runTest {
+        val editor = editor()
+        editor.updateForm { it.copy(address = "rtsps://192.0.2.5") }
+        // Foscam's own port is for plain RTSP.
+        editor.chooseBrand(CameraBrand.all.first { it.name == "Foscam" })
+        assertEquals("rtsps://192.0.2.5:322/videoMain", editor.state.value.form.url)
+        assertEquals("rtsps://192.0.2.5:322/videoSub", editor.state.value.form.previewUrl)
+
+        editor.updateForm { it.copy(address = "rtsps://192.0.2.5:7441") }
+        editor.chooseBrand(CameraBrand.all.first { it.name.startsWith("Hikvision") })
+        assertEquals("rtsps://192.0.2.5:7441/Streaming/Channels/101", editor.state.value.form.url)
     }
 
     @Test
