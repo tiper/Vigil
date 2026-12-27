@@ -177,9 +177,14 @@ class RecordingsViewModelTest {
     }
 
     @Test
-    fun opensOnAPictureWhenRecordingStartsJustAsItOpens() = runTest {
-        // A recording's first piece is listed alone, so it lasts no time at all until the next.
-        footage.segments.value = listOf(FootageSegment(door, at(600), Duration.ZERO, 1))
+    fun opensOnAPictureWhenRecordingStartsJustAsItOpens() = opensOnAPictureOnceRecordingGoesOn(earlier = emptyList())
+
+    @Test
+    fun opensOnAPictureWhenRecordingStartsAgainJustAsItOpens() = opensOnAPictureOnceRecordingGoesOn(earlier = footage.segments.value)
+
+    /** A recording's first piece is listed alone, so it lasts no time at all until a second more is written. */
+    private fun opensOnAPictureOnceRecordingGoesOn(earlier: List<FootageSegment>) = runTest {
+        footage.segments.value = earlier + FootageSegment(door, at(600), Duration.ZERO, 1)
         footage.items = flow {
             emit(FootageItem.Picture(Duration.ZERO, ByteArray(1)))
             awaitCancellation()
@@ -187,10 +192,17 @@ class RecordingsViewModelTest {
         val recordings = recordings()
         val pictures = mutableListOf<CameraFeed>()
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { recordings.picture.collect { pictures += it } }
+        assertNull(recordings.position.value)
 
-        footage.segments.value = listOf(FootageSegment(door, at(600), 1.seconds, 1))
+        footage.segments.value = earlier + FootageSegment(door, at(600), 1.seconds, 1)
         assertEquals(at(600), recordings.position.value)
         assertEquals(1, pictures.size)
+    }
+
+    @Test
+    fun opensAtAnEventWhileTheNewestRecordingLastsNoTime() = runTest {
+        footage.segments.value += FootageSegment(door, at(600), Duration.ZERO, 1)
+        assertEquals(at(17), recordings(openAt = at(20)).position.value)
     }
 
     @Test

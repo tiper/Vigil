@@ -140,8 +140,11 @@ class RecordingsViewModel(
                 val end = footage.end
                 // Not from before the last stretch, when that has only just started: nothing may have been recorded then.
                 val last = footage.stretches.lastOrNull()?.start
-                // Nor before it lasts any time: until its next piece, no segment covers its one moment, and nothing would show.
-                if (playback.value == null && end != null && last != null && end > last) show(at?.minus(EVENT_LEAD) ?: maxOf(last, end - OPENS_BEFORE_END), playing = at != null)
+                if (playback.value == null && end != null && last != null) {
+                    val from = at?.minus(EVENT_LEAD) ?: maxOf(last, end - OPENS_BEFORE_END)
+                    // Nor on a stretch that lasts no time yet: until a second more of it is written, no segment covers its one moment.
+                    if (end > last || from < last) show(from, playing = at != null)
+                }
             }
         }
     }
