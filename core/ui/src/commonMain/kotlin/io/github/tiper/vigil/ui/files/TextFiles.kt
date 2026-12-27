@@ -11,8 +11,9 @@ import androidx.compose.runtime.Composable
 expect fun rememberSaveTextFile(onSaved: (Boolean) -> Unit): (fileName: String, text: String) -> Unit
 
 /**
- * Lets the user pick a text file to read; [onOpened] gets its contents, or `null` if it can't be read
- * or the device has no app to pick with. Cancelling doesn't call it.
+ * Lets the user pick a text file to read; [onOpened] gets its contents, or `null` if it can't be read,
+ * is over [MAX_TEXT_FILE_BYTES], or the device has no app to pick with. Cancelling doesn't call it.
+ * [onOpened] runs on the main thread, but the file is read off it.
  */
 @Composable
 expect fun rememberOpenTextFile(onOpened: (String?) -> Unit): () -> Unit

@@ -16,7 +16,7 @@ actual fun rememberSaveTextFile(onSaved: (Boolean) -> Unit): (fileName: String, 
 @Composable
 actual fun rememberOpenTextFile(onOpened: (String?) -> Unit): () -> Unit {
     val callback = rememberUpdatedState(onOpened)
-    return { pickText { text -> callback.value(text) } }
+    return { pickText(MAX_TEXT_FILE_BYTES) { text -> callback.value(text) } }
 }
 
 private fun download(fileName: String, text: String): Unit = js(
@@ -32,8 +32,8 @@ private fun download(fileName: String, text: String): Unit = js(
     }""",
 )
 
-/** [onText] is only called when a file was picked: cancelling doesn't fire `change`. */
-private fun pickText(onText: (String?) -> Unit): Unit = js(
+/** [onText] is only called when a file was picked: cancelling doesn't fire `change`. It gets `null` for one over [maxBytes]. */
+private fun pickText(maxBytes: Int, onText: (String?) -> Unit): Unit = js(
     """{
     const input = document.createElement('input');
     input.type = 'file';
@@ -41,6 +41,7 @@ private fun pickText(onText: (String?) -> Unit): Unit = js(
     input.onchange = () => {
         const file = input.files && input.files[0];
         if (!file) return;
+        if (file.size > maxBytes) { onText(null); return; }
         file.text().then((text) => onText(text), () => onText(null));
     };
     input.click();
