@@ -173,6 +173,22 @@ class NotedSecretStoreTest {
         assertEquals(Secret.Missing, secrets.lookUp("app-lock"))
     }
 
+    /** Nor does one changed while it was about to move go back to what it was. */
+    @Test
+    fun aSecretChangedBeforeAMoveStaysChanged() = runTest {
+        fallback.write("app-lock", "old")
+        val gate = CompletableDeferred<Unit>().also { keyring.gate = it }
+        launch { secrets.write("app-lock", "new") }
+        runCurrent()
+        launch { secrets.lookUp("app-lock") }
+        runCurrent()
+
+        gate.complete(Unit)
+        advanceUntilIdle()
+
+        assertEquals(Secret.Found("new"), secrets.lookUp("app-lock"))
+    }
+
     /** The note is only kept for what an earlier version wrote, and isn't worth losing the secret over. */
     @Test
     fun aNoteThatCantBeWrittenDoesntStopTheRead() = runTest {

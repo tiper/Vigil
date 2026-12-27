@@ -37,9 +37,12 @@ internal class NotedSecretStore(private val keyring: SecretStore?, private val f
         (keyring?.lookUp(key) as? Secret.Found)?.let { found ->
             // Notes what an earlier version wrote before there were notes; a note that can't be written costs only that.
             if (!isNoted(key)) catching { note(key) }
-            // What a move cut short left behind: only the same secret, as one written since without the keyring is newer,
-            // and only once noted, as the copy is what locks without a note.
-            catching { lock.withLock { if (unencrypted.lookUp(key) == found && isNoted(key)) unencrypted.delete(key) } }
+            // What a move cut short left behind. Only the same secret: a different one isn't this copy's to remove. And only
+            // once noted, as the copy is what locks without a note. Checked first without the lock, so most reads don't wait.
+            catching {
+                suspend fun leftBehind() = unencrypted.lookUp(key) == found && isNoted(key)
+                if (leftBehind()) lock.withLock { if (leftBehind()) unencrypted.delete(key) }
+            }
             return found
         }
         // The files hold what was written while the keyring was out of reach, by this version or an earlier one.
