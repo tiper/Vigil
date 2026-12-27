@@ -15,16 +15,18 @@ import kotlinx.coroutines.Dispatchers
 @Composable
 actual fun rememberSaveTextFile(onSaved: (Boolean) -> Unit): (fileName: String, text: String) -> Unit {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     // Held while the system picker is open.
     val pending = remember { arrayOfNulls<String>(1) }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(MIME_TYPE)) { uri ->
         val text = pending[0]
         pending[0] = null
-        onSaved(
-            uri != null && text != null && runCatching {
-                context.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(text.encodeToByteArray()) }
-            }.isSuccess,
-        )
+        if (uri == null || text == null) {
+            onSaved(false)
+        } else {
+            // A cloud provider may upload the file as it's written, so the screen mustn't wait on it.
+            scope.launchOn(Dispatchers.IO, { context.writeText(uri, text) }, onSaved)
+        }
     }
     return { fileName, text ->
         pending[0] = text
@@ -49,6 +51,9 @@ actual fun rememberOpenTextFile(onOpened: (String?) -> Unit): () -> Unit {
     // Some file managers label .json files as plain text or nothing at all.
     return { if (!launcher.launchIfAny(arrayOf(MIME_TYPE, "text/*", "application/octet-stream"))) onOpened(null) }
 }
+
+private fun Context.writeText(uri: Uri, text: String): Boolean =
+    runCatching { contentResolver.openOutputStream(uri, "wt")!!.use { it.write(text.encodeToByteArray()) } }.isSuccess
 
 private fun Context.readSmallText(uri: Uri): String? =
     runCatching { contentResolver.openInputStream(uri)!!.use { readCappedText(it::read) } }.getOrNull()
