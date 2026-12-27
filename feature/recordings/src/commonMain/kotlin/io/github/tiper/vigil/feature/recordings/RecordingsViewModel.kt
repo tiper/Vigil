@@ -14,6 +14,7 @@ import io.github.tiper.vigil.domain.model.AudioChunk
 import io.github.tiper.vigil.domain.model.Camera
 import io.github.tiper.vigil.domain.model.CameraFeed
 import io.github.tiper.vigil.domain.model.CameraId
+import io.github.tiper.vigil.domain.model.FootageSegment
 import io.github.tiper.vigil.domain.model.FootageTimeline
 import io.github.tiper.vigil.domain.model.MotionEvent
 import io.github.tiper.vigil.domain.usecase.DeleteFootageUseCase
@@ -138,7 +139,13 @@ class RecordingsViewModel(
                 timeline.value = footage
                 if (playback.value != null) return@collect
                 // Opens on the last moments recorded, which is most often what's being looked for.
-                if (at != null) show(at - EVENT_LEAD, playing = true) else footage.lastMoments()?.let { show(it, playing = false) }
+                if (at == null) {
+                    footage.lastMoments()?.let { show(it, playing = false) }
+                } else {
+                    // Not before there's something to play: with nothing after it yet, playing would end at once.
+                    val from = at - EVENT_LEAD
+                    if (footage.recordedAfter(from) != null) show(from, playing = true)
+                }
             }
         }
     }
@@ -148,10 +155,14 @@ class RecordingsViewModel(
         val end = end ?: return null
         // Not from before the last stretch, when that has only just started: nothing may have been recorded then.
         val from = maxOf(stretches.last().start, end - OPENS_BEFORE_END)
-        // A segment that lasts no time, until a second more of it is written or for good, covers no moment, not even its start.
-        val segment = segments.firstOrNull { it.end > from && it.end > it.start } ?: return null
+        val segment = recordedAfter(from) ?: return null
         return maxOf(from, segment.start)
     }
+
+    /** The first segment with a moment after [time] to show. */
+    private fun FootageTimeline.recordedAfter(time: Instant): FootageSegment? =
+        // A segment that lasts no time, until a second more of it is written or for good, covers no moment, not even its start.
+        segments.firstOrNull { it.end > time && it.end > it.start }
 
     fun toggle() {
         if (state.value.playing) pause() else show(_position.value ?: return, playing = true)
