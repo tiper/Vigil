@@ -138,13 +138,14 @@ class RecordingsViewModel(
             observeFootage(cameraId).collect { footage ->
                 timeline.value = footage
                 if (playback.value != null) return@collect
-                // Opens on the last moments recorded, which is most often what's being looked for.
                 if (at == null) {
+                    // Opens on the last moments recorded, which is most often what's being looked for.
                     footage.lastMoments()?.let { show(it, playing = false) }
                 } else {
-                    // Not before there's something to play: with nothing after it yet, playing would end at once.
+                    // Not on a recording that lasts no time yet, as one does just after Delete all: playing would end at once.
                     val from = at - EVENT_LEAD
-                    if (footage.recordedAfter(from) != null) show(from, playing = true)
+                    val newest = footage.segments.lastOrNull() ?: return@collect
+                    if (footage.recordedAfter(from) != null || newest.duration > Duration.ZERO) show(from, playing = true)
                 }
             }
         }

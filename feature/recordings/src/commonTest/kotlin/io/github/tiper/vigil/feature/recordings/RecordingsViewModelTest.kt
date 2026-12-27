@@ -226,7 +226,7 @@ class RecordingsViewModelTest {
             emit(FootageItem.Picture(Duration.ZERO, ByteArray(1)))
             awaitCancellation()
         }
-        val recordings = recordings(openAt = at(602))
+        val recordings = recordings(openAt = at(600))
         val pictures = mutableListOf<CameraFeed>()
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { recordings.picture.collect { pictures += it } }
         assertNull(recordings.position.value)
@@ -235,6 +235,32 @@ class RecordingsViewModelTest {
         assertEquals(at(600), recordings.position.value)
         assertTrue(recordings.state.value.playing)
         assertEquals(1, pictures.size)
+    }
+
+    @Test
+    fun opensAtTheEventAgainOnceARecordingAfterDeleteAllGoesOn() = runTest {
+        footage.items = flow {
+            emit(FootageItem.Picture(Duration.ZERO, ByteArray(1)))
+            awaitCancellation()
+        }
+        val recordings = recordings(openAt = at(20))
+        val pictures = mutableListOf<CameraFeed>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { recordings.picture.collect { pictures += it } }
+        recordings.deleteAll()
+        pictures.clear()
+
+        footage.segments.value = listOf(FootageSegment(door, at(600), Duration.ZERO, 1))
+        assertNull(recordings.position.value)
+
+        footage.segments.value = listOf(FootageSegment(door, at(600), 1.seconds, 1))
+        assertEquals(at(600), recordings.position.value)
+        assertTrue(recordings.state.value.playing)
+        assertEquals(1, pictures.size)
+    }
+
+    @Test
+    fun opensAtAnEventAfterTheFootageOnItsLastPicture() = runTest {
+        assertEquals(at(60) - 1.milliseconds, recordings(openAt = at(70)).position.value)
     }
 
     @Test
