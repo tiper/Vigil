@@ -14,6 +14,7 @@ import io.github.tiper.vigil.domain.model.AudioChunk
 import io.github.tiper.vigil.domain.model.Camera
 import io.github.tiper.vigil.domain.model.CameraFeed
 import io.github.tiper.vigil.domain.model.CameraId
+import io.github.tiper.vigil.domain.model.FootageSegment
 import io.github.tiper.vigil.domain.model.FootageTimeline
 import io.github.tiper.vigil.domain.model.MotionEvent
 import io.github.tiper.vigil.domain.usecase.DeleteFootageUseCase
@@ -137,8 +138,19 @@ class RecordingsViewModel(
             observeFootage(cameraId).collect { footage ->
                 timeline.value = footage
                 if (playback.value != null) return@collect
-                // Opens on the last moments recorded, which is most often what's being looked for.
-                if (at != null) show(at - EVENT_LEAD, playing = true) else footage.lastMoments()?.let { show(it, playing = false) }
+                if (at == null) {
+                    // Opens on the last moments recorded, which is most often what's being looked for.
+                    footage.lastMoments()?.let { show(it, playing = false) }
+                } else {
+                    // From just before the event, or else paused on the last picture before it, so as not to be carried
+                    // into a recording that lasts no time. With neither, as just after Delete all, it waits for one that does.
+                    val from = at - EVENT_LEAD
+                    if (footage.recordedAfter(from) != null) {
+                        show(from, playing = true)
+                    } else {
+                        footage.segments.lastOrNull { it.end > it.start }?.let { show(it.end - 1.milliseconds, playing = false) }
+                    }
+                }
             }
         }
     }
@@ -148,10 +160,14 @@ class RecordingsViewModel(
         val end = end ?: return null
         // Not from before the last stretch, when that has only just started: nothing may have been recorded then.
         val from = maxOf(stretches.last().start, end - OPENS_BEFORE_END)
-        // A segment that lasts no time, until a second more of it is written or for good, covers no moment, not even its start.
-        val segment = segments.firstOrNull { it.end > from && it.end > it.start } ?: return null
+        val segment = recordedAfter(from) ?: return null
         return maxOf(from, segment.start)
     }
+
+    /** The first segment with a moment after [time] to show. */
+    private fun FootageTimeline.recordedAfter(time: Instant): FootageSegment? =
+        // A segment that lasts no time, until a second more of it is written or for good, covers no moment, not even its start.
+        segments.firstOrNull { it.end > time && it.end > it.start }
 
     fun toggle() {
         if (state.value.playing) pause() else show(_position.value ?: return, playing = true)

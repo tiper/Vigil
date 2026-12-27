@@ -219,6 +219,74 @@ class RecordingsViewModelTest {
     }
 
     @Test
+    fun opensAtAnEventOnceTheRecordingItWasInGoesOn() = runTest {
+        // Motion noted just after recording started, before a second of it was written.
+        footage.segments.value = listOf(FootageSegment(door, at(600), Duration.ZERO, 1))
+        footage.items = flow {
+            emit(FootageItem.Picture(Duration.ZERO, ByteArray(1)))
+            awaitCancellation()
+        }
+        val recordings = recordings(openAt = at(600))
+        val pictures = mutableListOf<CameraFeed>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { recordings.picture.collect { pictures += it } }
+        assertNull(recordings.position.value)
+
+        footage.segments.value = listOf(FootageSegment(door, at(600), 1.seconds, 1))
+        assertEquals(at(600), recordings.position.value)
+        assertTrue(recordings.state.value.playing)
+        assertEquals(1, pictures.size)
+    }
+
+    @Test
+    fun opensAtTheEventAgainOnceARecordingAfterDeleteAllGoesOn() = runTest {
+        footage.items = flow {
+            emit(FootageItem.Picture(Duration.ZERO, ByteArray(1)))
+            awaitCancellation()
+        }
+        val recordings = recordings(openAt = at(20))
+        val pictures = mutableListOf<CameraFeed>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { recordings.picture.collect { pictures += it } }
+        recordings.deleteAll()
+        pictures.clear()
+
+        footage.segments.value = listOf(FootageSegment(door, at(600), Duration.ZERO, 1))
+        assertNull(recordings.position.value)
+
+        footage.segments.value = listOf(FootageSegment(door, at(600), 1.seconds, 1))
+        assertEquals(at(600), recordings.position.value)
+        assertTrue(recordings.state.value.playing)
+        assertEquals(1, pictures.size)
+    }
+
+    @Test
+    fun opensAtAnEventAfterTheFootageOnItsLastPicture() = runTest {
+        footage.items = flowOf(FootageItem.Picture(Duration.ZERO, ByteArray(1)))
+        val recordings = recordings(openAt = at(70))
+        val pictures = mutableListOf<CameraFeed>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { recordings.picture.collect { pictures += it } }
+
+        assertEquals(at(60) - 1.milliseconds, recordings.position.value)
+        assertFalse(recordings.state.value.playing)
+        assertEquals(listOf(60.seconds - 1.milliseconds), footage.reads)
+        assertEquals(1, pictures.size)
+    }
+
+    @Test
+    fun opensAtAnEventAfterTheFootageOnItsLastPictureWhileTheNewestRecordingLastsNoTime() = runTest {
+        // A recording that stopped after its first piece lasts no time for good.
+        footage.segments.value += FootageSegment(door, at(600), Duration.ZERO, 1)
+        footage.items = flowOf(FootageItem.Picture(Duration.ZERO, ByteArray(1)))
+        val recordings = recordings(openAt = at(70))
+        val pictures = mutableListOf<CameraFeed>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { recordings.picture.collect { pictures += it } }
+
+        assertEquals(at(60) - 1.milliseconds, recordings.position.value)
+        assertFalse(recordings.state.value.playing)
+        assertEquals(listOf(60.seconds - 1.milliseconds), footage.reads)
+        assertEquals(1, pictures.size)
+    }
+
+    @Test
     fun opensAtAnEventWhileTheNewestRecordingLastsNoTime() = runTest {
         footage.segments.value += FootageSegment(door, at(600), Duration.ZERO, 1)
         assertEquals(at(17), recordings(openAt = at(20)).position.value)
