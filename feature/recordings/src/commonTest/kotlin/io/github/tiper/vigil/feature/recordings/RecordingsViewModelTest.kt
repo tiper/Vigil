@@ -200,6 +200,25 @@ class RecordingsViewModelTest {
     }
 
     @Test
+    fun opensOnAPictureWhenRecordingStartsAgainRightAfterOneThatLastedNoTime() = runTest {
+        // A camera that reconnected at once: its last recording stopped after its first piece, and the next one has only that so far.
+        val stopped = FootageSegment(door, at(600), Duration.ZERO, 1)
+        footage.segments.value = listOf(stopped, FootageSegment(door, at(601), Duration.ZERO, 1))
+        footage.items = flow {
+            emit(FootageItem.Picture(Duration.ZERO, ByteArray(1)))
+            awaitCancellation()
+        }
+        val recordings = recordings()
+        val pictures = mutableListOf<CameraFeed>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { recordings.picture.collect { pictures += it } }
+        assertNull(recordings.position.value)
+
+        footage.segments.value = listOf(stopped, FootageSegment(door, at(601), 1.seconds, 1))
+        assertEquals(at(601), recordings.position.value)
+        assertEquals(1, pictures.size)
+    }
+
+    @Test
     fun opensAtAnEventWhileTheNewestRecordingLastsNoTime() = runTest {
         footage.segments.value += FootageSegment(door, at(600), Duration.ZERO, 1)
         assertEquals(at(17), recordings(openAt = at(20)).position.value)

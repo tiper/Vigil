@@ -136,17 +136,21 @@ class RecordingsViewModel(
         viewModelScope.launch {
             observeFootage(cameraId).collect { footage ->
                 timeline.value = footage
+                if (playback.value != null) return@collect
                 // Opens on the last moments recorded, which is most often what's being looked for.
-                val end = footage.end
-                // Not from before the last stretch, when that has only just started: nothing may have been recorded then.
-                val last = footage.stretches.lastOrNull()?.start
-                if (playback.value == null && end != null && last != null) {
-                    val from = at?.minus(EVENT_LEAD) ?: maxOf(last, end - OPENS_BEFORE_END)
-                    // Nor on a stretch that lasts no time yet, unless what's asked for comes before it: until a second more of it is written, no segment covers its one moment.
-                    if (end > last || from < last) show(from, playing = at != null)
-                }
+                if (at != null) show(at - EVENT_LEAD, playing = true) else footage.lastMoments()?.let { show(it, playing = false) }
             }
         }
+    }
+
+    /** Where the last moments recorded start, or `null` while there's nothing there to show yet. */
+    private fun FootageTimeline.lastMoments(): Instant? {
+        val end = end ?: return null
+        // Not from before the last stretch, when that has only just started: nothing may have been recorded then.
+        val from = maxOf(stretches.last().start, end - OPENS_BEFORE_END)
+        // A segment that lasts no time, until a second more of it is written or for good, covers no moment, not even its start.
+        val segment = segments.firstOrNull { it.end > from && it.end > it.start } ?: return null
+        return maxOf(from, segment.start)
     }
 
     fun toggle() {
