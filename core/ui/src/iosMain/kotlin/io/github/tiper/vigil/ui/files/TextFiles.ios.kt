@@ -57,7 +57,7 @@ actual fun rememberOpenTextFile(onOpened: (String?) -> Unit): () -> Unit {
     val scope = rememberCoroutineScope()
     return {
         delegate.onPicked = { urls ->
-            urls.firstOrNull()?.let { url -> scope.launch { callback.value(withContext(Dispatchers.IO) { readCappedText(url) }) } }
+            urls.firstOrNull()?.let { url -> scope.launch { callback.value(withContext(Dispatchers.IO) { readSmallText(url) }) } }
         }
         val picker = UIDocumentPickerViewController(forOpeningContentTypes = listOf(UTTypeJSON, UTTypePlainText), asCopy = true)
         picker.delegate = delegate
@@ -67,7 +67,7 @@ actual fun rememberOpenTextFile(onOpened: (String?) -> Unit): () -> Unit {
 
 /** The picker hands over a copy of its own, so its size holds until it's read. */
 @OptIn(ExperimentalForeignApi::class)
-private fun readCappedText(url: NSURL): String? {
+private fun readSmallText(url: NSURL): String? {
     val size = NSFileManager.defaultManager.attributesOfItemAtPath(url.path ?: return null, null)?.get(NSFileSize) as? NSNumber
     if (size == null || size.unsignedLongLongValue > MAX_TEXT_FILE_BYTES.toULong()) return null
     return NSString.stringWithContentsOfURL(url, NSUTF8StringEncoding, null)

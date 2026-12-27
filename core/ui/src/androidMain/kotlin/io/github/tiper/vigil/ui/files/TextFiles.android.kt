@@ -1,6 +1,8 @@
 package io.github.tiper.vigil.ui.files
 
 import android.content.ActivityNotFoundException
+import android.content.Context
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
@@ -42,17 +44,15 @@ actual fun rememberOpenTextFile(onOpened: (String?) -> Unit): () -> Unit {
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             // A cloud provider may fetch the file as it's read, so the screen mustn't wait on it.
-            scope.launch {
-                val text = withContext(Dispatchers.IO) {
-                    runCatching { context.contentResolver.openInputStream(uri)!!.use { readCappedText(it::read) } }.getOrNull()
-                }
-                onOpened(text)
-            }
+            scope.launch { onOpened(withContext(Dispatchers.IO) { context.readSmallText(uri) }) }
         }
     }
     // Some file managers label .json files as plain text or nothing at all.
     return { if (!launcher.launchIfAny(arrayOf(MIME_TYPE, "text/*", "application/octet-stream"))) onOpened(null) }
 }
+
+private fun Context.readSmallText(uri: Uri): String? =
+    runCatching { contentResolver.openInputStream(uri)!!.use { readCappedText(it::read) } }.getOrNull()
 
 /** Opens the system's picker; `false` when the device has none. */
 private fun <I> ActivityResultLauncher<I>.launchIfAny(input: I): Boolean = try {
