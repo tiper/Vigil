@@ -19,12 +19,15 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-/** Sync connections over TCP, each frame preceded by its length. */
-internal class KtorSyncNetwork(dispatcher: CoroutineDispatcher) : SyncNetwork {
+/**
+ * Sync connections over TCP, each frame preceded by its length. It listens on [host], every interface
+ * by default, so devices on the same network can reach it.
+ */
+internal class KtorSyncNetwork(dispatcher: CoroutineDispatcher, private val host: String = "0.0.0.0") : SyncNetwork {
     private val selector by lazy { SelectorManager(dispatcher) }
 
     override suspend fun listen(scope: CoroutineScope, onConnection: suspend (SyncChannel) -> Unit): Int {
-        val server = aSocket(selector).tcp().bind(InetSocketAddress("0.0.0.0", 0))
+        val server = aSocket(selector).tcp().bind(InetSocketAddress(host, 0))
         scope.launch {
             try {
                 while (true) {
