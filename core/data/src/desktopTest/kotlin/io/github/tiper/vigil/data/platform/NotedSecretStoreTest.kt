@@ -3,6 +3,7 @@ package io.github.tiper.vigil.data.platform
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
+import kotlin.test.assertFalse
 import kotlinx.coroutines.test.runTest
 
 class NotedSecretStoreTest {
@@ -12,10 +13,12 @@ class NotedSecretStoreTest {
     private val keyring = object : SecretStore {
         val values = mutableMapOf<String, String>()
         var isOpen = true
+        var isWritable = true
 
         override suspend fun lookUp(key: String) = values[key]?.takeIf { isOpen }?.let(Secret::Found) ?: Secret.Missing
 
         override suspend fun write(key: String, value: String) {
+            check(isWritable) { "refused" }
             values[key] = value
         }
 
@@ -72,6 +75,50 @@ class NotedSecretStoreTest {
     fun aSecretWrittenWithoutTheKeyringIsReadWhenItsBack() = runTest {
         fallback.write("app-lock", "pin")
         assertEquals(Secret.Found("pin"), secrets.lookUp("app-lock"))
+    }
+
+    /** A secret written without the keyring moves into it once it's back, and leaves no copy in the files. */
+    @Test
+    fun aSecretWrittenWithoutTheKeyringMovesIntoItWhenItsBack() = runTest {
+        fallback.write("camera.1.password", "secret")
+
+        assertEquals(Secret.Found("secret"), secrets.lookUp("camera.1.password"))
+
+        assertEquals("secret", keyring.values["camera.1.password"])
+        assertFalse(files.values.values.any { it == "secret" })
+        keyring.isOpen = false
+        assertEquals(Secret.Unreadable, secrets.lookUp("camera.1.password"))
+    }
+
+    /** As with a secret an earlier version wrote to the files, before there were notes: a PIN moved still locks. */
+    @Test
+    fun aSecretMovedWithoutANoteIsNotedFirst() = runTest {
+        files.values["secret.app-lock"] = "pin"
+
+        secrets.lookUp("app-lock")
+
+        keyring.isOpen = false
+        assertEquals(Secret.Unreadable, secrets.lookUp("app-lock"))
+    }
+
+    /** One the keyring won't take stays in the files, rather than being lost. */
+    @Test
+    fun aSecretTheKeyringWontTakeStaysInTheFiles() = runTest {
+        fallback.write("camera.1.password", "secret")
+        keyring.isWritable = false
+
+        assertEquals(Secret.Found("secret"), secrets.lookUp("camera.1.password"))
+        assertEquals(Secret.Found("secret"), fallback.lookUp("camera.1.password"))
+    }
+
+    /** Nor does one whose note can't be written leave the files, where it's all that would still lock. */
+    @Test
+    fun aSecretThatCantBeNotedStaysInTheFiles() = runTest {
+        files.values["secret.app-lock"] = "pin"
+        files.isReadOnly = true
+
+        assertEquals(Secret.Found("pin"), secrets.lookUp("app-lock"))
+        assertEquals(Secret.Found("pin"), fallback.lookUp("app-lock"))
     }
 
     /** The note is only kept for what an earlier version wrote, and isn't worth losing the secret over. */

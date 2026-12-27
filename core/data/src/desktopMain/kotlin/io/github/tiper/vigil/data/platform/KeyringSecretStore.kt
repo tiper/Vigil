@@ -23,6 +23,7 @@ internal actual fun createSecretStore(fallback: KeyValueStore): SecretStore {
  * The note is written after its secret and removed before it, so it never outlasts it: one left alone would
  * keep Vigil locked for good. Someone who can change Vigil's files can take the note away, as they could the
  * keyring's entry.
+ * What's in [files] moves into [keyring] the first time it's looked up once that's back.
  */
 internal class NotedSecretStore(private val keyring: SecretStore?, private val files: KeyValueStore) : SecretStore {
     private val unencrypted = PlainSecretStore(files)
@@ -34,8 +35,15 @@ internal class NotedSecretStore(private val keyring: SecretStore?, private val f
             return found
         }
         // The files hold what was written while the keyring was out of reach, by this version or an earlier one.
-        return unencrypted.lookUp(key).takeIf { it is Secret.Found }
-            ?: if (isNoted(key)) Secret.Unreadable else Secret.Missing
+        val copy = unencrypted.lookUp(key) as? Secret.Found ?: return if (isNoted(key)) Secret.Unreadable else Secret.Missing
+        // Into the keyring, now that it's within reach. Noted before the copy goes, since without a note that copy is what
+        // locks; a step that fails keeps it.
+        if (keyring != null) catching {
+            keyring.write(key, copy.value)
+            note(key)
+            unencrypted.delete(key)
+        }
+        return copy
     }
 
     override suspend fun write(key: String, value: String) {
