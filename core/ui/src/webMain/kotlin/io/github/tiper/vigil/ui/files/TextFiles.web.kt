@@ -1,6 +1,7 @@
 package io.github.tiper.vigil.ui.files
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 
 @Composable
@@ -16,7 +17,12 @@ actual fun rememberSaveTextFile(onSaved: (Boolean) -> Unit): (fileName: String, 
 @Composable
 actual fun rememberOpenTextFile(onOpened: (String?) -> Unit): () -> Unit {
     val callback = rememberUpdatedState(onOpened)
-    return { pickText(MAX_TEXT_FILE_BYTES) { text -> callback.value(text) } }
+    // Only the latest pick counts, should an earlier file take longer to read.
+    val latest = remember { intArrayOf(0) }
+    return {
+        val pick = ++latest[0]
+        pickText(MAX_TEXT_FILE_BYTES) { text -> if (pick == latest[0]) callback.value(text) }
+    }
 }
 
 private fun download(fileName: String, text: String): Unit = js(

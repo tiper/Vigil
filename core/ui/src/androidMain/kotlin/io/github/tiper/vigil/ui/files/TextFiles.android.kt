@@ -11,8 +11,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 @Composable
 actual fun rememberSaveTextFile(onSaved: (Boolean) -> Unit): (fileName: String, text: String) -> Unit {
@@ -41,10 +39,11 @@ actual fun rememberSaveTextFile(onSaved: (Boolean) -> Unit): (fileName: String, 
 actual fun rememberOpenTextFile(onOpened: (String?) -> Unit): () -> Unit {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val reads = remember(scope) { LatestRead(scope, Dispatchers.IO) }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             // A cloud provider may fetch the file as it's read, so the screen mustn't wait on it.
-            scope.launch { onOpened(withContext(Dispatchers.IO) { context.readSmallText(uri) }) }
+            reads.start({ context.readSmallText(uri) }, onOpened)
         }
     }
     // Some file managers label .json files as plain text or nothing at all.

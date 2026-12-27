@@ -9,8 +9,6 @@ import kotlinx.cinterop.BetaInteropApi
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSFileSize
 import platform.Foundation.NSNumber
@@ -55,9 +53,10 @@ actual fun rememberOpenTextFile(onOpened: (String?) -> Unit): () -> Unit {
     val callback = rememberUpdatedState(onOpened)
     val delegate = remember { PickerDelegate() }
     val scope = rememberCoroutineScope()
+    val reads = remember(scope) { LatestRead(scope, Dispatchers.IO) }
     return {
         delegate.onPicked = { urls ->
-            urls.firstOrNull()?.let { url -> scope.launch { callback.value(withContext(Dispatchers.IO) { readSmallText(url) }) } }
+            urls.firstOrNull()?.let { url -> reads.start({ readSmallText(url) }) { callback.value(it) } }
         }
         val picker = UIDocumentPickerViewController(forOpeningContentTypes = listOf(UTTypeJSON, UTTypePlainText), asCopy = true)
         picker.delegate = delegate

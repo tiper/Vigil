@@ -1,14 +1,13 @@
 package io.github.tiper.vigil.ui.files
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import java.awt.FileDialog
 import java.awt.Frame
 import java.io.File
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 @Composable
 actual fun rememberSaveTextFile(onSaved: (Boolean) -> Unit): (fileName: String, text: String) -> Unit {
@@ -23,13 +22,11 @@ actual fun rememberSaveTextFile(onSaved: (Boolean) -> Unit): (fileName: String, 
 actual fun rememberOpenTextFile(onOpened: (String?) -> Unit): () -> Unit {
     val callback = rememberUpdatedState(onOpened)
     val scope = rememberCoroutineScope()
+    val reads = remember(scope) { LatestRead(scope, Dispatchers.IO) }
     return {
         choose(FileDialog.LOAD, null)?.let { file ->
             // A network drive can be slow to read, and the window mustn't wait on it.
-            scope.launch {
-                val text = withContext(Dispatchers.IO) { runCatching { file.inputStream().use { readCappedText(it::read) } }.getOrNull() }
-                callback.value(text)
-            }
+            reads.start({ runCatching { file.inputStream().use { readCappedText(it::read) } }.getOrNull() }) { callback.value(it) }
         }
     }
 }
