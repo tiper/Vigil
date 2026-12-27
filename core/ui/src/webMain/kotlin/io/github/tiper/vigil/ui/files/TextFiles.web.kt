@@ -1,6 +1,7 @@
 package io.github.tiper.vigil.ui.files
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 
 @Composable
@@ -16,7 +17,12 @@ actual fun rememberSaveTextFile(onSaved: (Boolean) -> Unit): (fileName: String, 
 @Composable
 actual fun rememberOpenTextFile(onOpened: (String?) -> Unit): () -> Unit {
     val callback = rememberUpdatedState(onOpened)
-    return { pickText { text -> callback.value(text) } }
+    // Only the latest pick counts, should an earlier file take longer to read.
+    val latest = remember { intArrayOf(0) }
+    return {
+        var pick = 0
+        pickText(MAX_TEXT_FILE_BYTES, onChosen = { pick = ++latest[0] }) { text -> if (pick == latest[0]) callback.value(text) }
+    }
 }
 
 private fun download(fileName: String, text: String): Unit = js(
@@ -32,8 +38,11 @@ private fun download(fileName: String, text: String): Unit = js(
     }""",
 )
 
-/** [onText] is only called when a file was picked: cancelling doesn't fire `change`. */
-private fun pickText(onText: (String?) -> Unit): Unit = js(
+/**
+ * [onChosen], then [onText], are only called when a file was picked: cancelling doesn't fire `change`.
+ * [onText] gets `null` for one over [maxBytes].
+ */
+private fun pickText(maxBytes: Int, onChosen: () -> Unit, onText: (String?) -> Unit): Unit = js(
     """{
     const input = document.createElement('input');
     input.type = 'file';
@@ -41,6 +50,8 @@ private fun pickText(onText: (String?) -> Unit): Unit = js(
     input.onchange = () => {
         const file = input.files && input.files[0];
         if (!file) return;
+        onChosen();
+        if (file.size > maxBytes) { onText(null); return; }
         file.text().then((text) => onText(text), () => onText(null));
     };
     input.click();
