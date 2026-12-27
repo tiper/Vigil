@@ -4,9 +4,11 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class LatestReadTest {
@@ -16,7 +18,8 @@ class LatestReadTest {
         val opened = mutableListOf<String?>()
         val slow = CompletableDeferred<Unit>()
 
-        reads.start({ slow.await(); "first" }, { opened += it })
+        // Even a read that can't be stopped, as a blocking one can't, mustn't hand over its file.
+        reads.start({ withContext(NonCancellable) { slow.await() }; "first" }, { opened += it })
         advanceUntilIdle()
         reads.start({ "second" }, { opened += it })
         advanceUntilIdle()
