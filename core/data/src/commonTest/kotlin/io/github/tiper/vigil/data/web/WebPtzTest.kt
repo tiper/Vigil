@@ -221,6 +221,16 @@ class WebPtzTest {
         assertTrue(urls.all { it.startsWith("https://") }, urls.joinToString("\n"))
     }
 
+    @Test
+    fun anRtspsAddressIsAskedOverHttpsOnly() = runTest {
+        val client = client(mapOf("GET /ISAPI/PTZCtrl/channels/1/capabilities" to "<PTZChanelCap/>"))
+
+        // The stream's port says nothing about the web pages'.
+        assertEquals(WebPtz(WebPtzBrand.Hikvision, "https://192.0.2.5"), find(client, "rtsps://192.0.2.5:322/Streaming/Channels/101"))
+        assertTrue(urls.all { it.startsWith("https://") }, urls.joinToString("\n"))
+        assertEquals(WebPtz(WebPtzBrand.Foscam, "https://192.0.2.5"), FindWebPtzUseCase(DefaultWebPtzRepository(client)).usual(WebPtzBrand.Foscam, "rtsps://192.0.2.5:322/live"))
+    }
+
     /** What adding a camera at [address] finds, signed in with made-up credentials. */
     private suspend fun find(client: WebPtzClient, address: String): WebPtz? =
         // On the real clock: the test's would run out the probes' timeout at once.

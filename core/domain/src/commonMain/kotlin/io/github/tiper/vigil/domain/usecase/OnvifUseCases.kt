@@ -18,6 +18,7 @@ import io.github.tiper.vigil.domain.model.HTTPS_PORT
 import io.github.tiper.vigil.domain.model.WebPtzBrand
 import io.github.tiper.vigil.domain.model.byChannel
 import io.github.tiper.vigil.domain.model.hostAndPort
+import io.github.tiper.vigil.domain.model.isSecure
 import io.github.tiper.vigil.domain.model.streams
 import io.github.tiper.vigil.domain.model.webUrl
 import io.github.tiper.vigil.domain.repository.OnvifRepository
@@ -183,7 +184,7 @@ class FindWebPtzUseCase(private val repository: WebPtzRepository) {
 
     /**
      * [brand]'s web interface at the camera's [address]: on the brand's usual port, or on the
-     * address's own over HTTPS when it's on HTTPS. `null` without an address.
+     * address's own over HTTPS when it's on HTTPS (on HTTPS's usual port for RTSPS). `null` without an address.
      */
     fun usual(brand: WebPtzBrand, address: String): WebPtz? {
         val web = web(address) ?: return null
@@ -192,7 +193,7 @@ class FindWebPtzUseCase(private val repository: WebPtzRepository) {
 
     /**
      * Where a camera's web pages are: [port] only if the address named them, and [secure] when
-     * they're on HTTPS, which the password then never leaves.
+     * the address is on HTTPS or RTSPS, so the password never leaves TLS.
      */
     private data class WebPages(val host: String, val port: Int?, val secure: Boolean)
 
@@ -201,7 +202,7 @@ class FindWebPtzUseCase(private val repository: WebPtzRepository) {
         if (host.isBlank()) return null
         val scheme = address.trim().substringBefore("://", "").lowercase()
         // An RTSP port is no use for the web pages.
-        return WebPages(host, port.takeIf { scheme == "http" || scheme == "https" }, scheme == "https")
+        return WebPages(host, port.takeIf { scheme == "http" || scheme == "https" }, isSecure(address))
     }
 }
 
