@@ -1,5 +1,6 @@
 package io.github.tiper.vigil.feature.recordings
 
+import io.github.tiper.vigil.domain.model.CameraFeed
 import io.github.tiper.vigil.domain.model.CameraId
 import io.github.tiper.vigil.domain.model.FootageItem
 import io.github.tiper.vigil.domain.model.FootageSegment
@@ -173,6 +174,23 @@ class RecordingsViewModelTest {
     fun opensOnAPictureWhenRecordingHasOnlyJustGoneOn() = runTest {
         footage.segments.value += FootageSegment(door, at(600), 4.seconds, 1)
         assertEquals(at(600), recordings().position.value)
+    }
+
+    @Test
+    fun opensOnAPictureWhenRecordingStartsJustAsItOpens() = runTest {
+        // A recording's first piece is listed alone, so it lasts no time at all until the next.
+        footage.segments.value = listOf(FootageSegment(door, at(600), Duration.ZERO, 1))
+        footage.items = flow {
+            emit(FootageItem.Picture(Duration.ZERO, ByteArray(1)))
+            awaitCancellation()
+        }
+        val recordings = recordings()
+        val pictures = mutableListOf<CameraFeed>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { recordings.picture.collect { pictures += it } }
+
+        footage.segments.value = listOf(FootageSegment(door, at(600), 1.seconds, 1))
+        assertEquals(at(600), recordings.position.value)
+        assertEquals(1, pictures.size)
     }
 
     @Test
