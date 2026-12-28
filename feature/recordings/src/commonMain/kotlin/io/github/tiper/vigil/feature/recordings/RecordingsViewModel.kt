@@ -88,7 +88,7 @@ class RecordingsViewModel(
 
     /**
      * Which of those is the last picture before the event, shown paused while the recording the event is in isn't written yet.
-     * Recording all the time, that's the one after, and the event plays once it's there, unless something else is asked for first.
+     * Recording all the time, that's the one after, and the event plays once it's there, unless it's played or moved along the timeline first.
      */
     private var beforeEvent: Long? = null
     private val saving = MutableStateFlow(false)
@@ -175,7 +175,7 @@ class RecordingsViewModel(
                     } else if (opened == null) {
                         footage.segments.lastOrNull { it.end > it.start }?.let {
                             show(it.end - 1.milliseconds, playing = false)
-                            beforeEvent = shown
+                            beforeEvent = playback.value?.id
                         }
                     }
                 }

@@ -286,21 +286,50 @@ class RecordingsViewModelTest {
 
     @Test
     fun playsAnEventAfterTheFootageOnceTheRecordingItIsInIsWritten() = runTest {
-        // Recording all the time, the event is in the next piece, which isn't in the timeline for a second.
+        // Recording all the time, the event can be in footage the recording isn't written up to yet.
         footage.items = flow {
             emit(FootageItem.Picture(Duration.ZERO, ByteArray(1)))
             awaitCancellation()
         }
         val recordings = recordings(openAt = at(70))
-        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { recordings.picture.collect {} }
+        val pictures = mutableListOf<CameraFeed>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { recordings.picture.collect { pictures += it } }
         assertEquals(at(60) - 1.milliseconds, recordings.position.value)
 
         footage.segments.value += FootageSegment(door, at(60), Duration.ZERO, 1)
         assertEquals(at(60) - 1.milliseconds, recordings.position.value)
+        assertEquals(1, pictures.size)
+        assertEquals(listOf(60.seconds - 1.milliseconds), footage.reads)
 
         footage.segments.value = footage.segments.value.dropLast(1) + FootageSegment(door, at(60), 11.seconds, 1)
         assertEquals(at(67), recordings.position.value)
         assertTrue(recordings.state.value.playing)
+    }
+
+    @Test
+    fun anEventAfterTheFootageStillPlaysAfterLeavingAndComingBackWhileItWaits() = runTest {
+        footage.items = flow {
+            emit(FootageItem.Picture(Duration.ZERO, ByteArray(1)))
+            awaitCancellation()
+        }
+        val recordings = recordings(openAt = at(70))
+        val away = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { recordings.picture.collect {} }
+        away.cancel()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { recordings.picture.collect {} }
+
+        footage.segments.value += FootageSegment(door, at(60), 11.seconds, 1)
+        assertEquals(at(67), recordings.position.value)
+        assertTrue(recordings.state.value.playing)
+    }
+
+    @Test
+    fun anEventAfterTheFootagePlaysAtTheSpeedChosenWhileItWaits() = runTest {
+        val recordings = recordings(openAt = at(70))
+        recordings.cycleSpeed()
+
+        footage.segments.value += FootageSegment(door, at(60), 11.seconds, 1)
+        assertEquals(at(67), recordings.position.value)
+        assertEquals(2, recordings.state.value.speed)
     }
 
     @Test
