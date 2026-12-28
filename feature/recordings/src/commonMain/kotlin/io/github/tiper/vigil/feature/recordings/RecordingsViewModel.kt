@@ -115,8 +115,8 @@ class RecordingsViewModel(
             playback.transformLatest { playback ->
                 if (playback == null) return@transformLatest
                 // The picture may be read on another thread, which sees a change late: footage that's been left, as after
-                // Delete all, mustn't move the screen back to it.
-                val current = { this@RecordingsViewModel.playback.value == playback }
+                // Delete all, mustn't move the screen back to it, even once the same moment is opened again.
+                val current = { this@RecordingsViewModel.playback.value === playback }
                 emitAll(
                     playFootage(
                         playback,
