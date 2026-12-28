@@ -17,6 +17,7 @@ import io.github.tiper.vigil.domain.model.Credentials
 import io.github.tiper.vigil.domain.model.DetectedStream
 import io.github.tiper.vigil.domain.model.DiscoveredDevice
 import io.github.tiper.vigil.domain.model.FeedFailure
+import io.github.tiper.vigil.domain.model.RTSPS_PORT
 import io.github.tiper.vigil.domain.model.RecordingMode
 import io.github.tiper.vigil.domain.model.StreamDetection
 import io.github.tiper.vigil.domain.model.StreamSource
@@ -26,7 +27,9 @@ import io.github.tiper.vigil.domain.model.WebPtzBrand
 import io.github.tiper.vigil.domain.model.authority
 import io.github.tiper.vigil.domain.model.groups
 import io.github.tiper.vigil.domain.model.hostAndPort
+import io.github.tiper.vigil.domain.model.isSecure
 import io.github.tiper.vigil.domain.model.isWorking
+import io.github.tiper.vigil.domain.model.rtspBase
 import io.github.tiper.vigil.domain.model.signIn
 import io.github.tiper.vigil.domain.model.urlHost
 import io.github.tiper.vigil.domain.model.withoutProtectTls
@@ -363,18 +366,25 @@ class CameraEditorViewModel(
 
     /**
      * For cameras detection couldn't place: fills in [brand]'s usual address to check and save, or
-     * just the camera's own for one that isn't listed.
+     * just the camera's own for one that isn't listed. A camera typed on HTTPS or RTSPS stays on
+     * RTSPS, at its usual port unless one was typed with rtsp(s)://, with no scheme, or in the port
+     * field: a brand's own port is for plain RTSP, and one typed with http(s):// is the web page's.
      */
     fun chooseBrand(brand: CameraBrand?) {
         val form = _state.value.form
         val (host, typedPort) = hostAndPort(form.address)
-        val port = form.port.toIntOrNull() ?: typedPort ?: brand?.port ?: CameraBrand.DEFAULT_RTSP_PORT
+        val scheme = form.address.trim().substringBefore("://", "").lowercase()
+        val streamPort = typedPort.takeIf { scheme in STREAM_SCHEMES }
+        val secure = isSecure(form.address)
+        val usualPort = if (secure) RTSPS_PORT else brand?.port ?: CameraBrand.DEFAULT_RTSP_PORT
+        val port = form.port.toIntOrNull() ?: streamPort ?: usualPort
+        val base = rtspBase(host, port, secure)
         edit {
             it.copy(
                 form = form.copy(
                     protocol = Protocol.Rtsp,
-                    url = "rtsp://${urlHost(host)}:$port${brand?.mainPath ?: "/"}",
-                    previewUrl = brand?.subPath?.let { "rtsp://${urlHost(host)}:$port$it" }.orEmpty(),
+                    url = base + (brand?.mainPath ?: "/"),
+                    previewUrl = brand?.subPath?.let { base + it }.orEmpty(),
                 ),
                 isAdvanced = true,
                 onvif = null,
@@ -577,6 +587,9 @@ private fun hostOf(address: String): String = hostAndPort(address).first.lowerca
 
 /** Longer than people pause while typing a password, so the camera is only asked once they're done. */
 private val SIGN_IN_PAUSE = 3.seconds
+
+/** The schemes, or none, whose port in a typed address is the stream's. */
+private val STREAM_SCHEMES = setOf("", "rtsp", "rtsps")
 
 /**
  * With a pasted address's own sign-in in the fields for it, and out of the address, which shows it.
