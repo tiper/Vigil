@@ -15,12 +15,14 @@ import io.github.tiper.vigil.domain.repository.MediaRepository
 import io.github.tiper.vigil.domain.repository.MotionEventRepository
 import io.github.tiper.vigil.domain.repository.Recording
 import io.github.tiper.vigil.domain.repository.RecordingKeptException
+import io.github.tiper.vigil.domain.repository.UnsavedRecordingRepository
 import io.github.tiper.vigil.video.VideoFrame
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.minutes
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancelAndJoin
@@ -30,8 +32,12 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 
 @OptIn(ExperimentalCoroutinesApi::class, kotlin.time.ExperimentalTime::class)
@@ -42,8 +48,10 @@ class MotionClipsTest {
     private val events = FakeEvents()
 
     private val media = FakeMedia(recording, isRecordingSupported = true)
+    private val unsaved = FakeUnsaved()
 
-    private fun clips(supported: Boolean = true) = MotionClips(FakeFeeds(feed), if (supported) media else FakeMedia(recording, false), events)
+    private fun clips(supported: Boolean = true) =
+        MotionClips(FakeFeeds(feed), if (supported) media else FakeMedia(recording, false), events, unsaved)
 
     private suspend fun send(second: Int) = feed.emit(CameraFeed.Video(VideoFrame(emptyList(), second * 90_000L, second % 2 == 0)))
 
@@ -177,6 +185,49 @@ class MotionClipsTest {
     }
 
     @Test
+    fun aClipIsNotKeptOnceKeptRecordingsTakeTheirShare() = runTest(UnconfinedTestDispatcher()) {
+        unsaved.bytes = 100L * 1024 * 1024
+        assertNotKept()
+    }
+
+    @Test
+    fun aClipIsNotKeptWhereItWouldLeaveLittleRoom() = runTest(UnconfinedTestDispatcher()) {
+        unsaved.free = 500L * 1024 * 1024 - 1
+        assertNotKept()
+    }
+
+    private suspend fun TestScope.assertNotKept() {
+        val wanted = Channel<String>(Channel.CONFLATED)
+        val keeping = launch { clips().keep(camera, wanted) }
+        recording.saves = false
+        send(0)
+        wanted.send("event")
+        send(1)
+        keeping.cancelAndJoin()
+        assertFalse(recording.kept)
+        assertEquals(emptyList(), events.attached)
+    }
+
+    @Test
+    fun afterAKeptClipNoOtherStartsForAMinute() = runTest(UnconfinedTestDispatcher()) {
+        val wanted = Channel<String>(Channel.CONFLATED)
+        val keeping = launch { clips().keep(camera, wanted) }
+        recording.saves = false
+        send(0)
+        wanted.send("first")
+        (1..16).forEach { send(it) }
+        assertTrue(recording.kept)
+        wanted.send("second")
+        (17..20).forEach { send(it) }
+        assertEquals(1, media.started)
+        advanceTimeBy(1.minutes)
+        runCurrent()
+        send(21)
+        assertEquals(2, media.started)
+        keeping.cancelAndJoin()
+    }
+
+    @Test
     fun noEventNoClip() = runTest(UnconfinedTestDispatcher()) {
         val keeping = launch { clips().keep(camera, Channel(Channel.CONFLATED)) }
         (0..30).forEach { send(it) }
@@ -222,10 +273,20 @@ class MotionClipsTest {
 
     private class FakeMedia(private val recording: Recording, override val isRecordingSupported: Boolean) : MediaRepository {
         override suspend fun saveSnapshot(cameraName: String, jpeg: ByteArray, orientation: PictureOrientation) = error("unused")
-        override suspend fun startRecording(cameraName: String, orientation: PictureOrientation, at: kotlin.time.Instant?) = recording
+        var started = 0
+        override suspend fun startRecording(cameraName: String, orientation: PictureOrientation, at: kotlin.time.Instant?) = recording.also { started++ }
         override suspend fun playVideo(fileName: String) = false
         val deleted = mutableListOf<String>()
         override suspend fun deleteVideo(fileName: String) { deleted += fileName }
+    }
+
+    private class FakeUnsaved : UnsavedRecordingRepository {
+        var bytes = 0L
+        var free = Long.MAX_VALUE
+        override fun observeSize(): Flow<Long> = flowOf(bytes)
+        override suspend fun freeSpace() = free
+        override suspend fun retry() = UnsavedRecordingRepository.Retried()
+        override suspend fun deleteAll() = Unit
     }
 
     private class FakeFeeds(private val feed: Flow<CameraFeed>) : CameraFeedRepository {

@@ -71,7 +71,7 @@ internal class UnsavedRecordings(
         return Draft("${Clock.System.now().toEpochMilliseconds()}-${Random.nextLong().toULong()}")
     }
 
-    fun freeSpace(): Long = library.freeSpace(root.toString())
+    override suspend fun freeSpace(): Long = withContext(io) { library.freeSpace(root.toString()) }
 
     /** Finds what earlier runs kept, once, and deletes what's left of recordings they died in the middle of. */
     private suspend fun load() = withContext(io) {

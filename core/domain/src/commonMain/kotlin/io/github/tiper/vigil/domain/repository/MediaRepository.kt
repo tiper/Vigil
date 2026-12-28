@@ -79,6 +79,9 @@ interface UnsavedRecordingRepository {
     /** How many bytes they take. */
     fun observeSize(): Flow<Long>
 
+    /** How many bytes are free on the disk they're kept on. */
+    suspend fun freeSpace(): Long
+
     /** Tries to save each again, and deletes any over a week old that still can't be. */
     suspend fun retry(): Retried
 

@@ -5,12 +5,14 @@ import io.github.tiper.vigil.domain.model.Camera
 import io.github.tiper.vigil.domain.model.CameraFeed
 import io.github.tiper.vigil.domain.model.CameraId
 import io.github.tiper.vigil.domain.model.MediaLocation
+import io.github.tiper.vigil.domain.model.MotionEvent
 import io.github.tiper.vigil.domain.model.PictureOrientation
 import io.github.tiper.vigil.domain.model.SavedMedia
 import io.github.tiper.vigil.domain.model.StreamSource
 import io.github.tiper.vigil.domain.model.StreamStats
 import io.github.tiper.vigil.domain.repository.CameraFeedRepository
 import io.github.tiper.vigil.domain.repository.MediaRepository
+import io.github.tiper.vigil.domain.repository.MotionEventRepository
 import io.github.tiper.vigil.domain.repository.Recording
 import io.github.tiper.vigil.domain.repository.RecordingKeptException
 import io.github.tiper.vigil.domain.repository.UnsavedRecordingRepository
@@ -27,9 +29,11 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
@@ -114,19 +118,42 @@ class RecordCameraUseCaseTest {
 
     @Test
     fun tryingAgainSaysHowEachWent() = runTest {
-        suspend fun retry(retried: Retried): List<RecordingResult> {
-            val unsaved = object : UnsavedRecordingRepository {
-                override fun observeSize(): Flow<Long> = emptyFlow()
-                override suspend fun retry() = retried
-                override suspend fun deleteAll() = Unit
-            }
-            RetryUnsavedRecordingsUseCase(unsaved, results)()
-            results.report(RecordingResult.Saved(saved, storageFull = true)) // The end.
-            return results.results.takeWhile { it != RecordingResult.Saved(saved, storageFull = true) }.toList()
-        }
         assertEquals(emptyList(), retry(Retried()))
         assertEquals(listOf(RecordingResult.Saved(saved), RecordingResult.Kept), retry(Retried(listOf(saved), kept = 2)))
         assertEquals(listOf<RecordingResult>(RecordingResult.Failed), retry(Retried(lost = 1)))
+    }
+
+    @Test
+    fun eventVideosSavedByTryingAgainSayNothing() = runTest {
+        val clips = List(30) { SavedMedia("clip $it.mov", MediaLocation.Folder("Movies")) }
+        assertEquals(listOf<RecordingResult>(RecordingResult.Saved(saved)), retry(Retried(clips + saved), clips.map { it.fileName }))
+    }
+
+    /** What trying again says, with events whose videos are [clips]. */
+    private suspend fun retry(retried: Retried, clips: List<String> = emptyList()): List<RecordingResult> {
+        val unsaved = object : UnsavedRecordingRepository {
+            override fun observeSize(): Flow<Long> = emptyFlow()
+            override suspend fun freeSpace() = Long.MAX_VALUE
+            override suspend fun retry() = retried
+            override suspend fun deleteAll() = Unit
+        }
+        val events = clips.map { MotionEvent(it, CameraId("a"), "Front", Instant.fromEpochSeconds(0), jpeg = null, clip = it) }
+        RetryUnsavedRecordingsUseCase(unsaved, EventLog(events), results)()
+        results.report(RecordingResult.Saved(saved, storageFull = true)) // The end.
+        return results.results.takeWhile { it != RecordingResult.Saved(saved, storageFull = true) }.toList()
+    }
+
+    private class EventLog(events: List<MotionEvent>) : MotionEventRepository {
+        private val events = MutableStateFlow(events)
+        override fun observeEvents(): Flow<List<MotionEvent>> = events
+        override fun observeUnseenCount(): Flow<Int> = emptyFlow()
+        override suspend fun picture(id: String): ByteArray? = null
+        override suspend fun add(event: MotionEvent) = Unit
+        override suspend fun attachClip(id: String, fileName: String) = false
+        override suspend fun remove(id: String): MotionEvent? = null
+        override suspend fun remove(ids: Set<String>): List<MotionEvent> = emptyList()
+        override suspend fun restore(events: List<MotionEvent>) = Unit
+        override suspend fun markSeen() = Unit
     }
 
     @Test
