@@ -128,8 +128,8 @@ class RecordingsViewModel(
                                 _isUnreadable.value = false
                             }
                         },
-                        onSound = { _sound.tryEmit(it) },
-                        onEnd = ::pause,
+                        onSound = { if (current()) _sound.tryEmit(it) },
+                        onEnd = { if (current()) pause() },
                         // Noted only as it turns on: scrubbing tries again and again, and would fill the log.
                         onUnreadable = { if (current() && !_isUnreadable.getAndUpdate { true }) Diagnostics.problem(it, "footage") },
                     ),
@@ -258,8 +258,8 @@ class RecordingsViewModel(
         resumes = keepPlaying
         // Just inside the end, where there's still a picture to show.
         val within = time.coerceIn(start, maxOf(start, end - 1.milliseconds))
-        _position.value = within
         playback.update { Playback(within, playing, it?.speed ?: 1) }
+        _position.value = within
     }
 
     @AssistedFactory
