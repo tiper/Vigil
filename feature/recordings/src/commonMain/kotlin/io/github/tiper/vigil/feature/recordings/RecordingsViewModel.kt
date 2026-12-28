@@ -33,6 +33,7 @@ import kotlin.time.ExperimentalTime
 import kotlin.time.Instant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -50,7 +51,6 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalTime::class)
 data class RecordingsUiState(
@@ -117,28 +117,33 @@ class RecordingsViewModel(
             playback.transformLatest { playback ->
                 if (playback == null) return@transformLatest
                 // The picture may be read on another thread, which sees a change late: footage that's been left, as after
-                // Delete all, mustn't move the screen back to it. On the main thread, where it's changed, nothing can change
-                // between looking and acting on it, and a player that's been cancelled meanwhile doesn't get there.
+                // Delete all, mustn't move the screen back to it. So what it changes is changed on the main thread, where
+                // what's open is, in order and without the reading waiting for it; one left for a player that's been
+                // cancelled meanwhile doesn't happen.
                 val current = { this@RecordingsViewModel.playback.value == playback }
-                suspend fun ifCurrent(act: () -> Unit) = withContext(Dispatchers.Main.immediate) { if (current()) act() }
-                emitAll(
-                    playFootage(
-                        playback,
-                        timeline = { timeline.value ?: FootageTimeline(emptyList()) },
-                        read = { segment, from -> readFootage(segment, from) },
-                        onPosition = {
-                            ifCurrent {
-                                _position.value = it
-                                _isUnreadable.value = false
-                            }
-                        },
-                        // Not on the main thread: sound mustn't wait, and a chunk or two of what was left does no harm.
-                        onSound = { if (current()) _sound.tryEmit(it) },
-                        onEnd = { ifCurrent(::pause) },
-                        // Noted only as it turns on: scrubbing tries again and again, and would fill the log.
-                        onUnreadable = { ifCurrent { if (!_isUnreadable.getAndUpdate { true }) Diagnostics.problem(it, "footage") } },
-                    ),
-                )
+                coroutineScope {
+                    fun ifCurrent(act: () -> Unit) {
+                        launch(Dispatchers.Main.immediate) { if (current()) act() }
+                    }
+                    emitAll(
+                        playFootage(
+                            playback,
+                            timeline = { timeline.value ?: FootageTimeline(emptyList()) },
+                            read = { segment, from -> readFootage(segment, from) },
+                            onPosition = {
+                                ifCurrent {
+                                    _position.value = it
+                                    _isUnreadable.value = false
+                                }
+                            },
+                            // Not on the main thread: sound mustn't wait, and a chunk or two of what was left does no harm.
+                            onSound = { if (current()) _sound.tryEmit(it) },
+                            onEnd = { ifCurrent(::pause) },
+                            // Noted only as it turns on: scrubbing tries again and again, and would fill the log.
+                            onUnreadable = { ifCurrent { if (!_isUnreadable.getAndUpdate { true }) Diagnostics.problem(it, "footage") } },
+                        ),
+                    )
+                }
             },
         )
     }
@@ -256,6 +261,9 @@ class RecordingsViewModel(
 
     private var resumes = false
 
+    /** How many times something has been shown, to tell each apart. */
+    private var shown = 0L
+
     private fun show(time: Instant, playing: Boolean, keepPlaying: Boolean = false) {
         val footage = timeline.value ?: return
         val start = footage.start ?: return
@@ -264,7 +272,7 @@ class RecordingsViewModel(
         // Just inside the end, where there's still a picture to show.
         val within = time.coerceIn(start, maxOf(start, end - 1.milliseconds))
         _position.value = within
-        playback.update { Playback(within, playing, it?.speed ?: 1) }
+        playback.update { Playback(within, playing, it?.speed ?: 1, ++shown) }
     }
 
     @AssistedFactory

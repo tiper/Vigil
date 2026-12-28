@@ -336,6 +336,25 @@ class RecordingsViewModelTest {
     }
 
     @Test
+    fun seekingBackToWherePlayingStartedPlaysFromThereAgain() = runTest {
+        footage.items = flow {
+            emit(FootageItem.Picture(17.seconds, ByteArray(1)))
+            delay(10.milliseconds)
+            emit(FootageItem.Picture(18.seconds, ByteArray(1)))
+            awaitCancellation()
+        }
+        val recordings = recordings(openAt = at(20))
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { recordings.picture.collect {} }
+        advanceTimeBy(20.milliseconds)
+        assertEquals(at(18), recordings.position.value)
+
+        recordings.seek(at(17))
+        advanceTimeBy(20.milliseconds)
+        assertEquals(listOf(17.seconds, 17.seconds), footage.reads)
+        assertEquals(at(18), recordings.position.value)
+    }
+
+    @Test
     fun comingBackGoesOnFromWhereItHadGotTo() = runTest {
         footage.items = flow {
             emit(FootageItem.Picture(30.seconds, ByteArray(1)))
