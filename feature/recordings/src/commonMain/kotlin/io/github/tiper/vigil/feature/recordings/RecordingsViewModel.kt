@@ -117,9 +117,8 @@ class RecordingsViewModel(
             playback.transformLatest { playback ->
                 if (playback == null) return@transformLatest
                 // The picture may be read on another thread, which sees a change late: footage that's been left, as after
-                // Delete all, mustn't move the screen back to it. So what it changes is changed on the main thread, where
-                // what's open is, in order and without the reading waiting for it; one left for a player that's been
-                // cancelled meanwhile doesn't happen.
+                // Delete all, mustn't move the screen back to it. So its changes are posted to the main thread, where what's
+                // open changes: checked there in order, without the reading waiting, and dropped if the player is cancelled first.
                 val current = { this@RecordingsViewModel.playback.value == playback }
                 coroutineScope {
                     fun ifCurrent(act: () -> Unit) {
