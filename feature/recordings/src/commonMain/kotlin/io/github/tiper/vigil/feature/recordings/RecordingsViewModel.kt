@@ -85,6 +85,12 @@ class RecordingsViewModel(
 
     /** How many times something has been shown, to tell each apart. Before `init`, which may show something already. */
     private var shown = 0L
+
+    /**
+     * Which of those is the last picture before the event, shown paused while the recording the event is in isn't written yet.
+     * Recording all the time, that's the one after, and the event plays once it's there, unless something else is asked for first.
+     */
+    private var beforeEvent: Long? = null
     private val saving = MutableStateFlow(false)
 
     private val _position = MutableStateFlow<Instant?>(null)
@@ -155,7 +161,8 @@ class RecordingsViewModel(
         viewModelScope.launch {
             observeFootage(cameraId).collect { footage ->
                 timeline.value = footage
-                if (playback.value != null) return@collect
+                val opened = playback.value
+                if (opened != null && opened.id != beforeEvent) return@collect
                 if (at == null) {
                     // Opens on the last moments recorded, which is most often what's being looked for.
                     footage.lastMoments()?.let { show(it, playing = false) }
@@ -165,8 +172,11 @@ class RecordingsViewModel(
                     val from = at - EVENT_LEAD
                     if (footage.recordedAfter(from) != null) {
                         show(from, playing = true)
-                    } else {
-                        footage.segments.lastOrNull { it.end > it.start }?.let { show(it.end - 1.milliseconds, playing = false) }
+                    } else if (opened == null) {
+                        footage.segments.lastOrNull { it.end > it.start }?.let {
+                            show(it.end - 1.milliseconds, playing = false)
+                            beforeEvent = shown
+                        }
                     }
                 }
             }
