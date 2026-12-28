@@ -120,6 +120,16 @@ class UnsavedRecordingsTest {
     }
 
     @Test
+    fun aRecordingWithNowhereToKeepItIsStillSaved() = runTest {
+        val recording = start().record()
+        // A folder where its header would go: it can't be written, on any system.
+        assertTrue(File(unsavedFolder, samples().single().name.replace(".samples", ".part")).resolve("in use").mkdirs())
+        recording.finish(keepUnsaved = true)
+        assertContentEquals(movie, videos.listFiles()!!.single().readBytes())
+        assertEquals(emptyList(), samples())
+    }
+
+    @Test
     fun aRecordingIsSavedAsTheNameItWasKeptAs() = runTest {
         val unsaved = start()
         val name = unsaved.keep()

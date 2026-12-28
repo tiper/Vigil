@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.io.Buffer
 import kotlinx.io.RawSink
 import kotlinx.io.RawSource
 import kotlinx.io.buffered
@@ -163,16 +164,24 @@ internal class UnsavedRecordings(
          * @throws RecordingKeptException if it couldn't be but is kept, for [retry].
          */
         suspend fun save(name: String, writeHeader: (RawSink) -> Unit): SavedMedia {
-            // Without waiting for others to be saved: from here on, it outlives Vigil.
-            val header = writeFile(root, id + PART) { out ->
-                out.buffered().run {
-                    writeInt(name.encodeToByteArray().size)
-                    writeString(name)
-                    flush()
+            // Made once, as a movie can only be finished once, and needed again if it can't be kept.
+            val movieHeader = Buffer().also(writeHeader)
+            try {
+                // Without waiting for others to be saved: from here on, it outlives Vigil.
+                val header = writeFile(root, id + PART) { out ->
+                    out.buffered().run {
+                        writeInt(name.encodeToByteArray().size)
+                        writeString(name)
+                        write(movieHeader.copy(), movieHeader.size)
+                        flush()
+                    }
                 }
-                writeHeader(out)
+                moveOver(header, file(id, HEADER))
+            } catch (_: Exception) {
+                // No room to keep it here, say, but there may be where videos go.
+                catching { SystemFileSystem.delete(file(id, PART), mustExist = false) }
+                return SavedMedia(name, library.saveVideo(name, MOVIE) { out -> out.append(movieHeader); samples.source().use(out::append) })
             }
-            moveOver(header, file(id, HEADER))
             return saving.withLock {
                 catching { save(id, again = false) }.getOrElse {
                     kept.update { all -> all + (id to size(id)) }
