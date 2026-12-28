@@ -143,6 +143,7 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.ExperimentalTime
 import kotlin.time.Instant
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atStartOfDayIn
 import kotlinx.datetime.toLocalDateTime
@@ -321,15 +322,16 @@ private fun SidewaysRecording(
 private fun FootagePicture(viewModel: RecordingsViewModel, modifier: Modifier) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     if (state.playing) KeepScreenOn()
+    val position by viewModel.position.collectAsStateWithLifecycle()
     Box(modifier.background(Color.Black), contentAlignment = Alignment.Center) {
         CameraFeedView(
-            viewModel.picture,
+            // With nothing open, as after Delete all, what was playing stops and its last picture goes.
+            if (position == null) emptyFlow() else viewModel.picture,
             contentDescription = state.camera?.name,
             modifier = Modifier.fillMaxSize(),
             orientation = state.camera?.orientation ?: PictureOrientation(),
         )
         if (state.playing && state.speed == 1) AudioPlayer(viewModel.sound)
-        val position by viewModel.position.collectAsStateWithLifecycle()
         val isUnreadable by viewModel.isUnreadable.collectAsStateWithLifecycle()
         val footage = state.timeline
         val missing = when {

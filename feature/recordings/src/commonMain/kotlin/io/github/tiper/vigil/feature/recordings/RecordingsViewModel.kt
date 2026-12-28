@@ -31,7 +31,9 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.ExperimentalTime
 import kotlin.time.Instant
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -42,7 +44,6 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.emitAll
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.map
@@ -81,6 +82,9 @@ class RecordingsViewModel(
 ) : ViewModel() {
     private val timeline = MutableStateFlow<FootageTimeline?>(null)
     private val playback = MutableStateFlow<Playback?>(null)
+
+    /** How many times something has been shown, to tell each apart. Before `init`, which may show something already. */
+    private var shown = 0L
     private val saving = MutableStateFlow(false)
 
     private val _position = MutableStateFlow<Instant?>(null)
@@ -113,22 +117,36 @@ class RecordingsViewModel(
         // Looked at again after being away, it goes on from where it had got to.
         playback.update { it?.copy(from = _position.value ?: it.from) }
         emitAll(
-            playback.filterNotNull().transformLatest { playback ->
-                emitAll(
-                    playFootage(
-                        playback,
-                        timeline = { timeline.value ?: FootageTimeline(emptyList()) },
-                        read = { segment, from -> readFootage(segment, from) },
-                        onPosition = {
-                            _position.value = it
-                            _isUnreadable.value = false
-                        },
-                        onSound = { _sound.tryEmit(it) },
-                        onEnd = ::pause,
-                        // Noted only as it turns on: scrubbing tries again and again, and would fill the log.
-                        onUnreadable = { if (!_isUnreadable.getAndUpdate { true }) Diagnostics.problem(it, "footage") },
-                    ),
-                )
+            playback.transformLatest { playback ->
+                if (playback == null) return@transformLatest
+                // The picture may be read on another thread, which sees a change late: footage that's been left, as after
+                // Delete all, mustn't move the screen back to it. So its changes are posted to the main thread, where what's
+                // open changes: checked there in order, without the reading waiting, and dropped if the player is cancelled first.
+                val current = { this@RecordingsViewModel.playback.value == playback }
+                coroutineScope {
+                    fun ifCurrent(act: () -> Unit) {
+                        launch(Dispatchers.Main.immediate) { if (current()) act() }
+                    }
+                    emitAll(
+                        playFootage(
+                            playback,
+                            timeline = { timeline.value ?: FootageTimeline(emptyList()) },
+                            read = { segment, from -> readFootage(segment, from) },
+                            onPosition = {
+                                ifCurrent {
+                                    _position.value = it
+                                    _isUnreadable.value = false
+                                }
+                            },
+                            // Not on the main thread: sound mustn't wait, and a chunk or two of what was left does no harm.
+                            onSound = { if (current()) _sound.tryEmit(it) },
+                            // Not dropped with the player: when nobody is watching any more by then, it would play on when they're back.
+                            onEnd = { viewModelScope.launch(Dispatchers.Main.immediate) { if (current()) pause() } },
+                            // Noted only as it turns on: scrubbing tries again and again, and would fill the log.
+                            onUnreadable = { ifCurrent { if (!_isUnreadable.getAndUpdate { true }) Diagnostics.problem(it, "footage") } },
+                        ),
+                    )
+                }
             },
         )
     }
@@ -236,6 +254,7 @@ class RecordingsViewModel(
         // Before they go, so that whatever is left, such as one still being recorded, opens as soon as it's known.
         playback.value = null
         _position.value = null
+        _isUnreadable.value = false
         launchCatching(
             onFailure = {
                 if (playback.value == null) place?.let(::seek) // Nothing went, so nothing has opened since.
@@ -254,7 +273,7 @@ class RecordingsViewModel(
         // Just inside the end, where there's still a picture to show.
         val within = time.coerceIn(start, maxOf(start, end - 1.milliseconds))
         _position.value = within
-        playback.update { Playback(within, playing, it?.speed ?: 1) }
+        playback.update { Playback(within, playing, it?.speed ?: 1, ++shown) }
     }
 
     @AssistedFactory
