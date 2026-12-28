@@ -110,7 +110,7 @@ class MotionClips(
         }
     }
 
-    /** A clip that can't be saved is kept only within bounds: one a minute for a week could fill the disk. */
+    /** A clip that can't be saved is kept only within bounds: one a minute per camera for a week could fill the disk. */
     private suspend fun roomToKeep(): Boolean = catching {
         unsaved.observeSize().first() < KEPT_AT_MOST && unsaved.freeSpace() >= FREE_AT_LEAST
     }.getOrDefault(false)
