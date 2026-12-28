@@ -413,6 +413,21 @@ class RecordingsViewModelTest {
     }
 
     @Test
+    fun whatWasPlayingDoesNotMoveOnAfterDeleteAll() = runTest {
+        footage.items = flow {
+            emit(FootageItem.Picture(17.seconds, ByteArray(1)))
+            delay(10.milliseconds)
+            emit(FootageItem.Picture(18.seconds, ByteArray(1)))
+            awaitCancellation()
+        }
+        val recordings = recordings(openAt = at(20))
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { recordings.picture.collect {} }
+        recordings.deleteAll()
+        advanceTimeBy(20.milliseconds)
+        assertNull(recordings.position.value)
+    }
+
+    @Test
     fun deletingOpensWhatsStillBeingRecorded() = runTest {
         val going = FootageSegment(door, at(600), 4.seconds, 1)
         val recordings = recordings()

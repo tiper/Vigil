@@ -42,7 +42,6 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.emitAll
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.map
@@ -113,20 +112,26 @@ class RecordingsViewModel(
         // Looked at again after being away, it goes on from where it had got to.
         playback.update { it?.copy(from = _position.value ?: it.from) }
         emitAll(
-            playback.filterNotNull().transformLatest { playback ->
+            playback.transformLatest { playback ->
+                if (playback == null) return@transformLatest
+                // The picture may be read on another thread, which sees a change late: footage that's been left, as after
+                // Delete all, mustn't move the screen back to it.
+                val current = { this@RecordingsViewModel.playback.value == playback }
                 emitAll(
                     playFootage(
                         playback,
                         timeline = { timeline.value ?: FootageTimeline(emptyList()) },
                         read = { segment, from -> readFootage(segment, from) },
                         onPosition = {
-                            _position.value = it
-                            _isUnreadable.value = false
+                            if (current()) {
+                                _position.value = it
+                                _isUnreadable.value = false
+                            }
                         },
                         onSound = { _sound.tryEmit(it) },
                         onEnd = ::pause,
                         // Noted only as it turns on: scrubbing tries again and again, and would fill the log.
-                        onUnreadable = { if (!_isUnreadable.getAndUpdate { true }) Diagnostics.problem(it, "footage") },
+                        onUnreadable = { if (current() && !_isUnreadable.getAndUpdate { true }) Diagnostics.problem(it, "footage") },
                     ),
                 )
             },
