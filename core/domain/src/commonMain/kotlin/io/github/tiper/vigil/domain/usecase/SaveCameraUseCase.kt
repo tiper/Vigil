@@ -9,9 +9,9 @@ import io.github.tiper.vigil.domain.model.OnvifBinding
 import io.github.tiper.vigil.domain.model.PictureOrientation
 import io.github.tiper.vigil.domain.model.StreamSource
 import io.github.tiper.vigil.domain.model.TalkLoudness
+import io.github.tiper.vigil.domain.model.scheme
 import io.github.tiper.vigil.domain.model.withoutProtectTls
 import io.github.tiper.vigil.domain.model.WebPtz
-import io.github.tiper.vigil.domain.model.scheme
 import io.github.tiper.vigil.domain.repository.CameraRepository
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid

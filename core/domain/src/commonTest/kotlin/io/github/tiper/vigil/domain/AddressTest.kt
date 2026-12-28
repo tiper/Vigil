@@ -69,7 +69,7 @@ class AddressTest {
 
     @Test
     fun readsTheSchemeInLowerCaseOrNoneWithoutOne() {
-        assertEquals(listOf("rtsp", "rtsps", "", ""), listOf("RtSp://192.0.2.5/live", "rtsps://192.0.2.5:7441/live", "192.0.2.5:554", "").map(::scheme))
+        assertEquals(listOf("rtsp", "rtsps", " rtsp", "", ""), listOf("RtSp://192.0.2.5/live", "rtsps://192.0.2.5:7441/live", " rtsp://192.0.2.5", "192.0.2.5:554", "").map(::scheme))
     }
 
     @Test

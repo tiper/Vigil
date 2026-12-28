@@ -99,7 +99,10 @@ fun isSecure(address: String): Boolean = scheme(address.trim()) in SECURE_SCHEME
 
 private val SECURE_SCHEMES = setOf("https", "rtsps")
 
-/** The scheme of [address] in lower case, like `rtsp`, or empty where it has none. */
+/**
+ * The scheme of [address] in lower case, like `rtsp`, or empty where it has none. It keeps any
+ * spaces before it, so trim first where those don't matter.
+ */
 fun scheme(address: String): String = address.substringBefore("://", "").lowercase()
 
 /** The start of an RTSP address at [host] and [port], over RTSPS when [secure]. */
