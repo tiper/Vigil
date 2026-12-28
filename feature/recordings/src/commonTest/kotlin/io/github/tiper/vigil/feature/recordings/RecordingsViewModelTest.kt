@@ -307,6 +307,26 @@ class RecordingsViewModelTest {
     }
 
     @Test
+    fun anEventAfterTheFootageWaitsForTheRecordingToReachTheEventItself() = runTest {
+        // Played from just before the event as soon as that's written, it would catch up with the writing and stop there.
+        footage.segments.value = listOf(FootageSegment(door, epoch, 66.seconds, 1))
+        footage.items = flow {
+            emit(FootageItem.Picture(Duration.ZERO, ByteArray(1)))
+            awaitCancellation()
+        }
+        val recordings = recordings(openAt = at(70))
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { recordings.picture.collect {} }
+
+        footage.segments.value = listOf(FootageSegment(door, epoch, 67.1.seconds, 1))
+        assertEquals(at(66) - 1.milliseconds, recordings.position.value)
+        footage.reads.clear()
+
+        footage.segments.value = listOf(FootageSegment(door, epoch, 71.seconds, 1))
+        assertEquals(67.seconds, footage.reads.firstOrNull())
+        assertTrue(recordings.state.value.playing)
+    }
+
+    @Test
     fun anEventAfterTheFootageStillPlaysAfterLeavingAndComingBackWhileItWaits() = runTest {
         footage.items = flow {
             emit(FootageItem.Picture(Duration.ZERO, ByteArray(1)))

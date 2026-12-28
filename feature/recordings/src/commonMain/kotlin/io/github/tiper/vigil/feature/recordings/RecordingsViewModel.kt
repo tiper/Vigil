@@ -170,7 +170,9 @@ class RecordingsViewModel(
                     // From just before the event, or else paused on the last picture before it, so as not to be carried
                     // into a recording that lasts no time. With neither, as just after Delete all, it waits for one that does.
                     val from = at - EVENT_LEAD
-                    if (footage.recordedAfter(from) != null) {
+                    // Waiting, only once the event itself is written: played from just before it any sooner, at normal speed it
+                    // would catch up with the writing, which comes a second at a time, and stop there.
+                    if (footage.recordedAfter(if (opened == null) from else at) != null) {
                         show(from, playing = true)
                     } else if (opened == null) {
                         footage.segments.lastOrNull { it.end > it.start }?.let {
