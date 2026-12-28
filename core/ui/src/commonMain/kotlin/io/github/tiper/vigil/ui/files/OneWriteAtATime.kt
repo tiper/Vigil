@@ -7,11 +7,12 @@ import kotlinx.coroutines.withTimeoutOrNull
 private val writes = Mutex()
 
 /**
- * Runs [write] once no other is running. Each write empties its file first, so two at once on the
- * same file, on a slow drive say, could leave the start of one followed by the end of the other.
+ * Runs [write] once no other is running, or returns false without running it if that takes longer
+ * than [WAIT]. Each write empties its file first, so two at once on the same file, on a slow drive
+ * say, could leave the start of one followed by the end of the other.
  *
- * A write stuck on a stalled cloud provider or a dead network drive can't be stopped, so rather than
- * wait for it forever, this gives up after [WAIT] and says the file wasn't written.
+ * A write stuck on a stalled cloud provider or a dead network drive can't be stopped, so waiting for
+ * it could take forever.
  */
 internal suspend fun oneWriteAtATime(write: suspend () -> Boolean): Boolean {
     var locked = false
