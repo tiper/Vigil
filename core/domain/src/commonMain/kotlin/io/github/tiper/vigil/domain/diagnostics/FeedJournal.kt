@@ -2,6 +2,7 @@ package io.github.tiper.vigil.domain.diagnostics
 
 import io.github.tiper.vigil.domain.model.FeedFailure
 import io.github.tiper.vigil.domain.model.hostAndPort
+import io.github.tiper.vigil.domain.model.scheme
 import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
@@ -81,7 +82,7 @@ class FeedJournal(private val capacity: Int = CAPACITY, private val clock: Clock
  * in: its scheme, its port and a 16-bit fingerprint of its host and path.
  */
 fun feedLabel(url: String): String {
-    val scheme = url.substringBefore("://", "").lowercase()
+    val scheme = scheme(url)
     val rest = url.substringAfter("://")
     val authority = rest.substringBefore('/').substringBefore('?')
     val (host, port) = hostAndPort(authority)

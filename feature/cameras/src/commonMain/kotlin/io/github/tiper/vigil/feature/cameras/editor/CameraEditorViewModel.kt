@@ -30,6 +30,7 @@ import io.github.tiper.vigil.domain.model.hostAndPort
 import io.github.tiper.vigil.domain.model.isSecure
 import io.github.tiper.vigil.domain.model.isWorking
 import io.github.tiper.vigil.domain.model.rtspBase
+import io.github.tiper.vigil.domain.model.scheme
 import io.github.tiper.vigil.domain.model.signIn
 import io.github.tiper.vigil.domain.model.urlHost
 import io.github.tiper.vigil.domain.model.withoutProtectTls
@@ -375,7 +376,7 @@ class CameraEditorViewModel(
     fun chooseBrand(brand: CameraBrand?) {
         val form = _state.value.form
         val (host, typedPort) = hostAndPort(form.address)
-        val scheme = form.address.trim().substringBefore("://", "").lowercase()
+        val scheme = scheme(form.address.trim())
         val streamPort = typedPort.takeIf { scheme in STREAM_SCHEMES }
         val secure = isSecure(form.address)
         val usualPort = if (secure) RTSPS_PORT else brand?.port ?: CameraBrand.DEFAULT_RTSP_PORT

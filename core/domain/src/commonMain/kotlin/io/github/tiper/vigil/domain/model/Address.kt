@@ -95,9 +95,12 @@ const val RTSPS_PORT = 322
  * Whether [address] is on HTTPS or RTSPS. Vigil guesses no plain address for a camera set up that
  * way, since a guess sends its password, and over plain HTTP or RTSP anyone on the network can read it.
  */
-fun isSecure(address: String): Boolean = address.trim().substringBefore("://", "").lowercase() in SECURE_SCHEMES
+fun isSecure(address: String): Boolean = scheme(address.trim()) in SECURE_SCHEMES
 
 private val SECURE_SCHEMES = setOf("https", "rtsps")
+
+/** The scheme of [address] in lower case, like `rtsp`, or empty where it has none. */
+fun scheme(address: String): String = address.substringBefore("://", "").lowercase()
 
 /** The start of an RTSP address at [host] and [port], over RTSPS when [secure]. */
 fun rtspBase(host: String, port: Int, secure: Boolean = false): String = "${if (secure) "rtsps" else "rtsp"}://${urlHost(host)}:$port"

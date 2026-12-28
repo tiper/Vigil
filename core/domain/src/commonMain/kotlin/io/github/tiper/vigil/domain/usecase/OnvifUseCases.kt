@@ -19,6 +19,7 @@ import io.github.tiper.vigil.domain.model.WebPtzBrand
 import io.github.tiper.vigil.domain.model.byChannel
 import io.github.tiper.vigil.domain.model.hostAndPort
 import io.github.tiper.vigil.domain.model.isSecure
+import io.github.tiper.vigil.domain.model.scheme
 import io.github.tiper.vigil.domain.model.streams
 import io.github.tiper.vigil.domain.model.webUrl
 import io.github.tiper.vigil.domain.repository.OnvifRepository
@@ -198,7 +199,7 @@ class FindWebPtzUseCase(private val repository: WebPtzRepository) {
     private fun web(address: String): WebPages? {
         val (host, port) = hostAndPort(address)
         if (host.isBlank()) return null
-        val scheme = address.trim().substringBefore("://", "").lowercase()
+        val scheme = scheme(address.trim())
         // An RTSP port is no use for the web pages.
         return WebPages(host, port.takeIf { scheme == "http" || scheme == "https" }, isSecure(address))
     }

@@ -11,6 +11,7 @@ import io.github.tiper.vigil.domain.model.StreamSource
 import io.github.tiper.vigil.domain.model.TalkLoudness
 import io.github.tiper.vigil.domain.model.withoutProtectTls
 import io.github.tiper.vigil.domain.model.WebPtz
+import io.github.tiper.vigil.domain.model.scheme
 import io.github.tiper.vigil.domain.repository.CameraRepository
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
@@ -76,14 +77,14 @@ class SaveCameraUseCase(private val repository: CameraRepository) {
     private fun validate(params: Params): Set<ValidationError> = buildSet {
         if (params.name.isBlank()) add(ValidationError.BlankName)
 
-        val scheme = params.source.url.substringBefore("://", missingDelimiterValue = "").lowercase()
+        val scheme = scheme(params.source.url)
         val host = params.source.url.substringAfter("://", missingDelimiterValue = "")
         when {
             scheme.isEmpty() || host.isBlank() -> add(ValidationError.InvalidUrl)
             scheme !in params.source.allowedSchemes -> add(ValidationError.UrlSchemeMismatch)
         }
         params.previewSource()?.let { preview ->
-            val previewScheme = preview.url.substringBefore("://", missingDelimiterValue = "").lowercase()
+            val previewScheme = scheme(preview.url)
             if (previewScheme !in preview.allowedSchemes || preview.url.substringAfter("://").isBlank()) add(ValidationError.InvalidPreviewUrl)
         }
     }

@@ -5,6 +5,7 @@ import io.github.tiper.vigil.domain.model.DiscoveredDevice
 import io.github.tiper.vigil.domain.model.hostAndPort
 import io.github.tiper.vigil.domain.model.isSecure
 import io.github.tiper.vigil.domain.model.nameWithoutSignIn
+import io.github.tiper.vigil.domain.model.scheme
 import io.github.tiper.vigil.domain.model.signIn
 import io.github.tiper.vigil.domain.model.urlHost
 import io.github.tiper.vigil.domain.model.webUrl
@@ -64,6 +65,11 @@ class AddressTest {
     @Test
     fun onlyTlsSchemesAreSecure() {
         assertEquals(listOf(true, true, false, false, false), listOf("HTTPS://192.0.2.5", " rtsps://192.0.2.5:7441/live", "http://192.0.2.5", "rtsp://192.0.2.5", "192.0.2.5").map(::isSecure))
+    }
+
+    @Test
+    fun readsTheSchemeInLowerCaseOrNoneWithoutOne() {
+        assertEquals(listOf("rtsp", "rtsps", "", ""), listOf("RtSp://192.0.2.5/live", "rtsps://192.0.2.5:7441/live", "192.0.2.5:554", "").map(::scheme))
     }
 
     @Test
