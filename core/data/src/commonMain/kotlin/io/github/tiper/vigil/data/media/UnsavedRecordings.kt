@@ -26,7 +26,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.io.Buffer
 import kotlinx.io.RawSink
 import kotlinx.io.RawSource
 import kotlinx.io.buffered
@@ -159,28 +158,31 @@ internal class UnsavedRecordings(
         val samples: Scratch = library.createScratch(file(id, SAMPLES))
 
         /**
-         * Saves it as a video called [name], once [samples] is complete and with the header [writeHeader] gives.
+         * Saves it as a video called [name], once [samples] is complete and with the header [writeHeader] gives, which may be asked for twice.
          *
          * @throws RecordingKeptException if it couldn't be but is kept, for [retry].
          */
         suspend fun save(name: String, writeHeader: (RawSink) -> Unit): SavedMedia {
-            // Made once, as a movie can only be finished once, and needed again if it can't be kept.
-            val movieHeader = Buffer().also(writeHeader)
             try {
                 // Without waiting for others to be saved: from here on, it outlives Vigil.
                 val header = writeFile(root, id + PART) { out ->
                     out.buffered().run {
                         writeInt(name.encodeToByteArray().size)
                         writeString(name)
-                        write(movieHeader.copy(), movieHeader.size)
                         flush()
                     }
+                    writeHeader(out)
                 }
                 moveOver(header, file(id, HEADER))
-            } catch (_: Exception) {
+            } catch (e: Exception) {
                 // No room to keep it here, say, but there may be where videos go.
                 catching { SystemFileSystem.delete(file(id, PART), mustExist = false) }
-                return SavedMedia(name, library.saveVideo(name, MOVIE) { out -> out.append(movieHeader); samples.source().use(out::append) })
+                return try {
+                    SavedMedia(name, library.saveVideo(name, MOVIE) { out -> writeHeader(out); samples.source().use(out::append) })
+                } catch (saving: Exception) {
+                    saving.addSuppressed(e)
+                    throw saving
+                }
             }
             return saving.withLock {
                 catching { save(id, again = false) }.getOrElse {

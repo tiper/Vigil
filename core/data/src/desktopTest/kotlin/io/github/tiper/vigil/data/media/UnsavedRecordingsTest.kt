@@ -15,7 +15,9 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFails
 import kotlin.test.assertFailsWith
+import kotlin.test.assertIsNot
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Clock
@@ -127,6 +129,18 @@ class UnsavedRecordingsTest {
         recording.finish(keepUnsaved = true)
         assertContentEquals(movie, videos.listFiles()!!.single().readBytes())
         assertEquals(emptyList(), samples())
+    }
+
+    @Test
+    fun aRecordingThatCanBeNeitherKeptNorSavedIsDeleted() = runTest {
+        val recording = start().record()
+        assertTrue(File(unsavedFolder, samples().single().name.replace(".samples", ".part")).resolve("in use").mkdirs())
+        library.isFull = true
+        val failed = assertFails { recording.finish(keepUnsaved = true) }
+        assertIsNot<RecordingKeptException>(failed)
+        assertEquals(1, failed.suppressedExceptions.size, "why it couldn't be kept")
+        assertEquals(emptyList(), samples())
+        assertContentEquals(emptyArray(), videos.list())
     }
 
     @Test
