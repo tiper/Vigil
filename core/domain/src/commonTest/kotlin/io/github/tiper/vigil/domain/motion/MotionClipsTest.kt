@@ -14,6 +14,7 @@ import io.github.tiper.vigil.domain.repository.CameraFeedRepository
 import io.github.tiper.vigil.domain.repository.MediaRepository
 import io.github.tiper.vigil.domain.repository.MotionEventRepository
 import io.github.tiper.vigil.domain.repository.Recording
+import io.github.tiper.vigil.domain.repository.RecordingKeptException
 import io.github.tiper.vigil.video.VideoFrame
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -163,6 +164,19 @@ class MotionClipsTest {
     }
 
     @Test
+    fun aClipThatCannotBeSavedIsKeptForItsEvent() = runTest(UnconfinedTestDispatcher()) {
+        val wanted = Channel<String>(Channel.CONFLATED)
+        val keeping = launch { clips().keep(camera, wanted) }
+        recording.saves = false
+        send(0)
+        wanted.send("event")
+        send(1)
+        keeping.cancelAndJoin()
+        assertTrue(recording.kept)
+        assertEquals(listOf("event" to "clip.mov"), events.attached, "saved later under the same name")
+    }
+
+    @Test
     fun noEventNoClip() = runTest(UnconfinedTestDispatcher()) {
         val keeping = launch { clips().keep(camera, Channel(Channel.CONFLATED)) }
         (0..30).forEach { send(it) }
@@ -182,6 +196,8 @@ class MotionClipsTest {
         val seconds = mutableListOf<Int>()
         var onVideo: () -> Unit = {}
         var discarded = false
+        var saves = true
+        var kept = false
         override suspend fun addFrame(jpeg: ByteArray, timestamp: Duration) = true
         override suspend fun addVideo(frame: VideoFrame): Boolean {
             onVideo()
@@ -193,7 +209,10 @@ class MotionClipsTest {
         override val isFull = false
         override suspend fun finish(keepUnsaved: Boolean): SavedMedia {
             currentCoroutineContext().ensureActive()
-            return SavedMedia("clip.mov", MediaLocation.Downloads)
+            if (saves) return SavedMedia("clip.mov", MediaLocation.Downloads)
+            if (!keepUnsaved) error("No room")
+            kept = true
+            throw RecordingKeptException("clip.mov", IllegalStateException("No room"))
         }
         override suspend fun discard() {
             currentCoroutineContext().ensureActive()

@@ -174,7 +174,7 @@ class RecordCameraUseCaseTest {
         override suspend fun addSound(chunk: AudioChunk) = (sounds < holdsSounds).also { if (it) sounds++ }
         override suspend fun finish(keepUnsaved: Boolean) = when {
             saves -> saved
-            keeps && keepUnsaved -> throw RecordingKeptException(IllegalStateException("no room"))
+            keeps && keepUnsaved -> throw RecordingKeptException(saved.fileName, IllegalStateException("no room"))
             else -> error("no room")
         }
         override suspend fun discard() { if (discards) discarded = true else error("in use") }

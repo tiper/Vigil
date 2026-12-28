@@ -71,8 +71,8 @@ interface Recording {
     suspend fun discard()
 }
 
-/** A recording couldn't be saved, but wasn't lost. */
-class RecordingKeptException(cause: Throwable) : Exception(cause)
+/** A recording couldn't be saved, but wasn't lost: it's saved as [fileName] once it can be. */
+class RecordingKeptException(val fileName: String, cause: Throwable) : Exception(cause)
 
 /** Recordings that couldn't be saved among the user's videos, kept on the device for a week so it can be tried again. */
 interface UnsavedRecordingRepository {

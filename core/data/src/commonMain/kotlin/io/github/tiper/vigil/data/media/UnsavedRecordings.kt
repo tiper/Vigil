@@ -176,7 +176,7 @@ internal class UnsavedRecordings(
             return saving.withLock {
                 catching { save(id, again = false) }.getOrElse {
                     kept.update { all -> all + (id to size(id)) }
-                    throw RecordingKeptException(it)
+                    throw RecordingKeptException(name, it)
                 }
             }
         }

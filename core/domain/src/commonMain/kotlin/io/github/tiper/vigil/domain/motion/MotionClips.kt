@@ -10,6 +10,7 @@ import io.github.tiper.vigil.domain.repository.CameraFeedRepository
 import io.github.tiper.vigil.domain.repository.MediaRepository
 import io.github.tiper.vigil.domain.repository.MotionEventRepository
 import io.github.tiper.vigil.domain.repository.Recording
+import io.github.tiper.vigil.domain.repository.RecordingKeptException
 import io.github.tiper.vigil.video.VideoFrame
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
@@ -87,7 +88,18 @@ class MotionClips(
         /** Goes through even if this is cancelled: nothing else would save the clip or delete what's left of it. */
         suspend fun save() = withContext(NonCancellable) {
             if (!recording.hasContent) return@withContext recording.discard()
-            val fileName = recording.finish().fileName
+            val fileName = try {
+                recording.finish(keepUnsaved = true).fileName
+            } catch (e: RecordingKeptException) {
+                // It's saved later under this name, so the event can have it now. The disk is likely
+                // still full, so clips wait a while all the same.
+                attach(e.fileName)
+                throw e
+            }
+            attach(fileName)
+        }
+
+        private suspend fun attach(fileName: String) {
             // The event was removed while this was recording: nothing would ever delete the video.
             if (!events.attachClip(event, fileName)) media.deleteVideo(fileName)
         }

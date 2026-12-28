@@ -58,10 +58,12 @@ class UnsavedRecordingsTest {
         .startRecording("Door", PictureOrientation())
         .also { recording -> repeat(3) { recording.addFrame(ByteArray(100) { _ -> it.toByte() }, (it * 40).milliseconds) } }
 
-    private suspend fun UnsavedRecordings.keep() {
+    /** @return the name it's kept as. */
+    private suspend fun UnsavedRecordings.keep(): String {
         library.isFull = true
-        assertFailsWith<RecordingKeptException> { record().finish(keepUnsaved = true) }
+        val kept = assertFailsWith<RecordingKeptException> { record().finish(keepUnsaved = true) }
         library.isFull = false
+        return kept.fileName
     }
 
     /** One that was saved, by a Vigil killed before it could delete what the movie was made from. */
@@ -115,6 +117,14 @@ class UnsavedRecordingsTest {
         assertEquals(videos.list()!!.toList(), retried.saved.map { it.fileName })
         assertEquals(0, retried.kept)
         assertSaved()
+    }
+
+    @Test
+    fun aRecordingIsSavedAsTheNameItWasKeptAs() = runTest {
+        val unsaved = start()
+        val name = unsaved.keep()
+        assertEquals(listOf(name), unsaved.retry().saved.map { it.fileName })
+        assertEquals(listOf(name), videos.list()!!.toList())
     }
 
     @Test
