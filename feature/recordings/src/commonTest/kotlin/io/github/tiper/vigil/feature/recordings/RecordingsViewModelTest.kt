@@ -42,10 +42,12 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeoutOrNull
@@ -312,6 +314,25 @@ class RecordingsViewModelTest {
 
         assertEquals(at(12), recordings.position.value)
         assertTrue(recordings.state.value.playing)
+    }
+
+    @Test
+    fun scrubbingBackToWherePlayingStartedBeforeThePictureCatchesUpGoesOnPlaying() = runTest {
+        footage.items = flow {
+            emit(FootageItem.Picture(17.seconds, ByteArray(1)))
+            delay(10.milliseconds)
+            emit(FootageItem.Picture(18.seconds, ByteArray(1)))
+            awaitCancellation()
+        }
+        val recordings = recordings(openAt = at(20))
+        // Behind, as a picture read on another thread is: it only sees where playback has ended up.
+        backgroundScope.launch(StandardTestDispatcher(testScheduler)) { recordings.picture.collect {} }
+        runCurrent()
+
+        recordings.scrub(at(17))
+        recordings.endScrub()
+        advanceTimeBy(20.milliseconds)
+        assertEquals(at(18), recordings.position.value)
     }
 
     @Test

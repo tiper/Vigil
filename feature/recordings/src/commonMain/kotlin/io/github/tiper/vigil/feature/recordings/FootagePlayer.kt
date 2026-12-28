@@ -41,10 +41,10 @@ internal fun playFootage(
     playback: Playback,
     timeline: () -> FootageTimeline,
     read: (FootageSegment, Duration) -> Flow<FootageItem>,
-    onPosition: (Instant) -> Unit,
+    onPosition: suspend (Instant) -> Unit,
     onSound: (AudioChunk) -> Unit = {},
-    onEnd: () -> Unit = {},
-    onUnreadable: (Throwable) -> Unit = {},
+    onEnd: suspend () -> Unit = {},
+    onUnreadable: suspend (Throwable) -> Unit = {},
     clock: TimeSource = TimeSource.Monotonic,
 ): Flow<CameraFeed> = flow {
     val from = playback.from

@@ -31,6 +31,7 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.ExperimentalTime
 import kotlin.time.Instant
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -49,6 +50,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalTime::class)
 data class RecordingsUiState(
@@ -115,23 +117,26 @@ class RecordingsViewModel(
             playback.transformLatest { playback ->
                 if (playback == null) return@transformLatest
                 // The picture may be read on another thread, which sees a change late: footage that's been left, as after
-                // Delete all, mustn't move the screen back to it, even once the same moment is opened again.
-                val current = { this@RecordingsViewModel.playback.value === playback }
+                // Delete all, mustn't move the screen back to it. On the main thread, where it's changed, nothing can change
+                // between looking and acting on it, and a player that's been cancelled meanwhile doesn't get there.
+                val current = { this@RecordingsViewModel.playback.value == playback }
+                suspend fun ifCurrent(act: () -> Unit) = withContext(Dispatchers.Main.immediate) { if (current()) act() }
                 emitAll(
                     playFootage(
                         playback,
                         timeline = { timeline.value ?: FootageTimeline(emptyList()) },
                         read = { segment, from -> readFootage(segment, from) },
                         onPosition = {
-                            if (current()) {
+                            ifCurrent {
                                 _position.value = it
                                 _isUnreadable.value = false
                             }
                         },
+                        // Not on the main thread: sound mustn't wait, and a chunk or two of what was left does no harm.
                         onSound = { if (current()) _sound.tryEmit(it) },
-                        onEnd = { if (current()) pause() },
+                        onEnd = { ifCurrent(::pause) },
                         // Noted only as it turns on: scrubbing tries again and again, and would fill the log.
-                        onUnreadable = { if (current() && !_isUnreadable.getAndUpdate { true }) Diagnostics.problem(it, "footage") },
+                        onUnreadable = { ifCurrent { if (!_isUnreadable.getAndUpdate { true }) Diagnostics.problem(it, "footage") } },
                     ),
                 )
             },
@@ -258,9 +263,8 @@ class RecordingsViewModel(
         resumes = keepPlaying
         // Just inside the end, where there's still a picture to show.
         val within = time.coerceIn(start, maxOf(start, end - 1.milliseconds))
-        // What's playing first: a player this replaces stops counting before the moment on screen changes.
-        playback.update { Playback(within, playing, it?.speed ?: 1) }
         _position.value = within
+        playback.update { Playback(within, playing, it?.speed ?: 1) }
     }
 
     @AssistedFactory
