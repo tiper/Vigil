@@ -33,12 +33,14 @@ internal class KtorSyncNetwork(dispatcher: CoroutineDispatcher, private val host
         // Started even if the scope has ended, so its finally always closes the listener.
         scope.launch(start = CoroutineStart.ATOMIC) {
             try {
-                // A connection already waiting is accepted without suspending, so ending the scope
+                // A connection already waiting can be accepted without suspending, so ending the scope
                 // doesn't stop the loop by itself.
                 while (isActive) {
                     val socket = server.accept()
                     // Likewise started, so one accepted as the scope ends is closed rather than left open.
-                    launch(start = CoroutineStart.ATOMIC) { if (isActive) onConnection(FramedSocket(socket)) else socket.close() }
+                    launch(start = CoroutineStart.ATOMIC) {
+                        if (isActive) onConnection(FramedSocket(socket)) else socket.close()
+                    }
                 }
             } finally {
                 server.close()
