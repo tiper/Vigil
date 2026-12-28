@@ -121,6 +121,17 @@ class RecordingsViewModelTest {
     }
 
     @Test
+    fun deleteAllTakesAwayThatAMomentCannotBeRead() = runTest {
+        footage.items = flow { error("Can't open the file") }
+        val recordings = recordings()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { recordings.picture.collect {} }
+        assertTrue(recordings.isUnreadable.value)
+
+        recordings.deleteAll()
+        assertFalse(recordings.isUnreadable.value)
+    }
+
+    @Test
     fun goingFromOneUnreadableMomentToAnotherSaysSoThroughout() = saysSoThroughout(
         flow {
             delay(10.milliseconds)

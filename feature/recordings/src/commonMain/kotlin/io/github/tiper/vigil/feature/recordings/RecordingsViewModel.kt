@@ -82,6 +82,9 @@ class RecordingsViewModel(
 ) : ViewModel() {
     private val timeline = MutableStateFlow<FootageTimeline?>(null)
     private val playback = MutableStateFlow<Playback?>(null)
+
+    /** How many times something has been shown, to tell each apart. Before `init`, which may show something already. */
+    private var shown = 0L
     private val saving = MutableStateFlow(false)
 
     private val _position = MutableStateFlow<Instant?>(null)
@@ -137,7 +140,8 @@ class RecordingsViewModel(
                             },
                             // Not on the main thread: sound mustn't wait, and a chunk or two of what was left does no harm.
                             onSound = { if (current()) _sound.tryEmit(it) },
-                            onEnd = { ifCurrent(::pause) },
+                            // Not dropped with the player: when nobody is watching any more by then, it would play on when they're back.
+                            onEnd = { viewModelScope.launch(Dispatchers.Main.immediate) { if (current()) pause() } },
                             // Noted only as it turns on: scrubbing tries again and again, and would fill the log.
                             onUnreadable = { ifCurrent { if (!_isUnreadable.getAndUpdate { true }) Diagnostics.problem(it, "footage") } },
                         ),
@@ -250,6 +254,7 @@ class RecordingsViewModel(
         // Before they go, so that whatever is left, such as one still being recorded, opens as soon as it's known.
         playback.value = null
         _position.value = null
+        _isUnreadable.value = false
         launchCatching(
             onFailure = {
                 if (playback.value == null) place?.let(::seek) // Nothing went, so nothing has opened since.
@@ -259,9 +264,6 @@ class RecordingsViewModel(
     }
 
     private var resumes = false
-
-    /** How many times something has been shown, to tell each apart. */
-    private var shown = 0L
 
     private fun show(time: Instant, playing: Boolean, keepPlaying: Boolean = false) {
         val footage = timeline.value ?: return
