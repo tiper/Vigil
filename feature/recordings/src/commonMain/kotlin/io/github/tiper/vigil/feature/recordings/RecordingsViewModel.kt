@@ -258,6 +258,7 @@ class RecordingsViewModel(
         resumes = keepPlaying
         // Just inside the end, where there's still a picture to show.
         val within = time.coerceIn(start, maxOf(start, end - 1.milliseconds))
+        // What's playing first: a player this replaces stops counting before the moment on screen changes.
         playback.update { Playback(within, playing, it?.speed ?: 1) }
         _position.value = within
     }
