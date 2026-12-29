@@ -24,7 +24,7 @@
     <string name="saving_clip">A guardar o vídeo</string>
     <string name="delete_recordings">Eliminar gravações</string>
     <string name="delete_recordings_title">Eliminar as gravações desta câmara?</string>
-    <string name="delete_recordings_body">Tudo o que o Vigil gravou dela sozinho neste dispositivo é eliminado. Os vídeos que guardou ficam, e também a gravação que estiver em curso: pode eliminá-la quando terminar.</string>
+    <string name="delete_recordings_body">Tudo o que o Vigil gravou dela sozinho neste dispositivo é eliminado. Os vídeos que guardou ficam, tal como os últimos minutos ainda a ser gravados, que pode eliminar depois de terminados.</string>
     <string name="recordings_title">Gravações · %1$s</string>
     <string name="choose_day">Escolher um dia</string>
     <string name="go_to_day">Ir</string>
