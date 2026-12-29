@@ -327,6 +327,24 @@ class RecordingsViewModelTest {
     }
 
     @Test
+    fun opensAtAnEventBeingRecordedOnTheLastPictureUntilTheEventItselfIsWritten() = runTest {
+        // Written up to just past 3 s before the event, as when it's opened while the motion goes on.
+        footage.segments.value = listOf(FootageSegment(door, epoch, 68.seconds, 1))
+        footage.items = flow {
+            emit(FootageItem.Picture(Duration.ZERO, ByteArray(1)))
+            awaitCancellation()
+        }
+        val recordings = recordings(openAt = at(70))
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { recordings.picture.collect {} }
+        assertEquals(at(68) - 1.milliseconds, recordings.position.value)
+        assertFalse(recordings.state.value.playing)
+
+        footage.segments.value = listOf(FootageSegment(door, epoch, 71.seconds, 1))
+        assertEquals(at(67), recordings.position.value)
+        assertTrue(recordings.state.value.playing)
+    }
+
+    @Test
     fun anEventAfterTheFootageStillPlaysAfterLeavingAndComingBackWhileItWaits() = runTest {
         footage.items = flow {
             emit(FootageItem.Picture(Duration.ZERO, ByteArray(1)))
