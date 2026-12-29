@@ -169,8 +169,8 @@ class RecordingsViewModel(
                 } else {
                     // From just before the event once the event itself is written, or else paused on the last picture
                     // before it, so as not to be carried into a recording that lasts no time. With neither, as just after
-                    // Delete all, it waits for one that does. Played from just before the event any sooner, at normal speed
-                    // it would catch up with the writing, which comes a second at a time, and stop there.
+                    // Delete all, it waits for one that does. The writing comes a second at a time: played from just before
+                    // the event while less than a second past that is written, at normal speed it would catch up and stop there.
                     if (footage.recordedAfter(at) != null) {
                         show(at - EVENT_LEAD, playing = true)
                     } else if (opened == null) {
