@@ -24,7 +24,7 @@
     <string name="saving_clip">Saving the clip</string>
     <string name="delete_recordings">Delete recordings</string>
     <string name="delete_recordings_title">Delete this camera's recordings?</string>
-    <string name="delete_recordings_body">This deletes everything Vigil recorded from this camera on its own, on this device. Videos you saved stay.</string>
+    <string name="delete_recordings_body">This deletes everything Vigil recorded from this camera on its own, on this device. Videos you saved stay, and so does a recording still being made: you can delete it once it's finished.</string>
     <string name="recordings_title">%1$s recordings</string>
     <string name="choose_day">Choose a day</string>
     <string name="go_to_day">Go</string>
