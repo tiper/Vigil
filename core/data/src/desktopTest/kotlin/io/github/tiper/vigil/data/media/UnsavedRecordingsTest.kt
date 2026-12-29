@@ -15,7 +15,9 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFails
 import kotlin.test.assertFailsWith
+import kotlin.test.assertIsNot
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Clock
@@ -58,10 +60,12 @@ class UnsavedRecordingsTest {
         .startRecording("Door", PictureOrientation())
         .also { recording -> repeat(3) { recording.addFrame(ByteArray(100) { _ -> it.toByte() }, (it * 40).milliseconds) } }
 
-    private suspend fun UnsavedRecordings.keep() {
+    /** @return the name it's kept as. */
+    private suspend fun UnsavedRecordings.keep(): String {
         library.isFull = true
-        assertFailsWith<RecordingKeptException> { record().finish(keepUnsaved = true) }
+        val kept = assertFailsWith<RecordingKeptException> { record().finish(keepUnsaved = true) }
         library.isFull = false
+        return kept.fileName
     }
 
     /** One that was saved, by a Vigil killed before it could delete what the movie was made from. */
@@ -115,6 +119,36 @@ class UnsavedRecordingsTest {
         assertEquals(videos.list()!!.toList(), retried.saved.map { it.fileName })
         assertEquals(0, retried.kept)
         assertSaved()
+    }
+
+    @Test
+    fun aRecordingWithNowhereToKeepItIsStillSaved() = runTest {
+        val recording = start().record()
+        // A folder where its header would go: it can't be written, on any system.
+        assertTrue(File(unsavedFolder, samples().single().name.replace(".samples", ".part")).resolve("in use").mkdirs())
+        recording.finish(keepUnsaved = true)
+        assertContentEquals(movie, videos.listFiles()!!.single().readBytes())
+        assertEquals(emptyList(), samples())
+    }
+
+    @Test
+    fun aRecordingThatCanBeNeitherKeptNorSavedIsDeleted() = runTest {
+        val recording = start().record()
+        assertTrue(File(unsavedFolder, samples().single().name.replace(".samples", ".part")).resolve("in use").mkdirs())
+        library.isFull = true
+        val failed = assertFails { recording.finish(keepUnsaved = true) }
+        assertIsNot<RecordingKeptException>(failed)
+        assertEquals(1, failed.suppressedExceptions.size, "why it couldn't be kept")
+        assertEquals(emptyList(), samples())
+        assertContentEquals(emptyArray(), videos.list())
+    }
+
+    @Test
+    fun aRecordingIsSavedAsTheNameItWasKeptAs() = runTest {
+        val unsaved = start()
+        val name = unsaved.keep()
+        assertEquals(listOf(name), unsaved.retry().saved.map { it.fileName })
+        assertEquals(listOf(name), videos.list()!!.toList())
     }
 
     @Test

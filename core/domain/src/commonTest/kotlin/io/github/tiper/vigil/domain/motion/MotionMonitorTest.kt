@@ -27,6 +27,7 @@ import io.github.tiper.vigil.domain.repository.MediaRepository
 import io.github.tiper.vigil.domain.repository.MotionEventRepository
 import io.github.tiper.vigil.domain.repository.OnvifRepository
 import io.github.tiper.vigil.domain.repository.SettingsRepository
+import io.github.tiper.vigil.domain.repository.UnsavedRecordingRepository
 import io.github.tiper.vigil.domain.service.KeyframeDecoder
 import io.github.tiper.vigil.domain.service.PcmOnly
 import io.github.tiper.vigil.domain.service.SoundDecoder
@@ -456,7 +457,14 @@ class MotionMonitorTest {
         override suspend fun markSeen() = Unit
     }
 
-    private val NoClips get() = MotionClips(FakeFeeds(), NoMedia, FakeEvents())
+    private val NoClips get() = MotionClips(FakeFeeds(), NoMedia, FakeEvents(), NoUnsaved)
+
+    private object NoUnsaved : UnsavedRecordingRepository {
+        override fun observeSize(): Flow<Long> = emptyFlow()
+        override suspend fun freeSpace() = 0L
+        override suspend fun retry() = UnsavedRecordingRepository.Retried()
+        override suspend fun deleteAll() = Unit
+    }
 
     private object NoMedia : MediaRepository {
         override val isRecordingSupported = false

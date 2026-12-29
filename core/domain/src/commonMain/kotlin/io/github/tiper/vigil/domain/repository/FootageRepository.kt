@@ -37,7 +37,7 @@ interface FootageRepository {
     /** Deletes [segments], except any still being recorded. Fails if any can't be deleted, once the others are; those stay listed. */
     suspend fun delete(segments: List<FootageSegment>)
 
-    /** Deletes everything kept of [cameraId]. */
+    /** Deletes everything kept of [cameraId], except a segment still being recorded. */
     suspend fun deleteAll(cameraId: CameraId)
 
     /** Bytes free where footage is kept. */
