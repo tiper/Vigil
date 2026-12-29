@@ -277,7 +277,7 @@ internal class DefaultFootageRepository(
                     runCatching { sink.close() }
                     lock.withLock {
                         recording -= key
-                        // Deleted with its camera meanwhile, or never got anything.
+                        // Nothing was written to it, or something outside Vigil removed the file: Vigil's own deletes skip a segment while it records.
                         if (pieces == 0 || !SystemFileSystem.exists(path)) {
                             SystemFileSystem.delete(path, mustExist = false)
                             files -= key
