@@ -100,7 +100,7 @@ class FootageRecorderTest {
         (1..122).forEach { send(it) }
         val next = epoch + 122.seconds
         assertEquals(listOf("starts" to next, "first piece" to next, "finished" to epoch + 2.seconds), footage.events.takeLast(3))
-        assertEquals((2..121).toList(), footage.tapes[0].items.map { it.at.inWholeSeconds.toInt() + 2 }, "nothing lost or doubled")
+        assertEquals((2..122).toList(), footage.seconds(), "nothing lost or doubled")
     }
 
     @Test

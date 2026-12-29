@@ -398,6 +398,34 @@ class RecordingsViewModelTest {
     }
 
     @Test
+    fun playingThatCaughtUpGoesOnIntoTheNextSegmentBeforeTheScreenHasSeenIt() = runTest {
+        // The main thread is busy: what's recorded reaches the timeline on screen only once it gets to it.
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val next = FootageSegment(door, at(60), 1.seconds, 1)
+        var followed = 0
+        footage.items = flow {
+            when {
+                !footage.follows.last() -> emit(FootageItem.Picture(50.seconds, ByteArray(1)))
+                // The recorder lists the next segment, then finishes the one followed.
+                followed++ == 0 -> {
+                    emit(FootageItem.Picture(59.seconds, ByteArray(1)))
+                    footage.segments.value += next
+                    return@flow
+                }
+            }
+            awaitCancellation()
+        }
+        val recordings = recordings()
+        runCurrent()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { recordings.picture.collect {} }
+
+        recordings.toggle()
+        runCurrent()
+        assertEquals(listOf(false, true, true), footage.follows, "the next segment is read too")
+        assertTrue(recordings.state.value.playing)
+    }
+
+    @Test
     fun aClipAskedForNearTheEndIsTheLastOfTheFootage() = runTest {
         val recordings = recordings()
         recordings.seek(at(55))

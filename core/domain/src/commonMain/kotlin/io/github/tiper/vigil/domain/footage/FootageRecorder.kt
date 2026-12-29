@@ -198,7 +198,7 @@ class FootageRecorder(
                 held.clear()
             } finally {
                 // Only once the next segment has begun: playing that has caught up with this one would find nothing after it and stop.
-                if (open != null) finish(open)
+                open?.let { finish(it) }
             }
         }
 

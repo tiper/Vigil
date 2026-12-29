@@ -44,6 +44,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.map
@@ -73,7 +74,7 @@ class RecordingsViewModel(
     /** The event to open at; `null` for the last moments recorded. */
     @Assisted private val at: Instant?,
     observeCamera: ObserveCameraUseCase,
-    observeFootage: ObserveFootageUseCase,
+    private val observeFootage: ObserveFootageUseCase,
     observeEvents: ObserveMotionEventsUseCase,
     private val readFootage: ReadFootageUseCase,
     private val exportFootage: ExportFootageUseCase,
@@ -132,6 +133,9 @@ class RecordingsViewModel(
                             playback,
                             timeline = { timeline.value ?: FootageTimeline(emptyList()) },
                             read = { segment, from -> readFootage(segment, from, follow = playback.playing) },
+                            // The timeline is kept up to date on the main thread, which may not have got to a segment that has just
+                            // begun by the time the one before it ends: playing would stop there.
+                            latest = { observeFootage(cameraId).first() },
                             onPosition = {
                                 ifCurrent {
                                     _position.value = it
