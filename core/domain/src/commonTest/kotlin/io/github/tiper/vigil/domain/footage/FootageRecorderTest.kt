@@ -113,6 +113,19 @@ class FootageRecorderTest {
     }
 
     @Test
+    fun onANearlyFullDeviceTheSegmentEndingMakesRoomForTheNext() = runTest {
+        recorder(RecordingMode.Always)
+        (1..121).forEach { send(it) }
+        val ending = FootageSegment(camera.id, epoch + 2.seconds, 119.seconds, 200_000_000)
+        footage.segments.value = listOf(ending)
+        footage.open = ending
+        footage.free = 400_000_000
+        send(122)
+        assertEquals(listOf(ending), footage.deleted)
+        assertEquals(epoch + 122.seconds, footage.tapes.last().start, "recording goes on")
+    }
+
+    @Test
     fun aCameraThatStopsSendingKeyframesStillEndsItsSegment() = runTest {
         recorder(RecordingMode.Always)
         send(0)
@@ -373,6 +386,7 @@ class FootageRecorderTest {
         override suspend fun close() {
             closed = true
             footage.events += "finished" to start
+            if (footage.open?.start == start) footage.open = null
         }
     }
 

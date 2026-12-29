@@ -189,7 +189,14 @@ class FootageRecorder(
                 if (ending) stop()
                 return
             }
-            makeRoom()
+            var previous = open
+            if (!makeRoom()) {
+                // The segment ending may be what has to go, as the oldest left: it's finished first, though playing that
+                // has caught up with it may then stop where it ends.
+                stop()
+                previous = null
+                check(makeRoom()) { "No room to record" }
+            }
             start = first.time
             val opened = footage.record(cameraId, start)
             writer = opened
@@ -198,7 +205,7 @@ class FootageRecorder(
                 held.clear()
             } finally {
                 // Only once the next segment has begun: playing that has caught up with this one would find nothing after it and stop.
-                open?.let { finish(it) }
+                previous?.let { finish(it) }
             }
         }
 
@@ -245,11 +252,11 @@ class FootageRecorder(
         }
     }
 
-    /** Fails rather than fill the device up: recording waits and tries again. */
-    private suspend fun makeRoom() {
-        if (footage.freeSpace() >= MIN_FREE_BYTES) return
+    /** Whether there's room to record, once what the limits allow has gone. Recording mustn't fill the device up. */
+    private suspend fun makeRoom(): Boolean {
+        if (footage.freeSpace() >= MIN_FREE_BYTES) return true
         prune()
-        check(footage.freeSpace() >= MIN_FREE_BYTES) { "No room to record" }
+        return footage.freeSpace() >= MIN_FREE_BYTES
     }
 
     private suspend fun prune() = pruning.withLock {
