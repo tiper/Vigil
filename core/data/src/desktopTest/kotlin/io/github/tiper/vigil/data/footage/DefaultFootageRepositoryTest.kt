@@ -9,12 +9,14 @@ import io.github.tiper.vigil.domain.model.MediaLocation
 import io.github.tiper.vigil.domain.usecase.ObserveFootageUseCase
 import io.github.tiper.vigil.video.VideoFrame
 import java.io.File
+import java.io.RandomAccessFile
 import java.nio.file.Files
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -26,6 +28,9 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.io.IOException
@@ -145,6 +150,99 @@ class DefaultFootageRepositoryTest {
 
         assertEquals(listOf(2_000, 2_500, 4_000), footage.read(segment, 2_700.milliseconds).toList().map { it.at.inWholeMilliseconds.toInt() })
         assertEquals(listOf(4_000), footage.read(segment, 60.seconds).toList().map { it.at.inWholeMilliseconds.toInt() })
+        writer.close()
+    }
+
+    @Test
+    fun aFollowedSegmentGoesOnAsItIsWrittenAndEndsOnceItIsFinished() = runTest {
+        val footage = repository()
+        val writer = footage.record(camera, start)
+        writer.add(frame(0))
+        val segment = footage.observeSegments().first().single()
+        val read = mutableListOf<Int>()
+        val reading = launch { footage.read(segment, follow = true).collect { read += it.at.inWholeMilliseconds.toInt() } }
+        runCurrent()
+        assertEquals(listOf(0), read)
+        assertTrue(reading.isActive, "waits for more")
+
+        // Flushed once a second has gone by: 1 500 isn't on disk until it's finished.
+        listOf(500, 1_000, 1_500).forEach { writer.add(frame(it)) }
+        runCurrent()
+        assertEquals(listOf(0, 500, 1_000), read)
+        assertTrue(reading.isActive)
+
+        writer.close()
+        runCurrent()
+        assertEquals(listOf(0, 500, 1_000, 1_500), read)
+        assertTrue(reading.isCompleted, "ends with the segment")
+    }
+
+    @Test
+    fun aFollowedSegmentIsReadOnlyAsFarAsItIsSurelyWritten() = runTest {
+        val footage = repository()
+        val writer = footage.record(camera, start)
+        writer.add(frame(0))
+        // Too big for the file's buffer, so part of it reaches the disk before it's flushed.
+        writer.add(FootageItem.Video(500.milliseconds, VideoFrame(listOf(ByteArray(20_000)), 45_000, isKeyframe = false)))
+        assertTrue(root.walk().first { it.isFile }.length() > 8_192, "part of it is on disk")
+        val read = mutableListOf<FootageItem>()
+        val reading = launch { footage.read(footage.observeSegments().first().single(), follow = true).collect { read += it } }
+        runCurrent()
+        assertEquals(listOf(0), read.map { it.at.inWholeMilliseconds.toInt() })
+
+        writer.close()
+        runCurrent()
+        assertEquals(listOf(0, 500), read.map { it.at.inWholeMilliseconds.toInt() })
+        assertEquals(20_000, (read.last() as FootageItem.Video).frame.nals.single().size, "given whole")
+        assertTrue(reading.isCompleted)
+    }
+
+    @Test
+    fun aDamagedFollowedSegmentEndsRatherThanWaitingForMore() = runTest {
+        val footage = repository()
+        val writer = footage.record(camera, start)
+        writer.add(frame(0))
+        // The first piece's length, past its kind and time.
+        RandomAccessFile(root.walk().first { it.isFile }, "rw").use { it.seek(FootageFile.HEADER_BYTES + 5); it.writeInt(Int.MAX_VALUE) }
+        val reading = async { runCatching { footage.read(footage.observeSegments().first().single(), follow = true).toList() } }
+        runCurrent()
+        assertTrue(reading.isCompleted, "doesn't wait")
+        assertIs<IOException>(reading.await().exceptionOrNull())
+        writer.close()
+    }
+
+    @Test
+    fun aSegmentClosedFromSomethingAlreadyCancelledIsStillFinished() = runTest {
+        val footage = repository()
+        val writer = footage.record(camera, start)
+        // Flushed at 0 and 2 000: the keyframe at 2 500 is still only in the writer's buffer.
+        listOf(0, 2_000).forEach { writer.add(frame(it)) }
+        writer.add(FootageItem.Video(2_500.milliseconds, VideoFrame(listOf(ByteArray(100)), 2_500 * 90L, isKeyframe = true)))
+        val reading = launch { footage.read(footage.observeSegments().first().single(), follow = true).collect {} }
+        runCurrent()
+        launch {
+            coroutineContext.job.cancel()
+            writer.close()
+        }
+        runCurrent()
+        assertTrue(reading.isCompleted, "doesn't wait for good")
+
+        // Listed as finished. Not by its file's name: where an open file can't be renamed, as on Windows, it keeps .part until the next start.
+        val segment = footage.observeSegments().first().single()
+        assertEquals(2_500.milliseconds, segment.duration)
+        assertEquals(listOf(2_500), footage.read(segment, 60.seconds).toList().map { it.at.inWholeMilliseconds.toInt() })
+    }
+
+    @Test
+    fun aFollowedSegmentStopsWaitingOnceItIsNoLongerWanted() = runTest {
+        val footage = repository()
+        val writer = footage.record(camera, start)
+        writer.add(frame(0))
+        val reading = launch { footage.read(footage.observeSegments().first().single(), follow = true).collect {} }
+        runCurrent()
+        reading.cancel()
+        runCurrent()
+        assertTrue(reading.isCompleted)
         writer.close()
     }
 

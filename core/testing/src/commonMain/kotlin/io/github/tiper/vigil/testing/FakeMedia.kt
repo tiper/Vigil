@@ -91,8 +91,12 @@ class FakeFootage(
     /** Where each [read] started, into its segment. */
     val reads = mutableListOf<Duration>()
 
-    override fun read(segment: FootageSegment, from: Duration): Flow<FootageItem> {
+    /** Whether each [read] asked to follow a segment as it's written. */
+    val follows = mutableListOf<Boolean>()
+
+    override fun read(segment: FootageSegment, from: Duration, follow: Boolean): Flow<FootageItem> {
         reads += from
+        follows += follow
         return items
     }
 

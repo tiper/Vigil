@@ -80,7 +80,7 @@ class ExportFootageUseCaseTest {
         override val background = BackgroundRecording.WhileRunning
         override fun observeSegments() = error("Not used")
         override suspend fun record(cameraId: CameraId, start: Instant) = error("Not used")
-        override fun read(segment: FootageSegment, from: Duration): Flow<FootageItem> = flow {
+        override fun read(segment: FootageSegment, from: Duration, follow: Boolean): Flow<FootageItem> = flow {
             if (segment !in unreadable || failLater) emit(FootageItem.Picture(Duration.ZERO, ByteArray(1)))
             check(segment !in unreadable) { "Can't read it" }
         }
