@@ -285,6 +285,107 @@ class RecordingsViewModelTest {
     }
 
     @Test
+    fun playsAnEventAfterTheFootageOnceTheRecordingItIsInIsWritten() = runTest {
+        // Recording all the time, the event can be in footage the recording isn't written up to yet.
+        footage.items = flow {
+            emit(FootageItem.Picture(Duration.ZERO, ByteArray(1)))
+            awaitCancellation()
+        }
+        val recordings = recordings(openAt = at(70))
+        val pictures = mutableListOf<CameraFeed>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { recordings.picture.collect { pictures += it } }
+        assertEquals(at(60) - 1.milliseconds, recordings.position.value)
+
+        footage.segments.value += FootageSegment(door, at(60), Duration.ZERO, 1)
+        assertEquals(at(60) - 1.milliseconds, recordings.position.value)
+        assertEquals(1, pictures.size)
+        assertEquals(listOf(60.seconds - 1.milliseconds), footage.reads)
+
+        footage.segments.value = footage.segments.value.dropLast(1) + FootageSegment(door, at(60), 11.seconds, 1)
+        assertEquals(at(67), recordings.position.value)
+        assertTrue(recordings.state.value.playing)
+    }
+
+    @Test
+    fun anEventAfterTheFootageWaitsForTheRecordingToReachTheEventItself() = runTest {
+        // Played from just before the event as soon as that's written, it would catch up with the writing and stop there.
+        footage.segments.value = listOf(FootageSegment(door, epoch, 66.seconds, 1))
+        footage.items = flow {
+            emit(FootageItem.Picture(Duration.ZERO, ByteArray(1)))
+            awaitCancellation()
+        }
+        val recordings = recordings(openAt = at(70))
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { recordings.picture.collect {} }
+
+        footage.segments.value = listOf(FootageSegment(door, epoch, 67.1.seconds, 1))
+        assertEquals(at(66) - 1.milliseconds, recordings.position.value)
+        footage.reads.clear()
+
+        footage.segments.value = listOf(FootageSegment(door, epoch, 71.seconds, 1))
+        assertEquals(67.seconds, footage.reads.firstOrNull())
+        assertTrue(recordings.state.value.playing)
+    }
+
+    @Test
+    fun opensAtAnEventBeingRecordedOnTheLastPictureUntilTheEventItselfIsWritten() = runTest {
+        // Written up to less than a second past 3 s before the event, as when it's opened while the motion goes on.
+        footage.segments.value = listOf(FootageSegment(door, epoch, 67.5.seconds, 1))
+        footage.items = flow {
+            emit(FootageItem.Picture(Duration.ZERO, ByteArray(1)))
+            awaitCancellation()
+        }
+        val recordings = recordings(openAt = at(70))
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { recordings.picture.collect {} }
+        assertEquals(at(67) + 499.milliseconds, recordings.position.value)
+        assertFalse(recordings.state.value.playing)
+
+        footage.segments.value = listOf(FootageSegment(door, epoch, 71.seconds, 1))
+        assertEquals(at(67), recordings.position.value)
+        assertTrue(recordings.state.value.playing)
+    }
+
+    @Test
+    fun anEventAfterTheFootageStillPlaysAfterLeavingAndComingBackWhileItWaits() = runTest {
+        footage.items = flow {
+            emit(FootageItem.Picture(Duration.ZERO, ByteArray(1)))
+            awaitCancellation()
+        }
+        val recordings = recordings(openAt = at(70))
+        val away = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { recordings.picture.collect {} }
+        away.cancel()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { recordings.picture.collect {} }
+
+        footage.segments.value += FootageSegment(door, at(60), 11.seconds, 1)
+        assertEquals(at(67), recordings.position.value)
+        assertTrue(recordings.state.value.playing)
+    }
+
+    @Test
+    fun anEventAfterTheFootagePlaysAtTheSpeedChosenWhileItWaits() = runTest {
+        val recordings = recordings(openAt = at(70))
+        recordings.cycleSpeed()
+
+        footage.segments.value += FootageSegment(door, at(60), 11.seconds, 1)
+        assertEquals(at(67), recordings.position.value)
+        assertEquals(2, recordings.state.value.speed)
+    }
+
+    @Test
+    fun anEventAfterTheFootageDoesNotTakeOverOnceSomethingElseIsAskedFor() = runTest {
+        footage.items = flow {
+            emit(FootageItem.Picture(Duration.ZERO, ByteArray(1)))
+            awaitCancellation()
+        }
+        val recordings = recordings(openAt = at(70))
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { recordings.picture.collect {} }
+        recordings.seek(at(30))
+
+        footage.segments.value += FootageSegment(door, at(60), 11.seconds, 1)
+        assertEquals(at(30), recordings.position.value)
+        assertFalse(recordings.state.value.playing)
+    }
+
+    @Test
     fun opensAtAnEventAfterTheFootageOnItsLastPictureWhileTheNewestRecordingLastsNoTime() = runTest {
         // A recording that stopped after its first piece lasts no time for good.
         footage.segments.value += FootageSegment(door, at(600), Duration.ZERO, 1)

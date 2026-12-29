@@ -85,6 +85,12 @@ class RecordingsViewModel(
 
     /** How many times something has been shown, to tell each apart. Before `init`, which may show something already. */
     private var shown = 0L
+
+    /**
+     * Which of those is the last picture before the event, shown paused while the recording the event is in isn't written yet.
+     * Recording all the time, that's the one after, and the event plays once it's there, unless it's played or moved along the timeline first.
+     */
+    private var beforeEvent: Long? = null
     private val saving = MutableStateFlow(false)
 
     private val _position = MutableStateFlow<Instant?>(null)
@@ -155,18 +161,23 @@ class RecordingsViewModel(
         viewModelScope.launch {
             observeFootage(cameraId).collect { footage ->
                 timeline.value = footage
-                if (playback.value != null) return@collect
+                val opened = playback.value
+                if (opened != null && opened.id != beforeEvent) return@collect
                 if (at == null) {
                     // Opens on the last moments recorded, which is most often what's being looked for.
                     footage.lastMoments()?.let { show(it, playing = false) }
                 } else {
-                    // From just before the event, or else paused on the last picture before it, so as not to be carried
-                    // into a recording that lasts no time. With neither, as just after Delete all, it waits for one that does.
-                    val from = at - EVENT_LEAD
-                    if (footage.recordedAfter(from) != null) {
-                        show(from, playing = true)
-                    } else {
-                        footage.segments.lastOrNull { it.end > it.start }?.let { show(it.end - 1.milliseconds, playing = false) }
+                    // From just before the event once the event itself is written, or else paused on the last picture
+                    // before it, so as not to be carried into a recording that lasts no time. With neither, as just after
+                    // Delete all, it waits for one that does. The writing comes a second at a time: played from just before
+                    // the event while less than a second past that is written, at normal speed it would catch up and stop there.
+                    if (footage.recordedAfter(at) != null) {
+                        show(at - EVENT_LEAD, playing = true)
+                    } else if (opened == null) {
+                        footage.segments.lastOrNull { it.end > it.start }?.let {
+                            show(it.end - 1.milliseconds, playing = false)
+                            beforeEvent = playback.value?.id
+                        }
                     }
                 }
             }
