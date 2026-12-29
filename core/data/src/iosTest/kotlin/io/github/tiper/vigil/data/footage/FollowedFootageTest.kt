@@ -27,7 +27,7 @@ import kotlinx.io.files.SystemFileSystem
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSTemporaryDirectory
 
-/** Following a segment as it's recorded, through iOS's own files, which stay at their end once read to it. */
+/** Following a segment as it's recorded, through iOS's own files. */
 @OptIn(ExperimentalTime::class, ExperimentalForeignApi::class)
 class FollowedFootageTest {
     private val root = Path(NSTemporaryDirectory(), "vigil-footage-${Random.nextLong().toULong()}")

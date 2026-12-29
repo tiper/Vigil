@@ -269,23 +269,25 @@ internal class DefaultFootageRepository(
             }
         }
 
-        override suspend fun close() = withContext(io) {
-            // Even when closing is cancelled: whoever follows the file would otherwise wait for it for good.
+        override suspend fun close() {
+            // Even when closing is cancelled, before it starts too: whoever follows the file would otherwise wait for it for good.
             try {
-                runCatching { sink.close() }
-                lock.withLock {
-                    recording -= key
-                    // Deleted with its camera meanwhile, or never got anything.
-                    if (pieces == 0 || !SystemFileSystem.exists(path)) {
-                        SystemFileSystem.delete(path, mustExist = false)
-                        files -= key
-                        segments.update { all -> all.filterNot { it.key == key } }
-                        return@withLock
+                withContext(io) {
+                    runCatching { sink.close() }
+                    lock.withLock {
+                        recording -= key
+                        // Deleted with its camera meanwhile, or never got anything.
+                        if (pieces == 0 || !SystemFileSystem.exists(path)) {
+                            SystemFileSystem.delete(path, mustExist = false)
+                            files -= key
+                            segments.update { all -> all.filterNot { it.key == key } }
+                            return@withLock
+                        }
+                        val finished = Path(path.parent!!, finishedName(key.start, last))
+                        // Where a file that's being played can't be renamed, it's finished the next time Vigil starts.
+                        if (runCatching { moveOver(path, finished) }.isSuccess) files[key] = finished
+                        publish(segment)
                     }
-                    val finished = Path(path.parent!!, finishedName(key.start, last))
-                    // Where a file that's being played can't be renamed, it's finished the next time Vigil starts.
-                    if (runCatching { moveOver(path, finished) }.isSuccess) files[key] = finished
-                    publish(segment)
                 }
             } finally {
                 flushed.value = null
@@ -297,8 +299,7 @@ internal class DefaultFootageRepository(
 
     /**
      * [file], read no further than [upTo] bytes into it while that isn't `null`: a file being followed is only read as
-     * far as its writer has surely got. It never reads to where the file ends for now: on some platforms (Apple's
-     * stdio) a file read to its end stays there, even once more is written.
+     * far as its writer has surely got, so never into a piece it has only half written.
      */
     private class Written(private val file: RawSource, var upTo: Long?) : RawSource {
         private var read = 0L

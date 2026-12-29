@@ -28,6 +28,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -208,6 +209,21 @@ class DefaultFootageRepositoryTest {
         assertTrue(reading.isCompleted, "doesn't wait")
         assertIs<IOException>(reading.await().exceptionOrNull())
         writer.close()
+    }
+
+    @Test
+    fun aFollowedSegmentEndsEvenWhenItIsClosedFromSomethingAlreadyCancelled() = runTest {
+        val footage = repository()
+        val writer = footage.record(camera, start)
+        writer.add(frame(0))
+        val reading = launch { footage.read(footage.observeSegments().first().single(), follow = true).collect {} }
+        runCurrent()
+        launch {
+            coroutineContext.job.cancel()
+            writer.close()
+        }
+        runCurrent()
+        assertTrue(reading.isCompleted, "doesn't wait for good")
     }
 
     @Test
