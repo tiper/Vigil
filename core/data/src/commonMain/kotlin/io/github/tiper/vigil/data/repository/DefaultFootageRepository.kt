@@ -243,7 +243,7 @@ internal class DefaultFootageRepository(
         /** Where playing can start, noted as pieces are written; guarded by [lock]. */
         private val starts = ArrayList<FootageFile.Start>()
 
-        /** How much of the file is surely on disk, or `null` once it's finished. Watched only by whoever waits for more of it. */
+        /** How much of the file is surely on disk, or `null` once it's finished. While anything collects it, every piece is flushed, so only a reader waiting for more should. */
         val flushed = MutableStateFlow<Long?>(FootageFile.HEADER_BYTES)
 
         /** The starts in what's on disk so far. Called under [lock]. */
