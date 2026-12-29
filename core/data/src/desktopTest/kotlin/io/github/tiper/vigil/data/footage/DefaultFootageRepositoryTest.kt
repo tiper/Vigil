@@ -227,8 +227,9 @@ class DefaultFootageRepositoryTest {
         runCurrent()
         assertTrue(reading.isCompleted, "doesn't wait for good")
 
+        // Listed as finished. Not by its file's name: where an open file can't be renamed, as on Windows, it keeps .part until the next start.
         val segment = footage.observeSegments().first().single()
-        assertEquals(listOf("1800000000000-2500.vigil"), files())
+        assertEquals(2_500.milliseconds, segment.duration)
         assertEquals(listOf(2_500), footage.read(segment, 60.seconds).toList().map { it.at.inWholeMilliseconds.toInt() })
     }
 
