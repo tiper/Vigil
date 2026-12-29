@@ -212,10 +212,12 @@ class DefaultFootageRepositoryTest {
     }
 
     @Test
-    fun aFollowedSegmentEndsEvenWhenItIsClosedFromSomethingAlreadyCancelled() = runTest {
+    fun aSegmentClosedFromSomethingAlreadyCancelledIsStillFinished() = runTest {
         val footage = repository()
         val writer = footage.record(camera, start)
-        writer.add(frame(0))
+        // Flushed at 0 and 2 000: the keyframe at 2 500 is still only in the writer's buffer.
+        listOf(0, 2_000).forEach { writer.add(frame(it)) }
+        writer.add(FootageItem.Video(2_500.milliseconds, VideoFrame(listOf(ByteArray(100)), 2_500 * 90L, isKeyframe = true)))
         val reading = launch { footage.read(footage.observeSegments().first().single(), follow = true).collect {} }
         runCurrent()
         launch {
@@ -224,6 +226,10 @@ class DefaultFootageRepositoryTest {
         }
         runCurrent()
         assertTrue(reading.isCompleted, "doesn't wait for good")
+
+        val segment = footage.observeSegments().first().single()
+        assertEquals(listOf("1800000000000-2500.vigil"), files())
+        assertEquals(listOf(2_500), footage.read(segment, 60.seconds).toList().map { it.at.inWholeMilliseconds.toInt() })
     }
 
     @Test

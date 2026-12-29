@@ -22,6 +22,7 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.ExperimentalTime
 import kotlin.time.Instant
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.catch
@@ -270,9 +271,9 @@ internal class DefaultFootageRepository(
         }
 
         override suspend fun close() {
-            // Even when closing is cancelled, before it starts too: whoever follows the file would otherwise wait for it for good.
+            // Even when whoever closes it is cancelled: the file would stay unfinished, and whoever follows it wait for good.
             try {
-                withContext(io) {
+                withContext(io + NonCancellable) {
                     runCatching { sink.close() }
                     lock.withLock {
                         recording -= key
