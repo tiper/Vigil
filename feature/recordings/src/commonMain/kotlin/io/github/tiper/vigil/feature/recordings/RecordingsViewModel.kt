@@ -137,7 +137,7 @@ class RecordingsViewModel(
                         playFootage(
                             playback,
                             timeline = { timeline.value ?: FootageTimeline(emptyList()) },
-                            read = { segment, from -> readFootage(segment, from) },
+                            read = { segment, from -> readFootage(segment, from, follow = playback.playing) },
                             onPosition = {
                                 ifCurrent {
                                     _position.value = it

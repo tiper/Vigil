@@ -482,6 +482,23 @@ class RecordingsViewModelTest {
     }
 
     @Test
+    fun onlyPlayingFollowsARecordingAsItIsWritten() = runTest {
+        footage.items = flow {
+            emit(FootageItem.Picture(50.seconds, ByteArray(1)))
+            awaitCancellation()
+        }
+        val recordings = recordings()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { recordings.picture.collect {} }
+        assertEquals(listOf(false), footage.follows, "still")
+
+        recordings.toggle()
+        assertEquals(listOf(false, true), footage.follows, "playing")
+
+        recordings.save(30.seconds, at(10))
+        assertEquals(listOf(false, true, false), footage.follows, "saved")
+    }
+
+    @Test
     fun aClipAskedForNearTheEndIsTheLastOfTheFootage() = runTest {
         val recordings = recordings()
         recordings.seek(at(55))
