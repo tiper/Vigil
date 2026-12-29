@@ -123,6 +123,10 @@ class FootageRecorderTest {
         send(122)
         assertEquals(listOf(ending), footage.deleted)
         assertEquals(epoch + 122.seconds, footage.tapes.last().start, "recording goes on")
+        assertEquals(listOf(Duration.ZERO), footage.tapes.last().items.map { it.at }, "from the keyframe it was cut at")
+        val next = epoch + 122.seconds
+        assertEquals(listOf("finished" to epoch + 2.seconds, "starts" to next, "first piece" to next), footage.events.takeLast(3))
+        assertEquals(1, footage.events.count { it == "finished" to epoch + 2.seconds }, "finished once")
     }
 
     @Test

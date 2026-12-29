@@ -189,13 +189,15 @@ class FootageRecorder(
                 if (ending) stop()
                 return
             }
-            var previous = open
-            if (!makeRoom()) {
+            val previous = if (makeRoom()) {
+                open
+            } else {
+                checkNotNull(open) { "No room to record" }
                 // The segment ending may be what has to go, as the oldest left: it's finished first, though playing that
                 // has caught up with it may then stop where it ends.
                 stop()
-                previous = null
                 check(makeRoom()) { "No room to record" }
+                null
             }
             start = first.time
             val opened = footage.record(cameraId, start)
