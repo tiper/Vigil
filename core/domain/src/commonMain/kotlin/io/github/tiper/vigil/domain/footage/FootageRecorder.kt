@@ -174,31 +174,42 @@ class FootageRecorder(
                 hold(entry)
                 return
             }
-            var open = writer
+            val open = writer
             val age = time - start
             // A camera that stops sending keyframes is cut off too: nothing it sends after can play.
-            if (open != null && age >= SEGMENT && (entry.startsCleanly || age >= SEGMENT + KEYFRAME_GAP)) {
-                stop()
-                open = null
-            }
-            if (open != null) {
+            val ending = open != null && age >= SEGMENT && (entry.startsCleanly || age >= SEGMENT + KEYFRAME_GAP)
+            if (open != null && !ending) {
                 open.add(entry.item(start))
                 return
             }
             hold(entry)
-            val first = held.pieces.firstOrNull() ?: return
+            val first = held.pieces.firstOrNull()
+            if (first == null) {
+                // Nothing the next segment could begin with: it waits for a keyframe.
+                if (ending) stop()
+                return
+            }
             makeRoom()
             start = first.time
             val opened = footage.record(cameraId, start)
             writer = opened
-            held.pieces.forEach { opened.add(it.item(start)) }
-            held.clear()
+            try {
+                held.pieces.forEach { opened.add(it.item(start)) }
+                held.clear()
+            } finally {
+                // Only once the next segment has begun: playing that has caught up with this one would find nothing after it and stop.
+                if (open != null) finish(open)
+            }
         }
 
         suspend fun stop() {
             val open = writer ?: return
             writer = null
-            open.close()
+            finish(open)
+        }
+
+        private suspend fun finish(segment: FootageWriter) {
+            segment.close()
             prune()
         }
 
