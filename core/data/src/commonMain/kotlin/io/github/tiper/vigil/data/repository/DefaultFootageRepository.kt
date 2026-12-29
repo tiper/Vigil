@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
@@ -35,6 +36,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.io.Buffer
 import kotlinx.io.IOException
+import kotlinx.io.RawSource
 import kotlinx.io.Source
 import kotlinx.io.buffered
 import kotlinx.io.files.Path
@@ -90,7 +92,7 @@ internal class DefaultFootageRepository(
         }
     }
 
-    override fun read(segment: FootageSegment, from: Duration): Flow<FootageItem> = flow {
+    override fun read(segment: FootageSegment, from: Duration, follow: Boolean): Flow<FootageItem> = flow {
         // A segment being recorded knows its own starts, so scrubbing in it reads nothing twice.
         val recorded = lock.withLock { recording[segment.key]?.flushedStarts() }
         val offset = if (from > Duration.ZERO) {
@@ -99,11 +101,26 @@ internal class DefaultFootageRepository(
             FootageFile.HEADER_BYTES
         }
         // Opened under the lock, or the file could be deleted or renamed once it's looked up. Once open, that doesn't matter.
-        lock.withLock { files[segment.key]?.let { SystemFileSystem.source(it).buffered() } }?.use { source ->
+        val (file, flushed) = lock.withLock {
+            val path = files[segment.key] ?: return@withLock null
+            val flushed = recording[segment.key]?.flushed?.takeIf { follow }
+            Written(SystemFileSystem.source(path), flushed?.value) to flushed
+        } ?: return@flow
+        file.buffered().use { source ->
             if (!FootageFile.readHeader(source)) throw IOException("Not footage this version reads")
             source.skip(offset - FootageFile.HEADER_BYTES)
             var last: FootageItem? = null
-            while (true) last = (FootageFile.read(source) ?: break).also { emit(it) }
+            while (true) {
+                val item = FootageFile.read(source)
+                if (item != null) {
+                    last = item.also { emit(it) }
+                    continue
+                }
+                val upTo = file.upTo
+                if (upTo == null || flushed == null) break
+                // Read up to where the writer has got to: on once it writes more, or to the end once it's finished.
+                file.upTo = flushed.first { it != upTo }
+            }
             // A segment lasts until its last piece, even once a crash cut it short: ending before that, it lost some.
             if (last == null || last.at.inWholeMilliseconds < segment.duration.inWholeMilliseconds) throw IOException("Damaged or cut short")
         }
@@ -224,11 +241,11 @@ internal class DefaultFootageRepository(
         /** Where playing can start, noted as pieces are written; guarded by [lock]. */
         private val starts = ArrayList<FootageFile.Start>()
 
-        /** How much of the file is surely on disk; guarded by [lock]. */
-        private var flushed = FootageFile.HEADER_BYTES
+        /** How much of the file is surely on disk, or `null` once it's finished; changed under [lock]. */
+        val flushed = MutableStateFlow<Long?>(FootageFile.HEADER_BYTES)
 
         /** The starts in what's on disk so far. Called under [lock]. */
-        fun flushedStarts(): List<FootageFile.Start> = starts.filter { it.offset < flushed }
+        fun flushedStarts(): List<FootageFile.Start> = flushed.value?.let { upTo -> starts.filter { it.offset < upTo } } ?: starts
 
         private val segment get() = FootageSegment(key.camera, Instant.fromEpochMilliseconds(key.start), last, bytes)
 
@@ -245,7 +262,7 @@ internal class DefaultFootageRepository(
             // Whole pieces only, so what's on disk always plays to its end.
             if (pieces == 1 || last - published >= PUBLISH_EVERY) {
                 sink.flush()
-                lock.withLock { flushed = bytes }
+                lock.withLock { flushed.value = bytes }
                 published = last
                 publish(segment)
             }
@@ -255,6 +272,7 @@ internal class DefaultFootageRepository(
             runCatching { sink.close() }
             lock.withLock {
                 recording -= key
+                flushed.value = null
                 // Deleted with its camera meanwhile, or never got anything.
                 if (pieces == 0 || !SystemFileSystem.exists(path)) {
                     SystemFileSystem.delete(path, mustExist = false)
@@ -271,6 +289,22 @@ internal class DefaultFootageRepository(
     }
 
     private data class Key(val camera: CameraId, val start: Long)
+
+    /**
+     * [file], read no further than [upTo] bytes into it while that isn't `null`: a file being followed is only read as
+     * far as its writer has surely got. Read to where it ends for now, some platforms' files stay at that end for good.
+     */
+    private class Written(private val file: RawSource, var upTo: Long?) : RawSource {
+        private var read = 0L
+
+        override fun readAtMostTo(sink: Buffer, byteCount: Long): Long {
+            val left = upTo?.let { it - read } ?: byteCount
+            if (left <= 0) return -1
+            return file.readAtMostTo(sink, minOf(byteCount, left)).also { if (it > 0) read += it }
+        }
+
+        override fun close() = file.close()
+    }
 
     private val FootageSegment.key get() = Key(cameraId, start.toEpochMilliseconds())
 

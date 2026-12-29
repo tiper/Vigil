@@ -371,7 +371,7 @@ class FootageRecorderTest {
         override val background = BackgroundRecording.WhileRunning
         override fun observeSegments(): Flow<List<FootageSegment>> = segments
         override suspend fun record(cameraId: CameraId, start: Instant): FootageWriter = Tape(start).also { tapes += it }
-        override fun read(segment: FootageSegment, from: Duration): Flow<FootageItem> = emptyFlow()
+        override fun read(segment: FootageSegment, from: Duration, follow: Boolean): Flow<FootageItem> = emptyFlow()
         override suspend fun delete(segments: List<FootageSegment>) {
             val gone = segments - setOfNotNull(stuck, open)
             deleted += gone

@@ -89,7 +89,8 @@ class ObserveFootageSizeUseCase(private val footage: FootageRepository, private 
 
 @Inject
 class ReadFootageUseCase(private val footage: FootageRepository) {
-    operator fun invoke(segment: FootageSegment, from: Duration = Duration.ZERO): Flow<FootageItem> = footage.read(segment, from)
+    operator fun invoke(segment: FootageSegment, from: Duration = Duration.ZERO, follow: Boolean = false): Flow<FootageItem> =
+        footage.read(segment, from, follow)
 }
 
 /** Deletes one camera's footage, or everyone's along with the recordings that couldn't be saved. */

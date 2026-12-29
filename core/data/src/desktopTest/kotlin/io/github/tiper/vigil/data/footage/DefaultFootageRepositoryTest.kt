@@ -26,6 +26,8 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.io.IOException
@@ -145,6 +147,43 @@ class DefaultFootageRepositoryTest {
 
         assertEquals(listOf(2_000, 2_500, 4_000), footage.read(segment, 2_700.milliseconds).toList().map { it.at.inWholeMilliseconds.toInt() })
         assertEquals(listOf(4_000), footage.read(segment, 60.seconds).toList().map { it.at.inWholeMilliseconds.toInt() })
+        writer.close()
+    }
+
+    @Test
+    fun aFollowedSegmentGoesOnAsItIsWrittenAndEndsOnceItIsFinished() = runTest {
+        val footage = repository()
+        val writer = footage.record(camera, start)
+        writer.add(frame(0))
+        val segment = footage.observeSegments().first().single()
+        val read = mutableListOf<Int>()
+        val reading = launch { footage.read(segment, follow = true).collect { read += it.at.inWholeMilliseconds.toInt() } }
+        runCurrent()
+        assertEquals(listOf(0), read)
+        assertTrue(reading.isActive, "waits for more")
+
+        // Flushed once a second has gone by: 1 500 isn't on disk until it's finished.
+        listOf(500, 1_000, 1_500).forEach { writer.add(frame(it)) }
+        runCurrent()
+        assertEquals(listOf(0, 500, 1_000), read)
+        assertTrue(reading.isActive)
+
+        writer.close()
+        runCurrent()
+        assertEquals(listOf(0, 500, 1_000, 1_500), read)
+        assertTrue(reading.isCompleted, "ends with the segment")
+    }
+
+    @Test
+    fun aFollowedSegmentStopsWaitingOnceItIsNoLongerWanted() = runTest {
+        val footage = repository()
+        val writer = footage.record(camera, start)
+        writer.add(frame(0))
+        val reading = launch { footage.read(footage.observeSegments().first().single(), follow = true).collect {} }
+        runCurrent()
+        reading.cancel()
+        runCurrent()
+        assertTrue(reading.isCompleted)
         writer.close()
     }
 

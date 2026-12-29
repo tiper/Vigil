@@ -31,8 +31,11 @@ interface FootageRepository {
      * with the segment, or with what's been recorded of it so far. One that was deleted has
      * nothing in it. One whose file can't be opened, or isn't footage this version reads, fails,
      * and one that's damaged or lost its end does once what's before that has been given.
+     *
+     * @param follow whether a segment still being recorded goes on as more of it is written, ending only once it's
+     * finished, rather than with what's been recorded so far.
      */
-    fun read(segment: FootageSegment, from: Duration = Duration.ZERO): Flow<FootageItem>
+    fun read(segment: FootageSegment, from: Duration = Duration.ZERO, follow: Boolean = false): Flow<FootageItem>
 
     /** Deletes [segments], except any still being recorded. Fails if any can't be deleted, once the others are; those stay listed. */
     suspend fun delete(segments: List<FootageSegment>)

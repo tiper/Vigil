@@ -381,6 +381,16 @@ class RecordingsViewModelTest {
     }
 
     @Test
+    fun playingFollowsARecordingAsItIsWrittenWhileAClipIsSavedFromWhatIsThere() = runTest {
+        val recordings = recordings(openAt = at(20))
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { recordings.picture.collect {} }
+        val played = footage.follows.toList()
+        recordings.save(30.seconds, at(10))
+        assertTrue(played.isNotEmpty() && played.all { it }, "played: $played")
+        assertEquals(listOf(false), footage.follows.drop(played.size), "saved")
+    }
+
+    @Test
     fun aClipAskedForNearTheEndIsTheLastOfTheFootage() = runTest {
         val recordings = recordings()
         recordings.seek(at(55))
