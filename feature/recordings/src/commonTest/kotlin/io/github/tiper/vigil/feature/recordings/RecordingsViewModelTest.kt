@@ -381,13 +381,20 @@ class RecordingsViewModelTest {
     }
 
     @Test
-    fun playingFollowsARecordingAsItIsWrittenWhileAClipIsSavedFromWhatIsThere() = runTest {
-        val recordings = recordings(openAt = at(20))
+    fun onlyPlayingFollowsARecordingAsItIsWritten() = runTest {
+        footage.items = flow {
+            emit(FootageItem.Picture(50.seconds, ByteArray(1)))
+            awaitCancellation()
+        }
+        val recordings = recordings()
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { recordings.picture.collect {} }
-        val played = footage.follows.toList()
+        assertEquals(listOf(false), footage.follows, "still")
+
+        recordings.toggle()
+        assertEquals(listOf(false, true), footage.follows, "playing")
+
         recordings.save(30.seconds, at(10))
-        assertTrue(played.isNotEmpty() && played.all { it }, "played: $played")
-        assertEquals(listOf(false), footage.follows.drop(played.size), "saved")
+        assertEquals(listOf(false, true, false), footage.follows, "saved")
     }
 
     @Test

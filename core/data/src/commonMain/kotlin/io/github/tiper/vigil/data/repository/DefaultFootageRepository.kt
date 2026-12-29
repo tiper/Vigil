@@ -117,8 +117,9 @@ internal class DefaultFootageRepository(
                     continue
                 }
                 val upTo = file.upTo
-                if (upTo == null || flushed == null) break
-                // Read up to where the writer has got to: on once it writes more, or to the end once it's finished.
+                // Only once all the writer had surely written was read: a piece that won't read before that is damaged.
+                if (upTo == null || flushed == null || !source.exhausted()) break
+                // On once the writer writes more, or to the end once it's finished.
                 file.upTo = flushed.first { it != upTo }
             }
             // A segment lasts until its last piece, even once a crash cut it short: ending before that, it lost some.
@@ -241,7 +242,7 @@ internal class DefaultFootageRepository(
         /** Where playing can start, noted as pieces are written; guarded by [lock]. */
         private val starts = ArrayList<FootageFile.Start>()
 
-        /** How much of the file is surely on disk, or `null` once it's finished; changed under [lock]. */
+        /** How much of the file is surely on disk, or `null` once it's finished. */
         val flushed = MutableStateFlow<Long?>(FootageFile.HEADER_BYTES)
 
         /** The starts in what's on disk so far. Called under [lock]. */
@@ -269,21 +270,25 @@ internal class DefaultFootageRepository(
         }
 
         override suspend fun close() = withContext(io) {
-            runCatching { sink.close() }
-            lock.withLock {
-                recording -= key
-                flushed.value = null
-                // Deleted with its camera meanwhile, or never got anything.
-                if (pieces == 0 || !SystemFileSystem.exists(path)) {
-                    SystemFileSystem.delete(path, mustExist = false)
-                    files -= key
-                    segments.update { all -> all.filterNot { it.key == key } }
-                    return@withLock
+            // Even when closing is cancelled: whoever follows the file would otherwise wait for it for good.
+            try {
+                runCatching { sink.close() }
+                lock.withLock {
+                    recording -= key
+                    // Deleted with its camera meanwhile, or never got anything.
+                    if (pieces == 0 || !SystemFileSystem.exists(path)) {
+                        SystemFileSystem.delete(path, mustExist = false)
+                        files -= key
+                        segments.update { all -> all.filterNot { it.key == key } }
+                        return@withLock
+                    }
+                    val finished = Path(path.parent!!, finishedName(key.start, last))
+                    // Where a file that's being played can't be renamed, it's finished the next time Vigil starts.
+                    if (runCatching { moveOver(path, finished) }.isSuccess) files[key] = finished
+                    publish(segment)
                 }
-                val finished = Path(path.parent!!, finishedName(key.start, last))
-                // Where a file that's being played can't be renamed, it's finished the next time Vigil starts.
-                if (runCatching { moveOver(path, finished) }.isSuccess) files[key] = finished
-                publish(segment)
+            } finally {
+                flushed.value = null
             }
         }
     }
@@ -292,7 +297,8 @@ internal class DefaultFootageRepository(
 
     /**
      * [file], read no further than [upTo] bytes into it while that isn't `null`: a file being followed is only read as
-     * far as its writer has surely got. Read to where it ends for now, some platforms' files stay at that end for good.
+     * far as its writer has surely got. It never reads to where the file ends for now: on some platforms (Apple's
+     * stdio) a file read to its end stays there, even once more is written.
      */
     private class Written(private val file: RawSource, var upTo: Long?) : RawSource {
         private var read = 0L

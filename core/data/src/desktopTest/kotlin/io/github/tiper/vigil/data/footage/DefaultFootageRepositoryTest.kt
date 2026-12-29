@@ -9,12 +9,14 @@ import io.github.tiper.vigil.domain.model.MediaLocation
 import io.github.tiper.vigil.domain.usecase.ObserveFootageUseCase
 import io.github.tiper.vigil.video.VideoFrame
 import java.io.File
+import java.io.RandomAccessFile
 import java.nio.file.Files
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -172,6 +174,40 @@ class DefaultFootageRepositoryTest {
         runCurrent()
         assertEquals(listOf(0, 500, 1_000, 1_500), read)
         assertTrue(reading.isCompleted, "ends with the segment")
+    }
+
+    @Test
+    fun aFollowedSegmentIsReadOnlyAsFarAsItIsSurelyWritten() = runTest {
+        val footage = repository()
+        val writer = footage.record(camera, start)
+        writer.add(frame(0))
+        // Too big for the file's buffer, so part of it reaches the disk before it's flushed.
+        writer.add(FootageItem.Video(500.milliseconds, VideoFrame(listOf(ByteArray(20_000)), 45_000, isKeyframe = false)))
+        assertTrue(root.walk().first { it.isFile }.length() > 8_192, "part of it is on disk")
+        val read = mutableListOf<FootageItem>()
+        val reading = launch { footage.read(footage.observeSegments().first().single(), follow = true).collect { read += it } }
+        runCurrent()
+        assertEquals(listOf(0), read.map { it.at.inWholeMilliseconds.toInt() })
+
+        writer.close()
+        runCurrent()
+        assertEquals(listOf(0, 500), read.map { it.at.inWholeMilliseconds.toInt() })
+        assertEquals(20_000, (read.last() as FootageItem.Video).frame.nals.single().size, "given whole")
+        assertTrue(reading.isCompleted)
+    }
+
+    @Test
+    fun aDamagedFollowedSegmentEndsRatherThanWaitingForMore() = runTest {
+        val footage = repository()
+        val writer = footage.record(camera, start)
+        writer.add(frame(0))
+        // The first piece's length, past its kind and time.
+        RandomAccessFile(root.walk().first { it.isFile }, "rw").use { it.seek(FootageFile.HEADER_BYTES + 5); it.writeInt(Int.MAX_VALUE) }
+        val reading = async { runCatching { footage.read(footage.observeSegments().first().single(), follow = true).toList() } }
+        runCurrent()
+        assertTrue(reading.isCompleted, "doesn't wait")
+        assertIs<IOException>(reading.await().exceptionOrNull())
+        writer.close()
     }
 
     @Test
