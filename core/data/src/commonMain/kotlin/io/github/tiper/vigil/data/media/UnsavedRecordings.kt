@@ -71,7 +71,7 @@ internal class UnsavedRecordings(
         return Draft("${Clock.System.now().toEpochMilliseconds()}-${Random.nextLong().toULong()}")
     }
 
-    fun freeSpace(): Long = library.freeSpace(root.toString())
+    override suspend fun freeSpace(): Long = withContext(io) { library.freeSpace(root.toString()) }
 
     /** Finds what earlier runs kept, once, and deletes what's left of recordings they died in the middle of. */
     private suspend fun load() = withContext(io) {
@@ -158,25 +158,36 @@ internal class UnsavedRecordings(
         val samples: Scratch = library.createScratch(file(id, SAMPLES))
 
         /**
-         * Saves it as a video called [name], once [samples] is complete and with the header [writeHeader] gives.
+         * Saves it as a video called [name], once [samples] is complete and with the header [writeHeader] gives, which may be asked for twice.
          *
          * @throws RecordingKeptException if it couldn't be but is kept, for [retry].
          */
         suspend fun save(name: String, writeHeader: (RawSink) -> Unit): SavedMedia {
-            // Without waiting for others to be saved: from here on, it outlives Vigil.
-            val header = writeFile(root, id + PART) { out ->
-                out.buffered().run {
-                    writeInt(name.encodeToByteArray().size)
-                    writeString(name)
-                    flush()
+            try {
+                // Without waiting for others to be saved: from here on, it outlives Vigil.
+                val header = writeFile(root, id + PART) { out ->
+                    out.buffered().run {
+                        writeInt(name.encodeToByteArray().size)
+                        writeString(name)
+                        flush()
+                    }
+                    writeHeader(out)
                 }
-                writeHeader(out)
+                moveOver(header, file(id, HEADER))
+            } catch (e: Exception) {
+                // No room to keep it here, say, but there may be where videos go.
+                catching { SystemFileSystem.delete(file(id, PART), mustExist = false) }
+                return try {
+                    SavedMedia(name, library.saveVideo(name, MOVIE) { out -> writeHeader(out); samples.source().use(out::append) })
+                } catch (saving: Exception) {
+                    saving.addSuppressed(e)
+                    throw saving
+                }
             }
-            moveOver(header, file(id, HEADER))
             return saving.withLock {
                 catching { save(id, again = false) }.getOrElse {
                     kept.update { all -> all + (id to size(id)) }
-                    throw RecordingKeptException(it)
+                    throw RecordingKeptException(name, it)
                 }
             }
         }

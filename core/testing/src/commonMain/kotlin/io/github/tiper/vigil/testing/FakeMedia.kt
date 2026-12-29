@@ -118,6 +118,7 @@ class FakeFootage(
 class FakeUnsavedRecordings(bytes: Long = 0) : UnsavedRecordingRepository {
     val bytes = MutableStateFlow(bytes)
     override fun observeSize(): Flow<Long> = bytes
+    override suspend fun freeSpace() = Long.MAX_VALUE
     override suspend fun retry() = UnsavedRecordingRepository.Retried()
     override suspend fun deleteAll() {
         bytes.value = 0

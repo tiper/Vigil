@@ -111,10 +111,15 @@ internal class VideoMovWriter(
     /** Flushes buffered samples, to know whether they all fitted before anything is saved. */
     fun flush() = mdat.flush()
 
-    /** Writes the movie's header to [out], for the samples to follow. Call it once. */
+    private var ended = false
+
+    /** Writes the movie's header to [out], for the samples to follow: as often as it takes to get one saved. */
     fun finish(out: RawSink) {
-        mdat.close()
-        endFrame()
+        if (!ended) {
+            mdat.close()
+            endFrame()
+            ended = true
+        }
         writeHeader(out, mdatSize, ::moov)
     }
 

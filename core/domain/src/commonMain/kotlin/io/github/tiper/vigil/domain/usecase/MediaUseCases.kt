@@ -18,12 +18,14 @@ import io.github.tiper.vigil.domain.repository.CameraFeedRepository
 import io.github.tiper.vigil.domain.repository.CameraControlsRepository
 import io.github.tiper.vigil.domain.repository.CameraSpeakerRepository
 import io.github.tiper.vigil.domain.repository.MediaRepository
+import io.github.tiper.vigil.domain.repository.MotionEventRepository
 import io.github.tiper.vigil.domain.repository.RecordingKeptException
 import io.github.tiper.vigil.domain.repository.UnsavedRecordingRepository
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.takeWhile
@@ -144,10 +146,16 @@ class RecordCameraUseCase(
 
 /** Tries again to save the recordings that couldn't be, and reports how it went through [RecordingResults]. */
 @Inject
-class RetryUnsavedRecordingsUseCase(private val unsaved: UnsavedRecordingRepository, private val results: RecordingResults) {
+class RetryUnsavedRecordingsUseCase(
+    private val unsaved: UnsavedRecordingRepository,
+    private val events: MotionEventRepository,
+    private val results: RecordingResults,
+) {
     suspend operator fun invoke() {
         val retried = catching { unsaved.retry() }.getOrElse { return }
-        retried.saved.forEach { results.report(RecordingResult.Saved(it)) }
+        // An event's video plays from its event: after a day of a full disk there could be hundreds to announce.
+        val clips = catching { events.observeEvents().first().mapNotNullTo(HashSet()) { it.clip } }.getOrDefault(emptySet())
+        retried.saved.filterNot { it.fileName in clips }.forEach { results.report(RecordingResult.Saved(it)) }
         if (retried.lost > 0) results.report(RecordingResult.Failed)
         if (retried.kept > 0) results.report(RecordingResult.Kept)
     }

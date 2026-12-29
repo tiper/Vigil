@@ -11,6 +11,7 @@ import kotlinx.io.Buffer
 import kotlinx.io.RawSink
 import kotlinx.io.readByteArray
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
@@ -124,6 +125,21 @@ class MediaWritersTest {
         timestamp,
         isKeyframe,
     )
+
+    @Test
+    fun aMovieHeaderCanBeWrittenAgain() {
+        val jpegs = MjpegMovWriter(Buffer(), PictureOrientation())
+        jpegs.addFrame(jpeg(640, 360), 0.milliseconds)
+        jpegs.addFrame(jpeg(640, 360), 100.milliseconds)
+        val video = VideoMovWriter(Buffer(), PictureOrientation())
+        video.addVideo(videoFrame(0, isKeyframe = true))
+        video.addSound(AudioChunk(AudioFormat.Opus(2), byteArrayOf(0x78, 1)))
+        video.addVideo(videoFrame(3_600, isKeyframe = false))
+        for (finish in listOf(jpegs::finish, video::finish)) {
+            val first = Buffer().also(finish).readByteArray()
+            assertContentEquals(first, Buffer().also(finish).readByteArray())
+        }
+    }
 
     @Test
     fun aVideoMovieKeepsOpusPacketsAsLongAsTheyAre() {
