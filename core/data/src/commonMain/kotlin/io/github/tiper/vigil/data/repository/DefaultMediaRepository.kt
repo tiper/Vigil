@@ -81,7 +81,7 @@ internal class DefaultMediaRepository(
             writer.addVideo(frame).also { checkSpace() }
         }
 
-        private fun checkSpace() {
+        private suspend fun checkSpace() {
             if (written++ % SPACE_CHECK_FRAMES != 0) return
             isFull = library.freeSpace() < scratch.size + SPACE_MARGIN || unsaved.freeSpace() < SPACE_MARGIN
         }
