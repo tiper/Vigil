@@ -95,6 +95,41 @@ class FootageRecorderTest {
     }
 
     @Test
+    fun theNextSegmentHasItsFirstKeyframeBeforeTheLastOneIsFinished() = runTest {
+        recorder(RecordingMode.Always)
+        (1..122).forEach { send(it) }
+        val next = epoch + 122.seconds
+        assertEquals(listOf("starts" to next, "first piece" to next, "finished" to epoch + 2.seconds), footage.events.takeLast(3))
+        assertEquals((2..122).toList(), footage.seconds(), "nothing lost or doubled")
+    }
+
+    @Test
+    fun theLastSegmentIsFinishedEvenWhenTheNextCannotBeWritten() = runTest {
+        recorder(RecordingMode.Always)
+        (1..121).forEach { send(it) }
+        footage.full = true
+        send(122)
+        assertEquals(listOf(true, true), footage.tapes.map { it.closed })
+    }
+
+    @Test
+    fun onANearlyFullDeviceTheSegmentEndingMakesRoomForTheNext() = runTest {
+        recorder(RecordingMode.Always)
+        (1..121).forEach { send(it) }
+        val ending = FootageSegment(camera.id, epoch + 2.seconds, 119.seconds, 200_000_000)
+        footage.segments.value = listOf(ending)
+        footage.open = ending
+        footage.free = 400_000_000
+        send(122)
+        assertEquals(listOf(ending), footage.deleted)
+        assertEquals(epoch + 122.seconds, footage.tapes.last().start, "recording goes on")
+        assertEquals(listOf(Duration.ZERO), footage.tapes.last().items.map { it.at }, "from the keyframe it was cut at")
+        val next = epoch + 122.seconds
+        assertEquals(listOf("finished" to epoch + 2.seconds, "starts" to next, "first piece" to next), footage.events.takeLast(3))
+        assertEquals(1, footage.events.count { it == "finished" to epoch + 2.seconds }, "finished once")
+    }
+
+    @Test
     fun aCameraThatStopsSendingKeyframesStillEndsItsSegment() = runTest {
         recorder(RecordingMode.Always)
         send(0)
@@ -342,21 +377,31 @@ class FootageRecorderTest {
         assertFalse(deletes(FootageRetention(maxGigabytes = 5)), "more room than now")
     }
 
-    private class Tape(val start: Instant) : FootageWriter {
+    private class Tape(val start: Instant, private val footage: FakeFootage) : FootageWriter {
         val items = mutableListOf<FootageItem>()
         var closed = false
 
         override suspend fun add(item: FootageItem) {
+            check(!footage.full) { "No room" }
+            if (items.isEmpty()) footage.events += "first piece" to start
             items += item
         }
 
         override suspend fun close() {
             closed = true
+            footage.events += "finished" to start
+            if (footage.open?.start == start) footage.open = null
         }
     }
 
     private class FakeFootage : FootageRepository {
         val tapes = mutableListOf<Tape>()
+
+        /** What happened to each tape, by when it starts, in order. */
+        val events = mutableListOf<Pair<String, Instant>>()
+
+        /** Writing fails, as on a full disk. */
+        var full = false
         val segments = MutableStateFlow<List<FootageSegment>>(emptyList())
         val deleted = mutableListOf<FootageSegment>()
         var free = Long.MAX_VALUE
@@ -370,7 +415,10 @@ class FootageRecorderTest {
         override val isSupported = true
         override val background = BackgroundRecording.WhileRunning
         override fun observeSegments(): Flow<List<FootageSegment>> = segments
-        override suspend fun record(cameraId: CameraId, start: Instant): FootageWriter = Tape(start).also { tapes += it }
+        override suspend fun record(cameraId: CameraId, start: Instant): FootageWriter = Tape(start, this).also {
+            tapes += it
+            events += "starts" to start
+        }
         override fun read(segment: FootageSegment, from: Duration, follow: Boolean): Flow<FootageItem> = emptyFlow()
         override suspend fun delete(segments: List<FootageSegment>) {
             val gone = segments - setOfNotNull(stuck, open)

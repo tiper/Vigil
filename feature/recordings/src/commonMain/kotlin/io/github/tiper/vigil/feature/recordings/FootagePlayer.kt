@@ -37,6 +37,8 @@ internal data class Playback(
  * them, until there's no more.
  *
  * @param timeline the footage as it is now, which grows and loses its oldest while this plays.
+ * @param latest the footage as it is on disk, asked for what comes next as each segment ends: [timeline] may not have
+ *   caught up yet with one that has only just begun.
  * @param onPosition told the moment each picture is from, as it's played; still, told [Playback.from] once reading got that far.
  * @param onSound given the sound that goes with the picture, at normal speed.
  * @param onEnd told when playing ran out of footage.
@@ -47,6 +49,7 @@ internal fun playFootage(
     playback: Playback,
     timeline: () -> FootageTimeline,
     read: (FootageSegment, Duration) -> Flow<FootageItem>,
+    latest: suspend () -> FootageTimeline = { timeline() },
     onPosition: (Instant) -> Unit,
     onSound: (AudioChunk) -> Unit = {},
     onEnd: () -> Unit = {},
@@ -89,7 +92,7 @@ internal fun playFootage(
             awaitCancellation()
         }
         entering = false
-        segment = timeline().segments.firstOrNull { it.start > playing.start }
+        segment = latest().segments.firstOrNull { it.start > playing.start }
     }
     if (playback.playing) onEnd()
     awaitCancellation()
