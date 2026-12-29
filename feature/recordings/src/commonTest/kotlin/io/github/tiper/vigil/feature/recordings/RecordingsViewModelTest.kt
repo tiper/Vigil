@@ -42,10 +42,12 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeoutOrNull
@@ -115,6 +117,17 @@ class RecordingsViewModelTest {
 
         footage.items = flowOf(FootageItem.Picture(10.seconds, ByteArray(1)))
         recordings.seek(at(10))
+        assertFalse(recordings.isUnreadable.value)
+    }
+
+    @Test
+    fun deleteAllTakesAwayThatAMomentCannotBeRead() = runTest {
+        footage.items = flow { error("Can't open the file") }
+        val recordings = recordings()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { recordings.picture.collect {} }
+        assertTrue(recordings.isUnreadable.value)
+
+        recordings.deleteAll()
         assertFalse(recordings.isUnreadable.value)
     }
 
@@ -315,6 +328,44 @@ class RecordingsViewModelTest {
     }
 
     @Test
+    fun scrubbingBackToWherePlayingStartedBeforeThePictureCatchesUpGoesOnPlaying() = runTest {
+        footage.items = flow {
+            emit(FootageItem.Picture(17.seconds, ByteArray(1)))
+            delay(10.milliseconds)
+            emit(FootageItem.Picture(18.seconds, ByteArray(1)))
+            awaitCancellation()
+        }
+        val recordings = recordings(openAt = at(20))
+        // Behind, as a picture read on another thread is: it only sees where playback has ended up.
+        backgroundScope.launch(StandardTestDispatcher(testScheduler)) { recordings.picture.collect {} }
+        runCurrent()
+
+        recordings.scrub(at(17))
+        recordings.endScrub()
+        advanceTimeBy(20.milliseconds)
+        assertEquals(at(18), recordings.position.value)
+    }
+
+    @Test
+    fun seekingBackToWherePlayingStartedPlaysFromThereAgain() = runTest {
+        footage.items = flow {
+            emit(FootageItem.Picture(17.seconds, ByteArray(1)))
+            delay(10.milliseconds)
+            emit(FootageItem.Picture(18.seconds, ByteArray(1)))
+            awaitCancellation()
+        }
+        val recordings = recordings(openAt = at(20))
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { recordings.picture.collect {} }
+        advanceTimeBy(20.milliseconds)
+        assertEquals(at(18), recordings.position.value)
+
+        recordings.seek(at(17))
+        advanceTimeBy(20.milliseconds)
+        assertEquals(listOf(17.seconds, 17.seconds), footage.reads)
+        assertEquals(at(18), recordings.position.value)
+    }
+
+    @Test
     fun comingBackGoesOnFromWhereItHadGotTo() = runTest {
         footage.items = flow {
             emit(FootageItem.Picture(30.seconds, ByteArray(1)))
@@ -410,6 +461,21 @@ class RecordingsViewModelTest {
         recordings.deleteAll()
         assertNull(recordings.position.value)
         assertEquals(emptyList(), footage.segments.value)
+    }
+
+    @Test
+    fun whatWasPlayingDoesNotMoveOnAfterDeleteAll() = runTest {
+        footage.items = flow {
+            emit(FootageItem.Picture(17.seconds, ByteArray(1)))
+            delay(10.milliseconds)
+            emit(FootageItem.Picture(18.seconds, ByteArray(1)))
+            awaitCancellation()
+        }
+        val recordings = recordings(openAt = at(20))
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { recordings.picture.collect {} }
+        recordings.deleteAll()
+        advanceTimeBy(20.milliseconds)
+        assertNull(recordings.position.value)
     }
 
     @Test

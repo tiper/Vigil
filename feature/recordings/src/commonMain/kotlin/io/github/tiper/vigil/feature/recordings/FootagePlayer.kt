@@ -21,7 +21,13 @@ import kotlinx.coroutines.flow.takeWhile
 
 /** What to show of a camera's footage: the picture at [from], or everything from there on, [speed] times as fast as it happened. */
 @OptIn(ExperimentalTime::class)
-internal data class Playback(val from: Instant, val playing: Boolean, val speed: Int = 1)
+internal data class Playback(
+    val from: Instant,
+    val playing: Boolean,
+    val speed: Int = 1,
+    /** Tells one asked for apart from another asked for alike, which would otherwise pass for it and leave its player on. */
+    val id: Long = 0,
+)
 
 /**
  * Plays footage as a live picture is played, so the same views show both.
