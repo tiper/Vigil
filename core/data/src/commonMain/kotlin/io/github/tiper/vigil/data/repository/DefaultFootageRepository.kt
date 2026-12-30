@@ -243,7 +243,7 @@ internal class DefaultFootageRepository(
         /** Where playing can start, noted as pieces are written; guarded by [lock]. */
         private val starts = ArrayList<FootageFile.Start>()
 
-        /** How much of the file is surely on disk, or `null` once it's finished. */
+        /** How much of the file is surely on disk, or `null` once it's finished. While anything collects it, every piece is flushed, so only a reader waiting for more should. */
         val flushed = MutableStateFlow<Long?>(FootageFile.HEADER_BYTES)
 
         /** The starts in what's on disk so far. Called under [lock]. */
@@ -262,9 +262,13 @@ internal class DefaultFootageRepository(
             // The time as the file keeps it, so a start reads the same here as from a scan.
             if (clean) lock.withLock { starts += FootageFile.Start(item.at.inWholeMilliseconds.coerceIn(0, Int.MAX_VALUE.toLong()).milliseconds, offset) }
             // Whole pieces only, so what's on disk always plays to its end.
-            if (pieces == 1 || last - published >= PUBLISH_EVERY) {
+            val due = pieces == 1 || last - published >= PUBLISH_EVERY
+            // Whoever waits for more is playing what's being recorded as it comes, and holding pieces back makes the picture stop and jump.
+            if (due || flushed.subscriptionCount.value > 0) {
                 sink.flush()
                 lock.withLock { flushed.value = bytes }
+            }
+            if (due) {
                 published = last
                 publish(segment)
             }

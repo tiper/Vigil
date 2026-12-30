@@ -54,10 +54,10 @@ class FollowedFootageTest {
         assertEquals(listOf(0), read)
         assertTrue(reading.isActive, "waits for more")
 
-        // Flushed once a second has gone by, twice: 2 500 isn't on disk until it's finished.
+        // Flushed as they come, since it's being waited for.
         listOf(500, 1_000, 1_500, 2_000, 2_500).forEach { writer.add(frame(it)) }
         runCurrent()
-        assertEquals(listOf(0, 500, 1_000, 1_500, 2_000), read)
+        assertEquals(listOf(0, 500, 1_000, 1_500, 2_000, 2_500), read)
         assertTrue(reading.isActive)
 
         writer.close()

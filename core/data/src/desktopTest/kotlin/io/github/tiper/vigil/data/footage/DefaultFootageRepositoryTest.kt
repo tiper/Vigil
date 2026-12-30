@@ -30,6 +30,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
@@ -165,16 +166,38 @@ class DefaultFootageRepositoryTest {
         assertEquals(listOf(0), read)
         assertTrue(reading.isActive, "waits for more")
 
-        // Flushed once a second has gone by: 1 500 isn't on disk until it's finished.
         listOf(500, 1_000, 1_500).forEach { writer.add(frame(it)) }
         runCurrent()
-        assertEquals(listOf(0, 500, 1_000), read)
+        assertEquals(listOf(0, 500, 1_000, 1_500), read)
         assertTrue(reading.isActive)
 
         writer.close()
         runCurrent()
         assertEquals(listOf(0, 500, 1_000, 1_500), read)
         assertTrue(reading.isCompleted, "ends with the segment")
+    }
+
+    @Test
+    fun aFollowedSegmentGivesEachPieceAsItIsWritten() = runTest {
+        val footage = repository()
+        val writer = footage.record(camera, start)
+        writer.add(frame(0))
+        val readAt = mutableListOf<Pair<Int, Long>>()
+        val reading = launch {
+            footage.read(footage.observeSegments().first().single(), follow = true).collect { readAt += it.at.inWholeMilliseconds.toInt() to currentTime }
+        }
+        runCurrent()
+        // As a camera sends them, well within the second between flushes.
+        for (at in 100..500 step 100) {
+            delay(100)
+            writer.add(frame(at))
+            runCurrent()
+        }
+
+        assertEquals((0..500 step 100).map { it to it.toLong() }, readAt, "none held back")
+        writer.close()
+        runCurrent()
+        assertTrue(reading.isCompleted)
     }
 
     @Test
