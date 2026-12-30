@@ -5,6 +5,7 @@ import io.github.tiper.vigil.data.media.MediaLibrary
 import io.github.tiper.vigil.data.repository.DefaultFootageRepository
 import io.github.tiper.vigil.domain.model.CameraId
 import io.github.tiper.vigil.domain.model.FootageItem
+import io.github.tiper.vigil.domain.model.FootageSegment
 import io.github.tiper.vigil.domain.model.MediaLocation
 import io.github.tiper.vigil.domain.usecase.ObserveFootageUseCase
 import io.github.tiper.vigil.video.VideoFrame
@@ -306,6 +307,21 @@ class DefaultFootageRepositoryTest {
     }
 
     @Test
+    fun aSegmentWhoseFileWasRemovedWhileItRecordedIsNoLongerListedOnceItIsClosed() = runTest {
+        assumeFalse("Windows doesn't delete an open file", System.getProperty("os.name").startsWith("Windows"))
+        val footage = repository()
+        val writer = footage.record(camera, start)
+        writer.add(frame(0))
+        writer.add(frame(1_500))
+        assertTrue(root.walk().single { it.isFile }.delete(), "removed by something outside Vigil")
+
+        writer.close()
+
+        assertEquals(emptyList(), footage.observeSegments().first())
+        assertEquals(emptyList(), files())
+    }
+
+    @Test
     fun aFileThatIsGoneThoughNobodyDeletedItHereFailsToRead() = runTest {
         val footage = repository()
         footage.record(camera, start).apply { add(frame(0)); close() }
@@ -429,6 +445,16 @@ class DefaultFootageRepositoryTest {
         stuck.resolve("in use").delete()
         footage.deleteAll(camera)
         assertEquals(emptyList(), footage.observeSegments().first())
+    }
+
+    @Test
+    fun aRecordingThatCannotStartLeavesNothingToRead() = runTest {
+        val footage = repository()
+        // A folder where the segment's file should go, so it can't be opened.
+        assertTrue(root.resolve("footage/${DefaultFootageRepository.folder(camera)}/1800000000000.part").mkdirs())
+        assertFailsWith<IOException> { footage.record(camera, start) }
+
+        assertEquals(emptyList(), footage.read(FootageSegment(camera, start, 0.milliseconds, 0)).toList(), "nothing kept of it")
     }
 
     @Test
