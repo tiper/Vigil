@@ -213,6 +213,34 @@ class FootagePlayerTest {
     }
 
     @Test
+    fun fastSoundLateOnlyByItsPicturesClockAndAHiccupIsNotHeard() = runTest {
+        val heard = mutableListOf<AudioChunk>()
+        backgroundScope.launch {
+            playFootage(
+                Playback(epoch, playing = true, speed = 2),
+                timeline = { FootageTimeline(listOf(segment(0, 10))) },
+                // All of it written already. The picture's clock runs just short of the most it may drift ahead of when
+                // its frames came, which holds the sound after it back half that at 2×; reading it then takes a moment.
+                read = { _, _ ->
+                    flow {
+                        // The moment played from is shown at once; pace starts with what comes after it.
+                        emit(FootageItem.Video(Duration.ZERO, VideoFrame(emptyList(), 0, isKeyframe = true)))
+                        emit(FootageItem.Video(100.milliseconds, VideoFrame(emptyList(), 100 * 90L, isKeyframe = false)))
+                        emit(FootageItem.Video(1_100.milliseconds, VideoFrame(emptyList(), 1_599 * 90L, isKeyframe = false)))
+                        delay(20.milliseconds)
+                        emit(FootageItem.Sound(1_100.milliseconds, AudioChunk(AudioFormat.Pcm16(8_000, 1), ByteArray(2))))
+                    }
+                },
+                onPosition = {},
+                onSound = { heard += it },
+                clock = testScheduler.timeSource,
+            ).collect {}
+        }
+        advanceTimeBy(5.seconds)
+        assertEquals(emptyList(), heard)
+    }
+
+    @Test
     fun pastTheEndThereIsNothingToShow() = runTest {
         val played = play(from = 500, playing = true)
         assertEquals(emptyList(), played.seconds)
