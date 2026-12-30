@@ -26,8 +26,11 @@ interface FootageRepository {
      */
     fun observeSegments(): Flow<List<FootageSegment>>
 
-    /** Looks again for footage that couldn't be looked up before, and fails if [cameraId]'s, or all of it, still can't be, so [observeSegments] may be missing it. */
-    suspend fun lookAgain(cameraId: CameraId) = Unit
+    /**
+     * Looks again for footage that couldn't be looked up before, and fails if [cameraId]'s, or all of it, still can't be, so
+     * [observeSegments] may be missing it. Without [cameraId], fails if any camera's still can't be.
+     */
+    suspend fun lookAgain(cameraId: CameraId? = null) = Unit
 
     /** Starts a segment of [cameraId] at [start]. */
     suspend fun record(cameraId: CameraId, start: Instant): FootageWriter
@@ -46,7 +49,7 @@ interface FootageRepository {
     /** Deletes [segments], except any still being recorded. Fails if any can't be deleted, once the others are; those stay listed. */
     suspend fun delete(segments: List<FootageSegment>)
 
-    /** Deletes everything kept of [cameraId], except a segment still being recorded. */
+    /** Deletes everything kept of [cameraId], except a segment still being recorded. Fails if some of it can't be looked up, once the rest is deleted. */
     suspend fun deleteAll(cameraId: CameraId)
 
     /** Bytes free where footage is kept. */

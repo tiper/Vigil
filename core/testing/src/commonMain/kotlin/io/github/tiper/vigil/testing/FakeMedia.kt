@@ -85,7 +85,8 @@ class FakeFootage(
     val unreadableCameras = mutableSetOf<CameraId>()
 
     override fun observeSegments(): Flow<List<FootageSegment>> = segments.onStart { if (unreadable) error("Can't list the folder") }
-    override suspend fun lookAgain(cameraId: CameraId) = check(cameraId !in unreadableCameras) { "Can't list the camera's folder" }
+    override suspend fun lookAgain(cameraId: CameraId?) =
+        check(if (cameraId == null) unreadableCameras.isEmpty() else cameraId !in unreadableCameras) { "Can't list the camera's folder" }
     override suspend fun record(cameraId: CameraId, start: Instant): FootageWriter = error("Not used")
     /** What each [read] gives. */
     var items: Flow<FootageItem> = emptyFlow()

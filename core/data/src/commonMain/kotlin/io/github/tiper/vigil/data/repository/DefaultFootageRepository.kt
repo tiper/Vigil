@@ -173,12 +173,14 @@ internal class DefaultFootageRepository(
     }
 
     override suspend fun deleteAll(cameraId: CameraId) {
-        load()
+        // What can be listed again is deleted too; what still can't fails it below, unless its folder goes.
+        catching { lookAgain(cameraId) }
         delete(segments.value.filter { it.cameraId == cameraId })
         withContext(io) {
             // Only once it's empty, and under the lock: record() makes the folder and opens its file in it under the lock too.
             lock.withLock { runCatching { SystemFileSystem.delete(Path(root, folder(cameraId)), mustExist = false) } }
         }
+        lookAgain(cameraId)
     }
 
     override suspend fun freeSpace(): Long = withContext(io) { library.freeSpace(root.toString()) }
@@ -201,7 +203,7 @@ internal class DefaultFootageRepository(
         }
     }
 
-    override suspend fun lookAgain(cameraId: CameraId) {
+    override suspend fun lookAgain(cameraId: CameraId?) {
         load()
         withContext(io) {
             lock.withLock {
@@ -209,8 +211,12 @@ internal class DefaultFootageRepository(
                 val found = ArrayList<FootageSegment>()
                 unlisted.keys.toList().forEach { find(it, found) }
                 if (found.isNotEmpty()) segments.update { (it + found).sortedBy(FootageSegment::start) }
-                val folder = Path(root, folder(cameraId))
-                (unlisted[root] ?: unlisted[folder])?.let { throw IOException("Can't list ${if (root in unlisted) root else folder}", it) }
+                val folder = when {
+                    root in unlisted -> root
+                    cameraId == null -> unlisted.keys.firstOrNull()
+                    else -> Path(root, folder(cameraId)).takeIf { it in unlisted }
+                }
+                folder?.let { throw IOException("Can't list $it", unlisted[it]) }
             }
         }
     }

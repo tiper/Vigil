@@ -8,6 +8,8 @@ import io.github.tiper.vigil.domain.model.FootageItem
 import io.github.tiper.vigil.domain.model.FootageSegment
 import io.github.tiper.vigil.domain.model.MediaLocation
 import io.github.tiper.vigil.domain.repository.FootageWriter
+import io.github.tiper.vigil.domain.repository.UnsavedRecordingRepository
+import io.github.tiper.vigil.domain.usecase.DeleteFootageUseCase
 import io.github.tiper.vigil.domain.usecase.ObserveFootageUseCase
 import io.github.tiper.vigil.video.VideoFrame
 import java.io.File
@@ -29,6 +31,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
@@ -356,6 +359,37 @@ class DefaultFootageRepositoryTest {
     }
 
     @Test
+    fun deletingACameraWhoseFootageCannotBeReadFailsAndDeletesItOnceItCan() = runTest {
+        repository().record(camera, start).apply { add(frame(0)) }.close()
+        val footage = root.resolve("footage")
+        // Both the folder of all footage and the camera's own.
+        for (folder in listOf(footage, footage.listFiles()!!.single())) {
+            val repository = repository()
+            unreadable(folder) { assertFailsWith<IOException>("$folder") { repository.deleteAll(camera) } }
+            assertEquals(1, files().size)
+            repository.deleteAll(camera)
+            assertEquals(emptyList(), files())
+            repository.record(camera, start).apply { add(frame(0)) }.close()
+        }
+    }
+
+    @Test
+    fun deletingAllFootageWhileACameraFolderCannotBeReadDeletesTheOthersAndFails() = runTest {
+        val porch = CameraId("porch")
+        repository().record(camera, start).apply { add(frame(0)) }.close()
+        repository().record(porch, start).apply { add(frame(0)) }.close()
+        val footage = repository()
+        val delete = DeleteFootageUseCase(footage, NoUnsaved)
+        unreadable(root.resolve("footage/${DefaultFootageRepository.folder(camera)}")) {
+            assertFailsWith<IOException> { delete.all() }
+        }
+        // The porch's is deleted all the same, and the door's once its folder can be read.
+        assertEquals(DefaultFootageRepository.folder(camera), root.walk().single { it.isFile }.parentFile.name)
+        delete.all()
+        assertEquals(emptyList(), files())
+    }
+
+    @Test
     fun allFootageIsLookedForAgainOnceItsFolderCanBeReadWhileACameraRecords() = runTest {
         repository().record(camera, start).apply { add(frame(0)) }.close()
         val footage = repository()
@@ -554,5 +588,12 @@ class DefaultFootageRepositoryTest {
         override fun deleteVideo(fileName: String) = Unit
         override fun findVideo(fileName: String, bytes: Long) = null
         override fun freeSpace() = Long.MAX_VALUE
+    }
+
+    private object NoUnsaved : UnsavedRecordingRepository {
+        override fun observeSize() = flowOf(0L)
+        override suspend fun freeSpace() = Long.MAX_VALUE
+        override suspend fun retry() = UnsavedRecordingRepository.Retried()
+        override suspend fun deleteAll() = Unit
     }
 }

@@ -91,6 +91,13 @@ class SettingsViewModelTest {
         assertEquals(1, viewModel.state.first { it.footage?.bytes != null }.footage?.bytes)
     }
 
+    @Test
+    fun recordingsThatCannotBeLookedUpAreSaidNotDeletedAndHoldUpNoOthers() = runTest {
+        footage.unreadableCameras += CameraId("b")
+        assertFalse(viewModel.deleteFootage())
+        assertEquals(0, viewModel.state.first { it.footage?.bytes != null }.footage?.bytes)
+    }
+
     private fun importing(failure: Exception) = settingsViewModel(
         cameras, settings, footage, unsaved,
         backup = object : CameraBackupRepository by NoBackup {
