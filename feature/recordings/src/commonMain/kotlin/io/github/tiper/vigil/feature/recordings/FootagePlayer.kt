@@ -40,7 +40,8 @@ internal data class Playback(
  * @param latest the footage as it is on disk, asked for what comes next as each segment ends: [timeline] may not have
  *   caught up yet with one that has only just begun.
  * @param onPosition told the moment each picture is from, as it's played; still, told [Playback.from] once reading got that far.
- * @param onSound given the sound that goes with the picture, at normal speed.
+ * @param onSound given the sound that goes with the picture, at normal speed, or faster once playing has caught up with a
+ *   recording still being made, which then plays at the pace it's made.
  * @param onEnd told when playing ran out of footage.
  * @param onUnreadable told why a segment, or the rest of it, couldn't be read. Playing goes on with the next one.
  */
@@ -78,9 +79,9 @@ internal fun playFootage(
             } else if (!playback.playing) {
                 more = false
             } else {
-                pace.wait(item, playing.start + item.at)
+                val late = pace.wait(item, playing.start + item.at)
                 when (item) {
-                    is FootageItem.Sound -> if (playback.speed == 1) onSound(item.chunk)
+                    is FootageItem.Sound -> if (playback.speed == 1 || late > CAUGHT_UP_LATE) onSound(item.chunk)
                     else -> item.picture()?.let { emit(it) }
                 }
                 onPosition(playing.start + item.at)
@@ -97,6 +98,12 @@ internal fun playFootage(
     if (playback.playing) onEnd()
     awaitCancellation()
 }
+
+/**
+ * How late sound must come, playing faster than normal, to be heard: it has caught up with a recording still being made.
+ * Less could be no more than a sound's time and its picture's disagreeing, or the wait overshooting.
+ */
+private val CAUGHT_UP_LATE = 250.milliseconds
 
 private fun FootageItem.picture(): CameraFeed? = when (this) {
     is FootageItem.Video -> CameraFeed.Video(frame)
@@ -115,8 +122,12 @@ private class Pace(private val speed: Int, private val clock: TimeSource) {
     private var videoAt = Instant.DISTANT_PAST
     private var videoClock = Long.MIN_VALUE
 
-    /** @param at when [item] happened. */
-    suspend fun wait(item: FootageItem, at: Instant) {
+    /**
+     * @param at when [item] happened.
+     * @return how late [item] came. Faster than normal, coming later and later means playing has caught up with what's
+     *   being written, and goes at the pace it's written.
+     */
+    suspend fun wait(item: FootageItem, at: Instant): Duration {
         val time = time(item, at)
         val mark = started
         val due = if (mark == null) Duration.ZERO else (time - first) / speed - mark.elapsedNow()
@@ -127,6 +138,7 @@ private class Pace(private val speed: Int, private val clock: TimeSource) {
         } else if (due > Duration.ZERO) {
             delay(due)
         }
+        return -due
     }
 
     private fun time(item: FootageItem, at: Instant): Instant {
