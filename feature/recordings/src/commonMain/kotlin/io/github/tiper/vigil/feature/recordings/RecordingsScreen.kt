@@ -38,6 +38,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -443,8 +444,7 @@ private fun Transport(viewModel: RecordingsViewModel, state: RecordingsUiState, 
         TransportButton(VigilIcons.SkipNext, Res.string.next_event, enabled = hasNext) {
             viewModel.toEvent(next = true)
         }
-        // Caught up with a recording that's still being made, playing goes as fast as it's made and no faster: saying
-        // otherwise would mislead. The speed chosen comes back once playing is moved back from there.
+        // Saying 2× or 4× there would mislead: playing can go no faster than the recording is made.
         val caughtUp by remember(viewModel, state.timeline, state.playing) { derivedStateOf { viewModel.isCaughtUp(position.value) } }
         val speed = if (caughtUp) stringResource(Res.string.speed_caught_up) else stringResource(Res.string.speed, state.speed)
         TextButton(
@@ -452,7 +452,8 @@ private fun Transport(viewModel: RecordingsViewModel, state: RecordingsUiState, 
             enabled = !caughtUp,
             colors = ButtonDefaults.textButtonColors(
                 contentColor = LocalContentColor.current,
-                disabledContentColor = LocalContentColor.current.copy(alpha = DISABLED_ALPHA),
+                // Dimmed like the icon buttons beside it.
+                disabledContentColor = IconButtonDefaults.iconButtonColors().disabledContentColor,
             ),
             contentPadding = PaddingValues(0.dp),
             modifier = Modifier.defaultMinSize(48.dp, 48.dp),
@@ -553,6 +554,3 @@ private val CLIPS = listOf(
 private val SKIP = 10.seconds
 private val SHORTEST_SPAN = 1.minutes
 private val LONGEST_SPAN = 24.hours
-
-/** As much as a disabled icon button is dimmed, so the speed looks like the buttons beside it. */
-private const val DISABLED_ALPHA = 0.38f

@@ -1,12 +1,12 @@
 package io.github.tiper.vigil.feature.recordings
 
+import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasAnyDescendant
-import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.test.waitUntilDoesNotExist
 import androidx.compose.ui.test.waitUntilExactlyOneExists
@@ -34,8 +34,6 @@ import java.io.ByteArrayOutputStream
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.imageio.ImageIO
 import kotlin.test.AfterTest
-import org.jetbrains.compose.resources.StringResource
-import org.jetbrains.compose.resources.getString as resource
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.time.Duration
@@ -50,6 +48,8 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.getString
 
 @OptIn(ExperimentalCoroutinesApi::class, ExperimentalTestApi::class, ExperimentalTime::class)
 class RecordingsScreenTest {
@@ -100,13 +100,13 @@ class RecordingsScreenTest {
         setContent { RecordingsScreen(door, onEditCamera = {}, onBack = {}, viewModel = viewModel) }
         repeat(2) { viewModel.cycleSpeed() }
         viewModel.toggle()
-        speed(getString(Res.string.speed, 4)).assertIsEnabled()
+        speed(text(Res.string.speed, 4)).assertIsEnabled()
 
         viewModel.seek(epoch + 60.seconds)
-        speed(getString(Res.string.speed_caught_up)).assertIsNotEnabled()
+        speed(text(Res.string.speed_caught_up)).assertIsNotEnabled()
 
         viewModel.seek(epoch + 30.seconds)
-        speed(getString(Res.string.speed, 4)).assertIsEnabled()
+        speed(text(Res.string.speed, 4)).assertIsEnabled()
     }
 
     /** The speed button, by what it says: the words differ by language. */
@@ -128,7 +128,7 @@ class RecordingsScreenTest {
         )
     }
 
-    private fun getString(resource: StringResource, vararg args: Any): String = runBlocking { resource(resource, *args) }
+    private fun text(resource: StringResource, vararg args: Any): String = runBlocking { getString(resource, *args) }
 
     private fun jpeg(): ByteArray =
         ByteArrayOutputStream().also { ImageIO.write(BufferedImage(16, 16, BufferedImage.TYPE_INT_RGB), "jpeg", it) }.toByteArray()
