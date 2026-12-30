@@ -7,6 +7,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -19,6 +20,7 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.tiper.vigil.domain.model.CameraId
@@ -95,6 +97,7 @@ internal fun Modifier.ptzKeys(zooms: Boolean, onMove: (PtzVelocity) -> Unit, onS
     val held = remember { HeldMove({ move(it) }, { stop() }) }
     // The viewer can close, or a tour move on, while a key is down.
     DisposableEffect(held) { onDispose(held::release) }
+    OnWindowUnfocused(held::release)
     return onKeyEvent { event ->
         val velocity = when {
             event.key == Key.DirectionUp -> PtzVelocity(tilt = PTZ_SPEED)
@@ -138,6 +141,17 @@ internal class HeldMove(private val onMove: (PtzVelocity) -> Unit, private val o
         held = null
         onStop()
     }
+}
+
+/**
+ * Calls [onUnfocused] when the window goes to the back, as with Cmd-Tab. A key held then is let go in
+ * another app, and on desktop the focus inside the window stays where it was, so nothing else says so.
+ */
+@Composable
+internal fun OnWindowUnfocused(onUnfocused: () -> Unit) {
+    val focused = LocalWindowInfo.current.isWindowFocused
+    val unfocused by rememberUpdatedState(onUnfocused)
+    LaunchedEffect(focused) { if (!focused) unfocused() }
 }
 
 /** +/−, Channel ± and the zoom keys zoom about the centre by the factor they pass. */
