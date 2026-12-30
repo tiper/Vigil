@@ -107,6 +107,19 @@ class CameraSyncTest {
     }
 
     @Test
+    fun aCopyIsKnownWhenALetterInItsNameHasTwoCapitalForms() = runTest {
+        repository.apply(
+            listOf(
+                record(camera(FIRST, "rtsp://192.0.2.5/live", "Straße"), "phone"),
+                record(camera(SECOND, "rtsp://192.0.2.5/live", "STRAẞE"), "desktop"),
+                record(camera(THIRD, "rtsp://192.0.2.5/live", "STRASSE"), "tablet"),
+            ),
+        )
+
+        assertEquals(listOf(FIRST), repository.observeCameras().first().map { it.id.value })
+    }
+
+    @Test
     fun differentStreamsOfOneCameraStay() = runTest {
         repository.apply(
             listOf(
@@ -246,3 +259,4 @@ class CameraSyncTest {
 
 private const val FIRST = "3f1c2a9e-7b4d-4e8a-9c61-2d5f0b8e4a17"
 private const val SECOND = "8b0e6f42-15c3-4d9a-a7e8-61f2c4b9d035"
+private const val THIRD = "c6d29a17-4e80-4b3f-9a52-0f7e1b8c3d64"
