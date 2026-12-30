@@ -79,10 +79,13 @@ internal class CameraRecords(private val json: Json) {
     /**
      * The ids of cameras that are another's copy: one camera added on two devices before they
      * synced, under two ids. Every device keeps the same one, the lowest id, so their removals
-     * never take both.
+     * never take both. A copy has the same name as well as the same stream: two sites can each
+     * have a camera on its maker's default address, and only their names tell them apart. The
+     * name's case and the spaces around it don't count, so a copy typed a little differently on
+     * each device still goes.
      */
     fun copies(cameras: List<CameraEntity>): Set<String> =
-        cameras.groupBy { it.protocol to stream(it.url) }.values
+        cameras.groupBy { Triple(it.protocol, stream(it.url), it.name.trim().lowercase()) }.values
             .flatMap { same -> same.sortedBy { it.id }.drop(1) }
             .mapTo(HashSet()) { it.id }
 

@@ -37,7 +37,8 @@ class CameraSyncTest {
     private val sync = SyncLocalDataSource(files, PlainSecretStore(files), Json, Dispatchers.Unconfined)
     private val repository = DefaultCameraRepository(cameras, sync, CameraRecords(Json))
 
-    private fun camera(id: String, url: String) = CameraEntity(id = id, name = "Garage", protocol = CameraEntity.Protocol.Rtsp, url = url)
+    private fun camera(id: String, url: String, name: String = "Garage") =
+        CameraEntity(id = id, name = name, protocol = CameraEntity.Protocol.Rtsp, url = url)
 
     private fun record(camera: CameraEntity, device: String) = SyncRecord("camera/${camera.id}", 10, device, Json.encodeToString(camera))
 
@@ -65,6 +66,32 @@ class CameraSyncTest {
         repository.apply(emptyList())
 
         assertEquals(listOf("a"), repository.observeCameras().first().map { it.id.value })
+    }
+
+    @Test
+    fun camerasAtTheSameAddressWithOtherNamesStay() = runTest {
+        // Two houses, each with a camera on its maker's default address.
+        repository.apply(
+            listOf(
+                record(camera(FIRST, "rtsp://192.0.2.64/Streaming/Channels/101", "Home"), "phone"),
+                record(camera(SECOND, "rtsp://192.0.2.64/Streaming/Channels/101", "Beach house"), "desktop"),
+            ),
+        )
+
+        assertEquals(listOf(FIRST, SECOND), repository.observeCameras().first().map { it.id.value }.sorted())
+        assertEquals(emptyList(), repository.records.first().values.filter { it.removed }.map { it.key })
+    }
+
+    @Test
+    fun aCopyIsKnownWhateverTheCaseAndSpacesAroundItsName() = runTest {
+        repository.apply(
+            listOf(
+                record(camera(FIRST, "rtsp://192.0.2.5/live", "Front door"), "phone"),
+                record(camera(SECOND, "rtsp://192.0.2.5/live", " front door "), "desktop"),
+            ),
+        )
+
+        assertEquals(listOf(FIRST), repository.observeCameras().first().map { it.id.value })
     }
 
     @Test
