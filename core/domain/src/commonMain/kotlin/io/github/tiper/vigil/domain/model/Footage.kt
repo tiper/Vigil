@@ -40,9 +40,19 @@ data class FootageRetention(val maxGigabytes: Int = 10, val maxDays: Int? = null
     }
 }
 
-/** One stretch of a camera's footage, kept as one file. */
+/**
+ * One stretch of a camera's footage, kept as one file.
+ *
+ * @param isRecording still being written, so it goes on growing from [end] until it's finished.
+ */
 @OptIn(ExperimentalTime::class)
-data class FootageSegment(val cameraId: CameraId, val start: Instant, val duration: Duration, val bytes: Long) {
+data class FootageSegment(
+    val cameraId: CameraId,
+    val start: Instant,
+    val duration: Duration,
+    val bytes: Long,
+    val isRecording: Boolean = false,
+) {
     val end: Instant get() = start + duration
 }
 

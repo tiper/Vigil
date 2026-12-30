@@ -252,7 +252,7 @@ internal class DefaultFootageRepository(
         /** The starts in what's on disk so far. Called under [lock]. */
         fun flushedStarts(): List<FootageFile.Start> = flushed.value?.let { upTo -> starts.filter { it.offset < upTo } } ?: starts
 
-        private val segment get() = FootageSegment(key.camera, Instant.fromEpochMilliseconds(key.start), last, bytes)
+        private val segment get() = FootageSegment(key.camera, Instant.fromEpochMilliseconds(key.start), last, bytes, isRecording = true)
 
         override suspend fun add(item: FootageItem) = withContext(io) {
             val offset = bytes
@@ -294,7 +294,7 @@ internal class DefaultFootageRepository(
                         val finished = Path(path.parent!!, finishedName(key.start, last))
                         // Where a file that's being played can't be renamed, it's finished the next time Vigil starts.
                         if (runCatching { moveOver(path, finished) }.isSuccess) files[key] = finished
-                        publish(segment)
+                        publish(segment.copy(isRecording = false))
                     }
                 }
             } finally {

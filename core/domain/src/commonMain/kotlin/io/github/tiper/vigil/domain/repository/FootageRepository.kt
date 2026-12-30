@@ -20,7 +20,10 @@ interface FootageRepository {
 
     val background: BackgroundRecording
 
-    /** Every camera's segments, oldest first, the ones being recorded included, growing. Fails if they can't be looked up. */
+    /**
+     * Every camera's segments, oldest first, the ones being recorded included, growing and marked [FootageSegment.isRecording].
+     * Fails if they can't be looked up.
+     */
     fun observeSegments(): Flow<List<FootageSegment>>
 
     /** Starts a segment of [cameraId] at [start]. */

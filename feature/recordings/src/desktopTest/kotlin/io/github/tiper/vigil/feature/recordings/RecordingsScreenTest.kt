@@ -81,8 +81,7 @@ class RecordingsScreenTest {
         waitUntilExactlyOneExists(picture)
 
         // What's left is a recording that has only just started, with nothing in it to show yet.
-        val started = FootageSegment(door, epoch + 600.seconds, Duration.ZERO, 1)
-        footage.recording = started
+        val started = FootageSegment(door, epoch + 600.seconds, Duration.ZERO, 1, isRecording = true)
         footage.segments.value += started
         viewModel.deleteAll()
         waitUntilDoesNotExist(picture)
@@ -95,6 +94,7 @@ class RecordingsScreenTest {
 
     @Test
     fun theSpeedSaysPlayingGoesNoFasterOnceItHasCaughtUpWithTheRecording() = runComposeUiTest {
+        footage.segments.value = listOf(FootageSegment(door, epoch, 60.seconds, 1, isRecording = true))
         footage.items = flow { awaitCancellation() }
         val viewModel = recordings()
         setContent { RecordingsScreen(door, onEditCamera = {}, onBack = {}, viewModel = viewModel) }

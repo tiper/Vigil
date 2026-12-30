@@ -601,8 +601,14 @@ class RecordingsViewModelTest {
         assertEquals(1, recordings.state.value.speed)
     }
 
+    /** The door's footage as one segment still being recorded, [seconds] long so far. */
+    private fun recordingFor(seconds: Int) {
+        footage.segments.value = listOf(FootageSegment(door, epoch, seconds.seconds, 1, isRecording = true))
+    }
+
     @Test
     fun playingThatHasCaughtUpWithTheRecordingGoesNoFasterThanItIsRecorded() = runTest {
+        recordingFor(60)
         val recordings = recordings()
         repeat(2) { recordings.cycleSpeed() }
         recordings.toggle()
@@ -615,6 +621,7 @@ class RecordingsViewModelTest {
 
     @Test
     fun seekingBackAfterCatchingUpGoesAtTheSpeedChosenAgain() = runTest {
+        recordingFor(60)
         val recordings = recordings()
         repeat(2) { recordings.cycleSpeed() }
         recordings.toggle()
@@ -627,6 +634,7 @@ class RecordingsViewModelTest {
 
     @Test
     fun theEndOfTheRecordingIsNotCaughtUpWithWhileStill() = runTest {
+        recordingFor(60)
         val recordings = recordings()
         recordings.seek(at(60))
         assertFalse(recordings.isCaughtUp(recordings.position.value))
@@ -634,13 +642,56 @@ class RecordingsViewModelTest {
 
     @Test
     fun playingCatchesUpWithMoreOfTheRecordingAsItIsWritten() = runTest {
+        recordingFor(60)
         val recordings = recordings()
         recordings.toggle()
         recordings.seek(at(60))
         assertTrue(recordings.isCaughtUp(recordings.position.value))
 
-        footage.segments.value = listOf(FootageSegment(door, epoch, 70.seconds, 1))
+        recordingFor(70)
         assertFalse(recordings.isCaughtUp(recordings.position.value), "ten seconds more were written")
+    }
+
+    @Test
+    fun theEndOfFinishedFootageIsNotCaughtUpWith() = runTest {
+        val recordings = recordings()
+        repeat(2) { recordings.cycleSpeed() }
+        recordings.toggle()
+        // Playing runs out here at the speed chosen, with nothing more coming to wait for.
+        recordings.seek(at(60))
+        assertFalse(recordings.isCaughtUp(recordings.position.value))
+    }
+
+    @Test
+    fun playingIsNoLongerCaughtUpOnceTheRecordingIsFinished() = runTest {
+        recordingFor(60)
+        val recordings = recordings()
+        recordings.toggle()
+        recordings.seek(at(60))
+        assertTrue(recordings.isCaughtUp(recordings.position.value))
+
+        footage.segments.value = listOf(FootageSegment(door, epoch, 60.seconds, 1))
+        assertFalse(recordings.isCaughtUp(recordings.position.value))
+    }
+
+    @Test
+    fun playingIsCaughtUpWhenTheNextSegmentHasJustBegun() = runTest {
+        // Pieces that arrive together can leave the segment it follows ending as it begins, or, cut to whole
+        // milliseconds, just after.
+        fun justBegun(overlap: Duration) {
+            footage.segments.value = listOf(
+                FootageSegment(door, epoch, 60.seconds + overlap, 1),
+                FootageSegment(door, at(60), Duration.ZERO, 1, isRecording = true),
+            )
+        }
+        justBegun(Duration.ZERO)
+        val recordings = recordings()
+        recordings.toggle()
+        recordings.seek(at(60))
+        assertTrue(recordings.isCaughtUp(recordings.position.value), "ending as it begins")
+
+        justBegun(1.milliseconds)
+        assertTrue(recordings.isCaughtUp(recordings.position.value), "ending just after")
     }
 
     @Test
@@ -668,9 +719,8 @@ class RecordingsViewModelTest {
 
     @Test
     fun deletingOpensWhatsStillBeingRecorded() = runTest {
-        val going = FootageSegment(door, at(600), 4.seconds, 1)
+        val going = FootageSegment(door, at(600), 4.seconds, 1, isRecording = true)
         val recordings = recordings()
-        footage.recording = going
         footage.segments.value += going
         recordings.deleteAll()
         assertEquals(listOf(going), footage.segments.value)
