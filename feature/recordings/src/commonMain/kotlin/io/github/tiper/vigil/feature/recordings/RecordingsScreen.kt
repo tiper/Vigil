@@ -38,6 +38,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -107,6 +108,7 @@ import io.github.tiper.vigil.feature.recordings.resources.save_clip
 import io.github.tiper.vigil.feature.recordings.resources.save_clip_body
 import io.github.tiper.vigil.feature.recordings.resources.saving_clip
 import io.github.tiper.vigil.feature.recordings.resources.speed
+import io.github.tiper.vigil.feature.recordings.resources.speed_caught_up
 import io.github.tiper.vigil.feature.recordings.resources.speed_value
 import io.github.tiper.vigil.feature.recordings.resources.zoom_in
 import io.github.tiper.vigil.feature.recordings.resources.zoom_out
@@ -442,14 +444,21 @@ private fun Transport(viewModel: RecordingsViewModel, state: RecordingsUiState, 
         TransportButton(VigilIcons.SkipNext, Res.string.next_event, enabled = hasNext) {
             viewModel.toEvent(next = true)
         }
-        val speed = stringResource(Res.string.speed, state.speed)
+        // Saying 2× or 4× there would mislead: playing can go no faster than the recording is made.
+        val caughtUp by remember(viewModel, state.timeline, state.playing) { derivedStateOf { viewModel.isCaughtUp(position.value) } }
+        val speed = if (caughtUp) stringResource(Res.string.speed_caught_up) else stringResource(Res.string.speed, state.speed)
         TextButton(
             onClick = viewModel::cycleSpeed,
-            colors = ButtonDefaults.textButtonColors(contentColor = LocalContentColor.current),
+            enabled = !caughtUp,
+            colors = ButtonDefaults.textButtonColors(
+                contentColor = LocalContentColor.current,
+                // Dimmed like the icon buttons beside it.
+                disabledContentColor = IconButtonDefaults.iconButtonColors().disabledContentColor,
+            ),
             contentPadding = PaddingValues(0.dp),
             modifier = Modifier.defaultMinSize(48.dp, 48.dp),
         ) {
-            Text(stringResource(Res.string.speed_value, state.speed), maxLines = 1, softWrap = false, modifier = Modifier.semantics { contentDescription = speed })
+            Text(stringResource(Res.string.speed_value, if (caughtUp) 1 else state.speed), maxLines = 1, softWrap = false, modifier = Modifier.semantics { contentDescription = speed })
         }
     }
 }

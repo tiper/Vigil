@@ -14,6 +14,7 @@
     <string name="zoom_out">Show more time</string>
     <string name="speed">Speed: %1$d×</string>
     <string name="speed_value">%1$d×</string>
+    <string name="speed_caught_up">Speed: 1×, caught up with the recording</string>
     <string name="timeline">Timeline</string>
     <string name="save_clip">Save a clip</string>
     <string name="save_clip_body">From the moment on screen, or the last of the recording if it ends sooner. Other apps can play and share it.</string>

@@ -14,6 +14,7 @@
     <string name="zoom_out">Mostrar mais tempo</string>
     <string name="speed">Velocidade: %1$d×</string>
     <string name="speed_value">%1$d×</string>
+    <string name="speed_caught_up">Velocidade: 1×, a acompanhar a gravação</string>
     <string name="timeline">Linha do tempo</string>
     <string name="save_clip">Guardar um vídeo</string>
     <string name="save_clip_body">A partir do momento no ecrã, ou o fim da gravação se esta acabar antes. Outras apps podem reproduzi-lo e partilhá-lo.</string>
