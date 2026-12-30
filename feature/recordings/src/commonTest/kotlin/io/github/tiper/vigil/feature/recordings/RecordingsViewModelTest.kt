@@ -675,6 +675,26 @@ class RecordingsViewModelTest {
     }
 
     @Test
+    fun playingIsCaughtUpWhenTheNextSegmentHasJustBegun() = runTest {
+        // Pieces that arrive together can leave the segment it follows ending as it begins, or, cut to whole
+        // milliseconds, just after.
+        fun justBegun(overlap: Duration) {
+            footage.segments.value = listOf(
+                FootageSegment(door, epoch, 60.seconds + overlap, 1),
+                FootageSegment(door, at(60), Duration.ZERO, 1, isRecording = true),
+            )
+        }
+        justBegun(Duration.ZERO)
+        val recordings = recordings()
+        recordings.toggle()
+        recordings.seek(at(60))
+        assertTrue(recordings.isCaughtUp(recordings.position.value), "ending as it begins")
+
+        justBegun(1.milliseconds)
+        assertTrue(recordings.isCaughtUp(recordings.position.value), "ending just after")
+    }
+
+    @Test
     fun deletingTakesTheFootageAway() = runTest {
         val recordings = recordings()
         recordings.deleteAll()

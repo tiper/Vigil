@@ -250,7 +250,8 @@ class RecordingsViewModel(
      */
     fun isCaughtUp(position: Instant?): Boolean {
         val now = position ?: return false
-        val last = state.value.timeline?.segments?.maxByOrNull { it.end } ?: return false
+        // The one that began last: the one it follows can still be listed as ending as it begins, or just after.
+        val last = state.value.timeline?.segments?.lastOrNull() ?: return false
         // The timeline hears of what's written a second at a time, and playing reads it as it's written: either may be ahead.
         return state.value.playing && last.isRecording && now >= last.end - CAUGHT_UP
     }
