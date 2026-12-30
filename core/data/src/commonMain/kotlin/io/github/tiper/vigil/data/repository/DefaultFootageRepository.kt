@@ -88,8 +88,11 @@ internal class DefaultFootageRepository(
             val directory = Path(root, folder(cameraId))
             SystemFileSystem.createDirectories(directory)
             val path = Path(directory, "${key.start}$PART")
-            files[key] = path
-            Writer(key, path).also { recording[key] = it }
+            // Kept only once the file is open: one that can't be leaves nothing behind.
+            Writer(key, path).also {
+                files[key] = path
+                recording[key] = it
+            }
         }
     }
 
@@ -169,8 +172,8 @@ internal class DefaultFootageRepository(
         load()
         delete(segments.value.filter { it.cameraId == cameraId })
         withContext(io) {
-            // Only once it's empty: something may still be recording into it.
-            runCatching { SystemFileSystem.delete(Path(root, folder(cameraId)), mustExist = false) }
+            // Only once it's empty, and under the lock: record() makes the folder and opens its file in it under the lock too.
+            lock.withLock { runCatching { SystemFileSystem.delete(Path(root, folder(cameraId)), mustExist = false) } }
         }
     }
 

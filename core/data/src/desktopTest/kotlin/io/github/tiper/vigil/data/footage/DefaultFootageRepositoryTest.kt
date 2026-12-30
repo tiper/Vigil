@@ -5,6 +5,7 @@ import io.github.tiper.vigil.data.media.MediaLibrary
 import io.github.tiper.vigil.data.repository.DefaultFootageRepository
 import io.github.tiper.vigil.domain.model.CameraId
 import io.github.tiper.vigil.domain.model.FootageItem
+import io.github.tiper.vigil.domain.model.FootageSegment
 import io.github.tiper.vigil.domain.model.MediaLocation
 import io.github.tiper.vigil.domain.usecase.ObserveFootageUseCase
 import io.github.tiper.vigil.video.VideoFrame
@@ -444,6 +445,16 @@ class DefaultFootageRepositoryTest {
         stuck.resolve("in use").delete()
         footage.deleteAll(camera)
         assertEquals(emptyList(), footage.observeSegments().first())
+    }
+
+    @Test
+    fun aRecordingThatCannotStartLeavesNothingToRead() = runTest {
+        val footage = repository()
+        // A folder where the segment's file should go, so it can't be opened.
+        assertTrue(root.resolve("footage/${DefaultFootageRepository.folder(camera)}/1800000000000.part").mkdirs())
+        assertFailsWith<IOException> { footage.record(camera, start) }
+
+        assertEquals(emptyList(), footage.read(FootageSegment(camera, start, 0.milliseconds, 0)).toList(), "nothing kept of it")
     }
 
     @Test
