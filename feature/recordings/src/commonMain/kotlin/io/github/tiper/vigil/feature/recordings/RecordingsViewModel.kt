@@ -106,7 +106,7 @@ class RecordingsViewModel(
 
     private val _sound = MutableSharedFlow<AudioChunk>(extraBufferCapacity = 64)
 
-    /** The sound that goes with [picture], while playing at normal speed. */
+    /** The sound that goes with [picture], at normal speed, or faster when it comes late, as it does once [isCaughtUp]. */
     val sound: SharedFlow<AudioChunk> = _sound.asSharedFlow()
 
     val state: StateFlow<RecordingsUiState> = combine(

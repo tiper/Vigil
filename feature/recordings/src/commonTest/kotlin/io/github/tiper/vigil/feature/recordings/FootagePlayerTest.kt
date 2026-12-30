@@ -1,10 +1,12 @@
 package io.github.tiper.vigil.feature.recordings
 
+import io.github.tiper.vigil.domain.model.AudioChunk
 import io.github.tiper.vigil.domain.model.CameraFeed
 import io.github.tiper.vigil.domain.model.CameraId
 import io.github.tiper.vigil.domain.model.FootageItem
 import io.github.tiper.vigil.domain.model.FootageSegment
 import io.github.tiper.vigil.domain.model.FootageTimeline
+import io.github.tiper.vigil.video.AudioFormat
 import io.github.tiper.vigil.video.VideoFrame
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -15,6 +17,7 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.ExperimentalTime
 import kotlin.time.Instant
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.asFlow
 import kotlinx.coroutines.flow.dropWhile
@@ -178,6 +181,63 @@ class FootagePlayerTest {
         now = segments.take(2)
         advanceTimeBy(5_500.milliseconds)
         assertEquals((6..12).toList(), played.seconds)
+    }
+
+    @Test
+    fun fastPlayingIsHeardOnceItHasCaughtUpWithWhatIsWritten() = runTest {
+        val heard = mutableListOf<Int>()
+        // Each chunk carries its second, to tell which were heard.
+        fun sound(second: Int) = FootageItem.Sound(second.seconds, AudioChunk(AudioFormat.Pcm16(8_000, 1), byteArrayOf(second.toByte())))
+        backgroundScope.launch {
+            playFootage(
+                Playback(epoch, playing = true, speed = 4),
+                timeline = { FootageTimeline(listOf(segment(0, 10))) },
+                // Four seconds already written, then a second more each second, as a recording still being made is.
+                read = { _, _ ->
+                    flow {
+                        (0..3).forEach { emit(sound(it)) }
+                        (4..8).forEach {
+                            delay(1.seconds)
+                            emit(sound(it))
+                        }
+                    }
+                },
+                onPosition = {},
+                onSound = { heard += it.data.single().toInt() },
+                clock = testScheduler.timeSource,
+            ).collect {}
+        }
+        advanceTimeBy(10.seconds)
+        // What was written already goes by four times as fast, and can't be heard so. What's written after comes as it's written.
+        assertEquals(listOf(4, 5, 6, 7, 8), heard)
+    }
+
+    @Test
+    fun fastSoundLateOnlyByItsPicturesClockAndAHiccupIsNotHeard() = runTest {
+        val heard = mutableListOf<AudioChunk>()
+        backgroundScope.launch {
+            playFootage(
+                Playback(epoch, playing = true, speed = 2),
+                timeline = { FootageTimeline(listOf(segment(0, 10))) },
+                // All of it written already. The picture's clock runs just short of the most it may drift ahead of when
+                // its frames came, which holds the sound after it back half that at 2×; reading it then takes a moment.
+                read = { _, _ ->
+                    flow {
+                        // The moment played from is shown at once; pace starts with what comes after it.
+                        emit(FootageItem.Video(Duration.ZERO, VideoFrame(emptyList(), 0, isKeyframe = true)))
+                        emit(FootageItem.Video(100.milliseconds, VideoFrame(emptyList(), 100 * 90L, isKeyframe = false)))
+                        emit(FootageItem.Video(1_100.milliseconds, VideoFrame(emptyList(), 1_599 * 90L, isKeyframe = false)))
+                        delay(20.milliseconds)
+                        emit(FootageItem.Sound(1_100.milliseconds, AudioChunk(AudioFormat.Pcm16(8_000, 1), ByteArray(2))))
+                    }
+                },
+                onPosition = {},
+                onSound = { heard += it },
+                clock = testScheduler.timeSource,
+            ).collect {}
+        }
+        advanceTimeBy(5.seconds)
+        assertEquals(emptyList(), heard)
     }
 
     @Test

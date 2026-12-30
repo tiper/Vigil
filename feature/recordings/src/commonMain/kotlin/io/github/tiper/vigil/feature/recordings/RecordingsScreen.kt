@@ -333,7 +333,9 @@ private fun FootagePicture(viewModel: RecordingsViewModel, modifier: Modifier) {
             modifier = Modifier.fillMaxSize(),
             orientation = state.camera?.orientation ?: PictureOrientation(),
         )
-        if (state.playing && state.speed == 1) AudioPlayer(viewModel.sound)
+        // Caught up with a recording still being made, it plays at normal speed, whatever speed was chosen. Only then: sound
+        // that comes late after a stall, faster than normal, mustn't be heard.
+        if (state.playing && (state.speed == 1 || viewModel.isCaughtUp(position))) AudioPlayer(viewModel.sound)
         val isUnreadable by viewModel.isUnreadable.collectAsStateWithLifecycle()
         val footage = state.timeline
         val missing = when {
