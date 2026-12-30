@@ -82,10 +82,11 @@ internal class CameraRecords(private val json: Json) {
      * never take both. A copy has the same name as well as the same stream: two sites can each
      * have a camera on its maker's default address, and only their names tell them apart. The
      * name's case and the spaces around it don't count, so a copy typed a little differently on
-     * each device still goes.
+     * each device still goes. Upper case first, then lower: lower case alone leaves letters with
+     * more than one small form apart, such as a final Greek sigma.
      */
     fun copies(cameras: List<CameraEntity>): Set<String> =
-        cameras.groupBy { Triple(it.protocol, stream(it.url), it.name.trim().lowercase()) }.values
+        cameras.groupBy { Triple(it.protocol, stream(it.url), it.name.trim().uppercase().lowercase()) }.values
             .flatMap { same -> same.sortedBy { it.id }.drop(1) }
             .mapTo(HashSet()) { it.id }
 

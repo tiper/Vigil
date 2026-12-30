@@ -95,6 +95,18 @@ class CameraSyncTest {
     }
 
     @Test
+    fun aCopyIsKnownWhenALetterInItsNameHasTwoSmallForms() = runTest {
+        repository.apply(
+            listOf(
+                record(camera(FIRST, "rtsp://192.0.2.5/live", "ΟΣ"), "phone"),
+                record(camera(SECOND, "rtsp://192.0.2.5/live", "οσ"), "desktop"),
+            ),
+        )
+
+        assertEquals(listOf(FIRST), repository.observeCameras().first().map { it.id.value })
+    }
+
+    @Test
     fun differentStreamsOfOneCameraStay() = runTest {
         repository.apply(
             listOf(
