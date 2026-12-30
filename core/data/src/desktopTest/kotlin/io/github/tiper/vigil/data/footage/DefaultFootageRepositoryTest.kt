@@ -306,6 +306,21 @@ class DefaultFootageRepositoryTest {
     }
 
     @Test
+    fun aSegmentWhoseFileWasRemovedWhileItRecordedIsNoLongerListedOnceItIsClosed() = runTest {
+        assumeFalse("Windows doesn't delete an open file", System.getProperty("os.name").startsWith("Windows"))
+        val footage = repository()
+        val writer = footage.record(camera, start)
+        writer.add(frame(0))
+        writer.add(frame(1_500))
+        assertTrue(root.walk().single { it.isFile }.delete(), "removed by something outside Vigil")
+
+        writer.close()
+
+        assertEquals(emptyList(), footage.observeSegments().first())
+        assertEquals(emptyList(), files())
+    }
+
+    @Test
     fun aFileThatIsGoneThoughNobodyDeletedItHereFailsToRead() = runTest {
         val footage = repository()
         footage.record(camera, start).apply { add(frame(0)); close() }
