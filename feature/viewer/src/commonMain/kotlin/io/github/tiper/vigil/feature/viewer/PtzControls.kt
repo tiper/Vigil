@@ -223,8 +223,15 @@ private fun HoldButton(
     var pressed by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(if (pressed) 0.9f else 1f)
     val description = stringResource(label)
+    // Stops a move that's still held, and only once.
+    fun release() {
+        if (!pressed) return
+        pressed = false
+        stop()
+    }
     // The button can go while a key holds it, and that key's release with it.
-    DisposableEffect(Unit) { onDispose { if (pressed) stop() } }
+    DisposableEffect(Unit) { onDispose { release() } }
+    OnWindowUnfocused(::release)
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
@@ -244,20 +251,12 @@ private fun HoldButton(
                         pressed = true
                         move(velocity)
                     }
-                    KeyEventType.KeyUp -> if (pressed) {
-                        pressed = false
-                        stop()
-                    }
+                    KeyEventType.KeyUp -> release()
                 }
                 true
             }
             // Focus can go while a key is held, and that key's release with it.
-            .onFocusChanged {
-                if (!it.isFocused && pressed) {
-                    pressed = false
-                    stop()
-                }
-            }
+            .onFocusChanged { if (!it.isFocused) release() }
             .focusHighlight(CircleShape)
             .focusable()
             .pointerInput(velocity) {
@@ -273,8 +272,7 @@ private fun HoldButton(
                             event.changes.forEach { it.consume() }
                         } while (event.changes.any { it.pressed })
                     } finally {
-                        pressed = false
-                        stop()
+                        release()
                     }
                 }
             },
