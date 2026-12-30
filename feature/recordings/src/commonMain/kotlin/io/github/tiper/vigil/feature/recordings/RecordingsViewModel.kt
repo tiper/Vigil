@@ -244,6 +244,17 @@ class RecordingsViewModel(
     /** Whether "previous" can: playing moves on from where the last jump landed, which mustn't be where it lands again. */
     private fun MotionEvent.isBehind(now: Instant) = at - EVENT_LEAD < now - PREVIOUS_SLACK
 
+    /**
+     * Whether playing at [position] has caught up with the end of what's recorded. Playing a recording that's still being
+     * made can go no faster than it's made from there, whatever speed was chosen, until it's moved back.
+     */
+    fun isCaughtUp(position: Instant?): Boolean {
+        val now = position ?: return false
+        val end = state.value.timeline?.end ?: return false
+        // The timeline hears of what's written a second at a time, and playing reads it as it's written: either may be ahead.
+        return state.value.playing && now >= end - CAUGHT_UP
+    }
+
     fun cycleSpeed() {
         playback.update { it?.copy(from = _position.value ?: it.from, speed = SPEEDS[(SPEEDS.indexOf(it.speed) + 1) % SPEEDS.size]) }
     }
@@ -305,5 +316,6 @@ class RecordingsViewModel(
         /** How long before an event to start: what set it off has usually just happened. */
         val EVENT_LEAD = 3.seconds
         val PREVIOUS_SLACK = 5.seconds
+        val CAUGHT_UP = 1.seconds
     }
 }

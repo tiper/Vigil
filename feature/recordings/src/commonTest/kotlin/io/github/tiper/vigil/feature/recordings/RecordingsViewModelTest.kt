@@ -602,6 +602,48 @@ class RecordingsViewModelTest {
     }
 
     @Test
+    fun playingThatHasCaughtUpWithTheRecordingGoesNoFasterThanItIsRecorded() = runTest {
+        val recordings = recordings()
+        repeat(2) { recordings.cycleSpeed() }
+        recordings.toggle()
+        assertFalse(recordings.isCaughtUp(recordings.position.value), "ten seconds short of the end")
+
+        recordings.seek(at(60))
+        assertTrue(recordings.isCaughtUp(recordings.position.value))
+        assertEquals(4, recordings.state.value.speed, "the speed chosen is kept")
+    }
+
+    @Test
+    fun seekingBackAfterCatchingUpGoesAtTheSpeedChosenAgain() = runTest {
+        val recordings = recordings()
+        repeat(2) { recordings.cycleSpeed() }
+        recordings.toggle()
+        recordings.seek(at(60))
+
+        recordings.seek(at(30))
+        assertFalse(recordings.isCaughtUp(recordings.position.value))
+        assertEquals(4, recordings.state.value.speed)
+    }
+
+    @Test
+    fun theEndOfTheRecordingIsNotCaughtUpWithWhileStill() = runTest {
+        val recordings = recordings()
+        recordings.seek(at(60))
+        assertFalse(recordings.isCaughtUp(recordings.position.value))
+    }
+
+    @Test
+    fun playingCatchesUpWithMoreOfTheRecordingAsItIsWritten() = runTest {
+        val recordings = recordings()
+        recordings.toggle()
+        recordings.seek(at(60))
+        assertTrue(recordings.isCaughtUp(recordings.position.value))
+
+        footage.segments.value = listOf(FootageSegment(door, epoch, 70.seconds, 1))
+        assertFalse(recordings.isCaughtUp(recordings.position.value), "ten seconds more were written")
+    }
+
+    @Test
     fun deletingTakesTheFootageAway() = runTest {
         val recordings = recordings()
         recordings.deleteAll()
