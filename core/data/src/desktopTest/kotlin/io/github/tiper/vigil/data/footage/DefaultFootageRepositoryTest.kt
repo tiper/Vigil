@@ -61,12 +61,14 @@ class DefaultFootageRepositoryTest {
         val writer = footage.record(camera, start)
         writer.add(frame(0))
         assertEquals(listOf(start), footage.observeSegments().first().map { it.start }, "listed from its first piece")
+        assertTrue(footage.observeSegments().first().single().isRecording)
 
         writer.add(frame(1_000))
         writer.add(frame(2_500))
         writer.close()
 
         val segment = footage.observeSegments().first().single()
+        assertFalse(segment.isRecording)
         assertEquals(camera, segment.cameraId)
         assertEquals(2_500.milliseconds, segment.duration)
         assertEquals(root.walk().first { it.isFile }.length(), segment.bytes)
@@ -116,6 +118,7 @@ class DefaultFootageRepositoryTest {
         val segments = repository().observeSegments().first()
 
         assertEquals(0.milliseconds, segments.single().duration, "only the first piece had been flushed")
+        assertFalse(segments.single().isRecording)
         assertEquals(listOf("1800000000000-0.vigil"), files())
     }
 

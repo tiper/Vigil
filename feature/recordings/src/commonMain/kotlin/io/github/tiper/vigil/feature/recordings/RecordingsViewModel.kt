@@ -245,14 +245,14 @@ class RecordingsViewModel(
     private fun MotionEvent.isBehind(now: Instant) = at - EVENT_LEAD < now - PREVIOUS_SLACK
 
     /**
-     * Whether playing at [position] has caught up with the end of what's recorded. Playing a recording that's still being
-     * made can go no faster than it's made from there, whatever speed was chosen, until it's moved back.
+     * Whether playing at [position] has caught up with a recording that's still being made. It can go no faster than it's
+     * made from there, whatever speed was chosen, until it's moved back. Finished footage just ends, at the speed chosen.
      */
     fun isCaughtUp(position: Instant?): Boolean {
         val now = position ?: return false
-        val end = state.value.timeline?.end ?: return false
+        val last = state.value.timeline?.segments?.maxByOrNull { it.end } ?: return false
         // The timeline hears of what's written a second at a time, and playing reads it as it's written: either may be ahead.
-        return state.value.playing && now >= end - CAUGHT_UP
+        return state.value.playing && last.isRecording && now >= last.end - CAUGHT_UP
     }
 
     fun cycleSpeed() {
