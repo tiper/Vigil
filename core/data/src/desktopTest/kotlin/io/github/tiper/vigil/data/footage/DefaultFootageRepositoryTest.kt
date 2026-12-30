@@ -7,6 +7,7 @@ import io.github.tiper.vigil.domain.model.CameraId
 import io.github.tiper.vigil.domain.model.FootageItem
 import io.github.tiper.vigil.domain.model.FootageSegment
 import io.github.tiper.vigil.domain.model.MediaLocation
+import io.github.tiper.vigil.domain.repository.FootageWriter
 import io.github.tiper.vigil.domain.usecase.ObserveFootageUseCase
 import io.github.tiper.vigil.video.VideoFrame
 import java.io.File
@@ -293,6 +294,83 @@ class DefaultFootageRepositoryTest {
 
         folder.delete()
         assertFalse(ObserveFootageUseCase(footage)(camera).first().isUnreadable)
+    }
+
+    @Test
+    fun aFolderWithoutPermissionToReadItIsNotTakenForAnEmptyOne() = runTest {
+        repository().record(camera, start).apply { add(frame(0)) }.close()
+        val footage = root.resolve("footage")
+        // Both the folder of all footage and the camera's own.
+        for (folder in listOf(footage, footage.listFiles()!!.single())) {
+            unreadable(folder) { assertTrue(ObserveFootageUseCase(repository())(camera).first().isUnreadable, "$folder") }
+            assertEquals(1, repository().observeSegments().first().size)
+        }
+    }
+
+    /** Takes reading [folder] away while [block] runs, skipping the test where that can't be done. */
+    private inline fun unreadable(folder: File, block: () -> Unit) {
+        folder.setReadable(false)
+        try {
+            // Root reads it all the same, and Windows doesn't take reading away this way.
+            assumeFalse("The folder can still be read", folder.list() != null)
+            block()
+        } finally {
+            folder.setReadable(true)
+        }
+    }
+
+    @Test
+    fun aCameraWhoseFolderCannotBeReadLeavesTheOthersAndRecordingAlone() = runTest {
+        val porch = CameraId("porch")
+        repository().record(camera, start).apply { add(frame(0)) }.close()
+        repository().record(porch, start).apply { add(frame(0)) }.close()
+        val footage = repository()
+        lateinit var writer: FootageWriter
+        unreadable(root.resolve("footage/${DefaultFootageRepository.folder(camera)}")) {
+            assertTrue(ObserveFootageUseCase(footage)(camera).first().isUnreadable)
+            assertEquals(1, ObserveFootageUseCase(footage)(porch).first().segments.size)
+            // What keeping footage within its limits deletes.
+            footage.delete(footage.observeSegments().first().filter { it.cameraId == porch })
+            footage.record(camera, start + 10.seconds).apply { add(frame(0)) }.close()
+            writer = footage.record(porch, start + 20.seconds).apply { add(frame(0)) }
+        }
+        // Looked for again, alongside the one being recorded.
+        val timeline = ObserveFootageUseCase(footage)(camera).first()
+        assertFalse(timeline.isUnreadable)
+        assertEquals(listOf(start, start + 10.seconds), timeline.segments.map { it.start })
+        assertEquals(listOf(true), footage.observeSegments().first().filter { it.cameraId == porch }.map { it.isRecording })
+        writer.close()
+        assertEquals(listOf(start + 20.seconds), repository().observeSegments().first().filter { it.cameraId == porch }.map { it.start })
+    }
+
+    @Test
+    fun aFolderThatCannotBeReadIsNoLongerSoOnceItIsDeleted() = runTest {
+        val folder = root.resolve("footage/${DefaultFootageRepository.folder(camera)}").apply { mkdirs() }
+        val footage = repository()
+        unreadable(folder) {
+            assertTrue(ObserveFootageUseCase(footage)(camera).first().isUnreadable)
+            footage.deleteAll(camera)
+        }
+        assertFalse(folder.exists())
+        assertFalse(ObserveFootageUseCase(footage)(camera).first().isUnreadable)
+    }
+
+    @Test
+    fun allFootageIsLookedForAgainOnceItsFolderCanBeReadWhileACameraRecords() = runTest {
+        repository().record(camera, start).apply { add(frame(0)) }.close()
+        val footage = repository()
+        lateinit var writer: FootageWriter
+        unreadable(root.resolve("footage")) {
+            assertTrue(ObserveFootageUseCase(footage)(camera).first().isUnreadable)
+            assertTrue(ObserveFootageUseCase(footage)(CameraId("porch")).first().isUnreadable)
+            writer = footage.record(camera, start + 10.seconds).apply { add(frame(0)) }
+        }
+        val timeline = ObserveFootageUseCase(footage)(camera).first()
+        assertFalse(timeline.isUnreadable)
+        assertEquals(listOf(false, true), timeline.segments.map { it.isRecording })
+        writer.add(frame(2_000))
+        writer.close()
+        assertEquals(listOf(0.seconds, 2.seconds), repository().observeSegments().first().map { it.duration })
     }
 
     @Test

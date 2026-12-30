@@ -27,7 +27,9 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.withContext
@@ -68,11 +70,14 @@ class RetentionDeletesUseCase(private val footage: FootageRepository, private va
     }
 }
 
-/** One camera's footage, as it grows and as the oldest goes. It ends with an unreadable timeline when it can't be looked up; observing it again tries again. */
+/** One camera's footage, as it grows and as the oldest goes. It ends with an unreadable timeline when it, or some of it, can't be looked up; observing it again tries again. */
 @Inject
 class ObserveFootageUseCase(private val footage: FootageRepository) {
     operator fun invoke(camera: CameraId): Flow<FootageTimeline> =
-        footage.observeSegments().map { all -> all.filter { it.cameraId == camera } }.distinctUntilChanged().map { FootageTimeline(it) }
+        flow {
+            footage.lookAgain(camera)
+            emitAll(footage.observeSegments())
+        }.map { all -> all.filter { it.cameraId == camera } }.distinctUntilChanged().map { FootageTimeline(it) }
             .catch {
                 Diagnostics.problem(it, "footage")
                 emit(FootageTimeline(emptyList(), isUnreadable = true))

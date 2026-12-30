@@ -72,7 +72,7 @@ class FakeMedia : MediaRepository {
 
 /**
  * Footage this device recorded by itself: [segments], each read as nothing. [deleteAll] keeps those still recording, as the
- * real one does. Deleting throws while [failing], and looking it up while [unreadable].
+ * real one does. Deleting throws while [failing], looking it up while [unreadable], and looking again for the footage of one of [unreadableCameras].
  */
 @OptIn(ExperimentalTime::class)
 class FakeFootage(
@@ -82,8 +82,10 @@ class FakeFootage(
     val segments = MutableStateFlow<List<FootageSegment>>(emptyList())
     var failing = false
     var unreadable = false
+    val unreadableCameras = mutableSetOf<CameraId>()
 
     override fun observeSegments(): Flow<List<FootageSegment>> = segments.onStart { if (unreadable) error("Can't list the folder") }
+    override suspend fun lookAgain(cameraId: CameraId) = check(cameraId !in unreadableCameras) { "Can't list the camera's folder" }
     override suspend fun record(cameraId: CameraId, start: Instant): FootageWriter = error("Not used")
     /** What each [read] gives. */
     var items: Flow<FootageItem> = emptyFlow()

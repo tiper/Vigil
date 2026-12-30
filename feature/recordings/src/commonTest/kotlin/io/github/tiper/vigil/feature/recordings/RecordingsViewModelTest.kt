@@ -109,6 +109,14 @@ class RecordingsViewModelTest {
     }
 
     @Test
+    fun onlyTheCameraWhoseRecordingsCannotBeLookedUpSaysSo() = runTest {
+        footage.unreadableCameras += CameraId("porch")
+        assertFalse(assertNotNull(recordings().state.value.timeline).isUnreadable)
+        footage.unreadableCameras += door
+        assertTrue(assertNotNull(recordings().state.value.timeline).isUnreadable)
+    }
+
+    @Test
     fun aMomentThatCannotBeReadIsSaidUntilAnotherIsShown() = runTest {
         footage.items = flow { error("Can't open the file") }
         val recordings = recordings()

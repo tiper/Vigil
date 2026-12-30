@@ -7,6 +7,7 @@ import dev.zacsweers.metro.SingleIn
 import io.github.tiper.vigil.data.StorageLocation
 import io.github.tiper.vigil.data.footage.FootageFile
 import io.github.tiper.vigil.data.media.MediaLibrary
+import io.github.tiper.vigil.data.media.listFolder
 import io.github.tiper.vigil.data.platform.IoDispatcher
 import io.github.tiper.vigil.data.platform.moveOver
 import io.github.tiper.vigil.domain.catching
@@ -67,6 +68,9 @@ internal class DefaultFootageRepository(
     private val lock = Mutex()
     private val files = HashMap<Key, Path>()
     private val recording = HashMap<Key, Writer>()
+
+    /** Folders that couldn't be listed, [root] or a camera's, and why: what's in them is missing from [segments]. Guarded by [lock]. */
+    private val unlisted = HashMap<Path, Throwable>()
     private var loaded = false
 
     /** Where playing can start in the file last sought in: scrubbing asks again and again. */
@@ -189,19 +193,50 @@ internal class DefaultFootageRepository(
                 if (isSupported) {
                     SystemFileSystem.createDirectories(root)
                     library.keepOutOfBackups(root.toString())
-                    for (directory in SystemFileSystem.list(root)) {
-                        if (SystemFileSystem.metadataOrNull(directory)?.isDirectory != true) continue
-                        val camera = CameraId(unfolder(directory.name))
-                        for (file in SystemFileSystem.list(directory)) {
-                            val segment = runCatching { segment(camera, file) }.getOrNull() ?: continue
-                            found += segment.first
-                            files[segment.first.key] = segment.second
-                        }
-                    }
+                    find(root, found)
                 }
                 segments.value = found.sortedBy { it.start }
                 loaded = true
             }
+        }
+    }
+
+    override suspend fun lookAgain(cameraId: CameraId) {
+        load()
+        withContext(io) {
+            lock.withLock {
+                if (unlisted.isEmpty()) return@withLock
+                val found = ArrayList<FootageSegment>()
+                unlisted.keys.toList().forEach { find(it, found) }
+                if (found.isNotEmpty()) segments.update { (it + found).sortedBy(FootageSegment::start) }
+                val folder = Path(root, folder(cameraId))
+                (unlisted[root] ?: unlisted[folder])?.let { throw IOException("Can't list ${if (root in unlisted) root else folder}", it) }
+            }
+        }
+    }
+
+    /**
+     * Adds the segments in [folder], [root] or a camera's, to [found] and [files], but none already there, as one being recorded.
+     * A folder that can't be listed is noted in [unlisted] and passed over, so that recording goes on. Called under [lock].
+     */
+    private fun find(folder: Path, found: MutableList<FootageSegment>) {
+        val listed = catching { listFolder(folder) }.getOrElse {
+            // One deleted meanwhile has nothing in it to miss.
+            if (SystemFileSystem.exists(folder)) unlisted[folder] = it else unlisted -= folder
+            return
+        }
+        unlisted -= folder
+        if (folder == root) {
+            for (directory in listed) if (SystemFileSystem.metadataOrNull(directory)?.isDirectory == true) find(directory, found)
+            return
+        }
+        val camera = CameraId(unfolder(folder.name))
+        for (file in listed) {
+            val start = file.name.substringBefore('-').substringBefore('.').toLongOrNull()
+            if (start == null || Key(camera, start) in files) continue
+            val segment = runCatching { segment(camera, file) }.getOrNull() ?: continue
+            found += segment.first
+            files[segment.first.key] = segment.second
         }
     }
 

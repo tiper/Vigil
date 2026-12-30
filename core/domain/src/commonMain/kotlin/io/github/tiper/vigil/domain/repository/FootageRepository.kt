@@ -26,6 +26,9 @@ interface FootageRepository {
      */
     fun observeSegments(): Flow<List<FootageSegment>>
 
+    /** Looks again for footage that couldn't be looked up before, and fails if [cameraId]'s, or all of it, still can't be, so [observeSegments] may be missing it. */
+    suspend fun lookAgain(cameraId: CameraId) = Unit
+
     /** Starts a segment of [cameraId] at [start]. */
     suspend fun record(cameraId: CameraId, start: Instant): FootageWriter
 
