@@ -10,6 +10,9 @@ import io.github.tiper.vigil.domain.repository.RecordingKeptException
 import io.github.tiper.vigil.domain.repository.UnsavedRecordingRepository.Retried
 import io.github.tiper.vigil.domain.service.VideoSound
 import java.io.File
+import java.nio.channels.FileChannel
+import java.nio.file.Paths
+import java.nio.file.StandardOpenOption
 import kotlin.io.path.createTempDirectory
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -386,6 +389,16 @@ class UnsavedRecordingsTest {
         assertEquals("not alone", askAnotherVigil())
     }
 
+    /** Or one could come in just as this Vigil goes back to its share, find itself alone, and delete what this one is recording. */
+    @Test
+    fun aVigilAskingAgainKeepsOthersOutMeanwhile() {
+        assertTrue(AnotherVigil.isAlone(computer, unsavedFolder.path))
+        var meanwhile = ""
+        computer.ifAlone(unsavedFolder.path) { meanwhile = ask(Doorway::class.java, "${unsavedFolder.path}.lock") }
+        assertEquals("kept out", meanwhile)
+        assertEquals("not alone", askAnotherVigil())
+    }
+
     @Test
     fun aSecondVigilIsNotAloneEvenIfTheFirstCouldNotLoad() {
         assertFailsWith<IOException> {
@@ -394,9 +407,12 @@ class UnsavedRecordingsTest {
         assertEquals("not alone", askAnotherVigil())
     }
 
-    private fun askAnotherVigil(): String {
+    private fun askAnotherVigil(): String = ask(AnotherVigil::class.java, unsavedFolder.path)
+
+    /** What [main]'s `main` says about [file], from a process of its own. */
+    private fun ask(main: Class<*>, file: String): String {
         val java = File(System.getProperty("java.home"), "bin/java").path
-        return ProcessBuilder(java, "-cp", System.getProperty("java.class.path"), AnotherVigil::class.java.name, unsavedFolder.path)
+        return ProcessBuilder(java, "-cp", System.getProperty("java.class.path"), main.name, file)
             .redirectErrorStream(true).start().inputStream.bufferedReader().readText().trim()
     }
 
@@ -430,8 +446,9 @@ class UnsavedRecordingsTest {
         override fun deleteVideo(fileName: String) = Unit
         override fun freeSpace() = free
         override fun ifAlone(directory: String, action: () -> Unit) {
+            val lock = lock
             if (!isAlone) return
-            lock?.ifAlone(directory, action) ?: action()
+            if (lock != null) lock.ifAlone(directory, action) else action()
         }
 
         override fun keepOutOfBackups(directory: String) {
@@ -449,5 +466,13 @@ internal object AnotherVigil {
         var alone = false
         library.ifAlone(folder) { alone = true }
         return alone
+    }
+}
+
+/** Says whether another Vigil would be let in through a lock file's first byte now, from a process of its own, without waiting. */
+internal object Doorway {
+    @JvmStatic
+    fun main(args: Array<String>) = FileChannel.open(Paths.get(args.single()), StandardOpenOption.CREATE, StandardOpenOption.READ, StandardOpenOption.WRITE).use {
+        println(if (it.tryLock(0, 1, false) == null) "kept out" else "let in")
     }
 }

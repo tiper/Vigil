@@ -109,7 +109,10 @@ class DeleteFootageUseCase(private val footage: FootageRepository, private val u
     suspend fun all() {
         val listed = catching { footage.lookAgain() }
         val deleted = catching { footage.delete(footage.observeSegments().first()) }
-        unsaved.deleteAll()
+        catching { unsaved.deleteAll() }.onFailure { failed ->
+            listOf(deleted, listed).forEach { it.exceptionOrNull()?.let(failed::addSuppressed) }
+            throw failed
+        }
         deleted.getOrThrow()
         listed.getOrThrow()
     }

@@ -71,21 +71,22 @@ internal class UnsavedRecordings(
 
     /** A place for a new recording. */
     suspend fun create(): Draft {
-        load()
         val id = "${Clock.System.now().toEpochMilliseconds()}-${Random.nextLong().toULong()}"
-        loading.withLock { drafts += id }
+        load(draft = id)
         return Draft(id)
     }
 
     override suspend fun freeSpace(): Long = withContext(io) { library.freeSpace(root.toString()) }
 
     /**
-     * Finds what earlier runs kept, once, and deletes what's left of recordings they died in the middle of.
+     * Finds what earlier runs kept, once the folder can be listed, and deletes what's left of recordings they died in the middle of.
      *
+     * @param draft the id of a recording this run is about to make, for it to leave alone.
      * @return why the folder couldn't be listed, if it couldn't: it's listed again the next time, and recording goes on meanwhile.
      */
-    private suspend fun load(): Throwable? = withContext(io) {
+    private suspend fun load(draft: String? = null): Throwable? = withContext(io) {
         loading.withLock {
+            if (draft != null) drafts += draft
             if (loaded || !library.supportsRecording) return@withLock null
             SystemFileSystem.createDirectories(root)
             library.keepOutOfBackups(root.toString())
