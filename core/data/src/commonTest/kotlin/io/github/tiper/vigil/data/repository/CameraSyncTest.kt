@@ -120,6 +120,18 @@ class CameraSyncTest {
     }
 
     @Test
+    fun aCopyIsKnownByTheNameItWillBeKeptUnder() = runTest {
+        repository.apply(
+            listOf(
+                record(camera(FIRST, "rtsp://192.0.2.5/live", "rtsp://192.0.2.5/live"), "phone"),
+                record(camera(SECOND, "rtsp://192.0.2.5/live", "192.0.2.5"), "desktop"),
+            ),
+        )
+
+        assertEquals(listOf(FIRST), repository.observeCameras().first().map { it.id.value })
+    }
+
+    @Test
     fun differentStreamsOfOneCameraStay() = runTest {
         repository.apply(
             listOf(

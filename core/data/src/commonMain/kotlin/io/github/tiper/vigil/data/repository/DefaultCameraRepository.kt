@@ -85,11 +85,13 @@ internal class DefaultCameraRepository(
         val snapshot = loadLocked()
         val newer = SyncRecords.newer(snapshot.records, records)
         val applied = cameraRecords.apply(snapshot.cameras.map { it.toEntity() }, newer)
-        val copies = cameraRecords.copies(applied.cameras)
+        // Copies are found by what will be kept, names cleaned of sign-ins included.
+        val cameras = applied.cameras.map { it.withCredentialsOutOfUrls() }
+        val copies = cameraRecords.copies(cameras)
         // Only what was applied takes the peer's stamp, or the old value would go out as the newer one.
         val taken = newer.filter { it.key in applied.keys }
         if (taken.isEmpty() && copies.isEmpty()) return@withLock
-        val entities = applied.cameras.filterNot { it.id in copies }.map { it.withCredentialsOutOfUrls() }
+        val entities = cameras.filterNot { it.id in copies }
         val stamps = snapshot.stamps + taken.associate { it.key to SyncStamp(it.updatedAt, it.deviceId, it.removed) }
         val now = SyncRecords.stamp(Clock.System.now().toEpochMilliseconds(), stamps.values.map { it.updatedAt })
         val removed = copies.associate { cameraRecords.key(it) to SyncStamp(now, snapshot.deviceId, removed = true) }
