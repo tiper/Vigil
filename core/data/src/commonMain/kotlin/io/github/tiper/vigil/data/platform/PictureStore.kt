@@ -14,7 +14,10 @@ internal interface PictureStore {
 
     fun write(name: String, jpeg: ByteArray)
 
-    /** Fails if it's still there, or the store can't be listed to tell. */
+    /**
+     * Fails if it's still there, or the store can't be listed to tell; so in a folder that can be entered but not
+     * listed, deleting one that isn't there fails too.
+     */
     fun delete(name: String)
 
     /** Every name in the store. Fails if they can't be listed, rather than giving none. */

@@ -18,10 +18,13 @@ interface MotionEventRepository {
     /** Notes that the video [fileName] is of the event [id]. @return `false` if the event is gone. */
     suspend fun attachClip(id: String, fileName: String): Boolean
 
-    /** @return the event with its picture, to [restore] it; `null` if it's gone already. */
+    /** @return the event with its picture, to [restore] it; `null` if it's gone already. Fails if its picture can't be deleted, and it stays. */
     suspend fun remove(id: String): MotionEvent?
 
-    /** @return every event with its picture, to [restore] them. */
+    /**
+     * @return those of the events that went, with their pictures, to [restore] them; nothing if none were there. One whose
+     * picture can't be deleted stays, and if none of those there could go, this fails.
+     */
     suspend fun remove(ids: Set<String>): List<MotionEvent>
 
     /** Puts removed events back where they were. */

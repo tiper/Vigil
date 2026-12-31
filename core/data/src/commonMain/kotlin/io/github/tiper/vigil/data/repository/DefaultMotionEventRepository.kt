@@ -79,10 +79,7 @@ internal class DefaultMotionEventRepository(
         true
     }
 
-    override suspend fun remove(id: String): MotionEvent? = change {
-        val event = events.value.firstOrNull { it.id == id } ?: return@change null
-        event.withPictureDeleted().also { save(events.value - event) }
-    }
+    override suspend fun remove(id: String): MotionEvent? = remove(setOf(id)).firstOrNull()
 
     override suspend fun remove(ids: Set<String>): List<MotionEvent> = change {
         val tried = events.value.filter { it.id in ids }.map { catching { it.withPictureDeleted() } }
@@ -130,7 +127,8 @@ internal class DefaultMotionEventRepository(
     /** Pictures left behind if the app stopped between saving one and saving the log, or that couldn't be deleted. */
     private fun throwAwayStrays() {
         val known = events.value.mapTo(HashSet()) { it.id.fileName }
-        // One that can't be deleted waits for the next time; listing them all again on each change would cost more.
+        // One that can't be deleted waits for the next start, unless another rolls off and can't be either: listing
+        // them all again on each change would cost more.
         pictures.names().filter { it !in known }.forEach { catching { pictures.delete(it) } }
     }
 

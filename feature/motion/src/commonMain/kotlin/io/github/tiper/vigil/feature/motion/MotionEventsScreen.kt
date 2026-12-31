@@ -140,11 +140,13 @@ fun MotionEventsScreen(
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
-    fun offerUndo(message: suspend () -> String, removed: List<MotionEvent>) {
+    /** @param removed as the view model's remove gives it: `null` says none could go. */
+    fun offerUndo(message: suspend () -> String, removed: List<MotionEvent>?) {
+        if (removed?.isEmpty() == true) return
         scope.launch {
             snackbar.currentSnackbarData?.dismiss()
-            if (removed.isEmpty()) {
-                // Nothing went, as when their pictures can't be deleted: they stay, and say so.
+            if (removed == null) {
+                // As when their pictures can't be deleted: they stay, and say so.
                 snackbar.showSnackbar(getString(Res.string.events_not_deleted))
                 return@launch
             }
@@ -191,10 +193,11 @@ fun MotionEventsScreen(
                                     onClick = { openEvent = happening.latest.id },
                                     onDelete = { putBack ->
                                         scope.launch {
-                                            val count = happening.events.size
                                             val removed = viewModel.remove(happening)
-                                            if (removed.size < count) putBack()
+                                            val count = removed?.size ?: 0
+                                            // First: the row going back can be cut short, and what went must still be offered back.
                                             offerUndo({ getPluralString(Res.plurals.events_deleted, count, count) }, removed)
+                                            if (count < happening.events.size) putBack()
                                         }
                                     },
                                 )
@@ -224,7 +227,8 @@ fun MotionEventsScreen(
                 clearing = false
                 scope.launch {
                     val removed = viewModel.clearShown()
-                    offerUndo({ getPluralString(Res.plurals.events_deleted, removed.size, removed.size) }, removed)
+                    val count = removed?.size ?: 0
+                    offerUndo({ getPluralString(Res.plurals.events_deleted, count, count) }, removed)
                 }
             },
             onDismiss = { clearing = false },

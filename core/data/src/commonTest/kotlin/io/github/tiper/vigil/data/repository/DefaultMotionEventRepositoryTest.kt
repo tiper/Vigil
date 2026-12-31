@@ -210,12 +210,11 @@ class DefaultMotionEventRepositoryTest {
         pictures.undeletable += "e0.jpg"
 
         repository.add(event("new", 1_000))
+        pictures.undeletable.clear()
 
         assertEquals("new", repository.observeEvents().first().first().id)
         assertEquals(200, repository.observeEvents().first().size)
-        // Tried again when the pictures are next looked over, and at the latest when Vigil starts again.
-        pictures.undeletable.clear()
-        repository().observeEvents().first()
+        // Tried again the next time the pictures are looked over.
         assertNull(repository.picture("e0"))
     }
 
