@@ -72,7 +72,8 @@ class FakeMedia : MediaRepository {
 
 /**
  * Footage this device recorded by itself: [segments], each read as nothing. [deleteAll] keeps those still recording, as the
- * real one does. Deleting throws while [failing], and looking it up while [unreadable].
+ * real one does. Deleting throws while [failing], looking it up or again while [unreadable], and looking again for the footage of one of
+ * [unreadableCameras]; so does deleting all of a camera's, once the rest is deleted.
  */
 @OptIn(ExperimentalTime::class)
 class FakeFootage(
@@ -82,8 +83,13 @@ class FakeFootage(
     val segments = MutableStateFlow<List<FootageSegment>>(emptyList())
     var failing = false
     var unreadable = false
+    val unreadableCameras = mutableSetOf<CameraId>()
 
     override fun observeSegments(): Flow<List<FootageSegment>> = segments.onStart { if (unreadable) error("Can't list the folder") }
+    override suspend fun lookAgain(cameraId: CameraId?) {
+        check(!unreadable) { "Can't list the folder" }
+        check(if (cameraId == null) unreadableCameras.isEmpty() else cameraId !in unreadableCameras) { "Can't list the camera's folder" }
+    }
     override suspend fun record(cameraId: CameraId, start: Instant): FootageWriter = error("Not used")
     /** What each [read] gives. */
     var items: Flow<FootageItem> = emptyFlow()
@@ -109,6 +115,7 @@ class FakeFootage(
         if (failing) error("Disk full")
         segments.update { list -> list.filterNot { it.cameraId == cameraId && !it.isRecording } }
         yield() // As the real one is still busy when what's left is known.
+        lookAgain(cameraId)
     }
 
     override suspend fun freeSpace() = 0L

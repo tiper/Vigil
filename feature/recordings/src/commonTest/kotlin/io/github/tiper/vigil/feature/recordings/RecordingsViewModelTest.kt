@@ -109,6 +109,14 @@ class RecordingsViewModelTest {
     }
 
     @Test
+    fun onlyTheCameraWhoseRecordingsCannotBeLookedUpSaysSo() = runTest {
+        footage.unreadableCameras += CameraId("porch")
+        assertFalse(assertNotNull(recordings().state.value.timeline).isUnreadable)
+        footage.unreadableCameras += door
+        assertTrue(assertNotNull(recordings().state.value.timeline).isUnreadable)
+    }
+
+    @Test
     fun aMomentThatCannotBeReadIsSaidUntilAnotherIsShown() = runTest {
         footage.items = flow { error("Can't open the file") }
         val recordings = recordings()
@@ -733,6 +741,22 @@ class RecordingsViewModelTest {
         footage.failing = true
         recordings.deleteAll()
         assertEquals(1, footage.segments.value.size)
+        assertEquals(RecordingResult.NotDeleted, withTimeoutOrNull(1.seconds) { results.results.first() })
+    }
+
+    @Test
+    fun aDeleteOfRecordingsThatCannotBeLookedUpIsSaid() = runTest {
+        val recordings = recordings()
+        footage.unreadableCameras += door
+        recordings.deleteAll()
+        assertEquals(RecordingResult.NotDeleted, withTimeoutOrNull(1.seconds) { results.results.first() })
+    }
+
+    @Test
+    fun aDeleteWhileNoRecordingsCanBeLookedUpIsSaid() = runTest {
+        val recordings = recordings()
+        footage.unreadable = true
+        recordings.deleteAll()
         assertEquals(RecordingResult.NotDeleted, withTimeoutOrNull(1.seconds) { results.results.first() })
     }
 

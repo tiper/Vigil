@@ -27,7 +27,9 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.withContext
@@ -68,11 +70,14 @@ class RetentionDeletesUseCase(private val footage: FootageRepository, private va
     }
 }
 
-/** One camera's footage, as it grows and as the oldest goes. It ends with an unreadable timeline when it can't be looked up; observing it again tries again. */
+/** One camera's footage, as it grows and as the oldest goes. It ends with an unreadable timeline when it, or some of it, can't be looked up; observing it again tries again. */
 @Inject
 class ObserveFootageUseCase(private val footage: FootageRepository) {
     operator fun invoke(camera: CameraId): Flow<FootageTimeline> =
-        footage.observeSegments().map { all -> all.filter { it.cameraId == camera } }.distinctUntilChanged().map { FootageTimeline(it) }
+        flow {
+            footage.lookAgain(camera)
+            emitAll(footage.observeSegments())
+        }.map { all -> all.filter { it.cameraId == camera } }.distinctUntilChanged().map { FootageTimeline(it) }
             .catch {
                 Diagnostics.problem(it, "footage")
                 emit(FootageTimeline(emptyList(), isUnreadable = true))
@@ -93,15 +98,20 @@ class ReadFootageUseCase(private val footage: FootageRepository) {
         footage.read(segment, from, follow)
 }
 
-/** Deletes one camera's footage, or everyone's along with the recordings that couldn't be saved. */
+/**
+ * Deletes one camera's footage, or everyone's along with the recordings that couldn't be saved. Fails if some can't be
+ * looked up, once the rest is deleted.
+ */
 @Inject
 class DeleteFootageUseCase(private val footage: FootageRepository, private val unsaved: UnsavedRecordingRepository) {
     suspend operator fun invoke(camera: CameraId) = footage.deleteAll(camera)
 
     suspend fun all() {
+        val listed = catching { footage.lookAgain() }
         val deleted = catching { footage.delete(footage.observeSegments().first()) }
         unsaved.deleteAll()
         deleted.getOrThrow()
+        listed.getOrThrow()
     }
 }
 
