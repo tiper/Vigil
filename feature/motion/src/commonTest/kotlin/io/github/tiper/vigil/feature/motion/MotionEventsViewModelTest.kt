@@ -24,6 +24,7 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.days
@@ -90,6 +91,30 @@ class MotionEventsViewModelTest {
     private fun MotionEventsViewModel.shown() = state.value.shown.map { it.id }
 
     @Test
+    fun aRemoveThatFailsSaysSoAndLeavesTheEvents() = runTest {
+        val log = log()
+        events.failing = true
+
+        assertNull(log.remove(events.events.value.first()))
+        assertNull(log.remove(log.state.value.days.first().happenings.first()))
+        assertNull(log.clearShown())
+        assertEquals(listOf("parcel", "visitor", "old"), log.shown())
+    }
+
+    @Test
+    fun removingWhatIsAlreadyGoneIsNoFailure() = runTest {
+        val log = log()
+        val event = events.events.value.first()
+        val row = log.state.value.days.first().happenings.first()
+        events.remove(row.events.mapTo(HashSet()) { it.id } + event.id)
+        // As with the real log, what's already gone is no failure even while pictures can't be deleted.
+        events.failing = true
+
+        assertEquals(emptyList(), log.remove(event))
+        assertEquals(emptyList(), log.remove(row))
+    }
+
+    @Test
     fun everythingIsShownADayAtATimeAndCountsAsSeenOnceOnScreen() = runTest {
         events.add(event("late", porch, 3 * 86_400 + 120, Detection.Motion))
         val log = log()
@@ -144,7 +169,7 @@ class MotionEventsViewModelTest {
     fun clearingTakesOnlyWhatsShown() = runTest {
         val log = log()
         log.showCamera(door)
-        val removed = log.clearShown()
+        val removed = assertNotNull(log.clearShown())
         assertEquals(listOf("visitor", "old"), removed.map { it.id })
         assertEquals(listOf("parcel"), events.events.value.map { it.id })
     }
@@ -156,7 +181,7 @@ class MotionEventsViewModelTest {
         val row = log.state.value.days.first().happenings.first { it.camera == door }
         assertEquals(listOf("visitor again", "visitor"), row.events.map { it.id })
 
-        assertEquals(2, log.remove(row).size)
+        assertEquals(2, log.remove(row)?.size)
         assertEquals(listOf("parcel", "old"), log.shown())
     }
 
@@ -180,7 +205,7 @@ class MotionEventsViewModelTest {
     @Test
     fun undoingARemovalPutsTheEventsBackAndKeepsTheirClips() = runTest {
         val log = log()
-        val removed = log.clearShown()
+        val removed = assertNotNull(log.clearShown())
         log.settle(removed, undone = true)
         assertEquals(listOf("parcel", "visitor", "old"), log.shown())
         assertEquals(emptyList(), media.deleted)
@@ -189,7 +214,7 @@ class MotionEventsViewModelTest {
     @Test
     fun aRemovalLeftAloneTakesTheClipsToo() = runTest {
         val log = log()
-        val removed = log.clearShown()
+        val removed = assertNotNull(log.clearShown())
         log.settle(removed, undone = false)
         assertEquals(emptyList(), log.shown())
         assertEquals(listOf("visitor.mp4"), media.deleted)
@@ -198,7 +223,7 @@ class MotionEventsViewModelTest {
     @Test
     fun aRemovalIsSettledAfterTheScreenHasGone() = runTest {
         val log = log()
-        val removed = log.clearShown()
+        val removed = assertNotNull(log.clearShown())
         // Back, with the offer to undo still showing.
         log.viewModelScope.cancel()
         log.settle(removed, undone = false)

@@ -1,6 +1,8 @@
 package io.github.tiper.vigil.data.platform
 
 import io.github.tiper.vigil.data.StorageLocation
+import io.github.tiper.vigil.data.media.listFolder
+import kotlinx.io.IOException
 import kotlinx.io.buffered
 import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
@@ -12,9 +14,13 @@ internal interface PictureStore {
 
     fun write(name: String, jpeg: ByteArray)
 
+    /**
+     * Fails if it's still there, or the store can't be listed to tell; so in a folder that can be entered but not
+     * listed, deleting one that isn't there fails too.
+     */
     fun delete(name: String)
 
-    /** Every name in the store. */
+    /** Every name in the store. Fails if they can't be listed, rather than giving none. */
     fun names(): List<String>
 }
 
@@ -33,10 +39,18 @@ internal class FilePictureStore(private val directory: String) : PictureStore {
         SystemFileSystem.sink(Path(directory, name)).buffered().use { it.write(jpeg) }
     }
 
-    override fun delete(name: String) = SystemFileSystem.delete(Path(directory, name), mustExist = false)
+    override fun delete(name: String) {
+        val file = Path(directory, name)
+        if (SystemFileSystem.exists(file)) {
+            SystemFileSystem.delete(file, mustExist = false)
+        } else if (name in names()) {
+            // In a folder Vigil can list but not enter, a picture can't be seen, and would pass for deleted.
+            throw IOException("Can't delete $name")
+        }
+    }
 
     override fun names(): List<String> {
         val folder = Path(directory)
-        return if (SystemFileSystem.exists(folder)) SystemFileSystem.list(folder).map { it.name } else emptyList()
+        return if (SystemFileSystem.exists(folder)) listFolder(folder).map { it.name } else emptyList()
     }
 }

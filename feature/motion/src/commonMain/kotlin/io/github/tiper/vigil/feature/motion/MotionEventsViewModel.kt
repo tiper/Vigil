@@ -124,16 +124,16 @@ class MotionEventsViewModel(
 
     suspend fun picture(event: MotionEvent): ByteArray? = getPicture(event)
 
-    /** @return what was removed, to give to [settle]; nothing if it couldn't be. */
-    suspend fun remove(event: MotionEvent): List<MotionEvent> = catching { listOfNotNull(removeEvent(event.id)) }.getOrDefault(emptyList())
+    /** @return what was removed, to give to [settle]: nothing if it was gone already, `null` if it couldn't be removed. */
+    suspend fun remove(event: MotionEvent): List<MotionEvent>? = catching { listOfNotNull(removeEvent(event.id)) }.getOrNull()
 
     /** Removes a row of the log: everything it stands for. @return as [remove]. */
-    suspend fun remove(happening: Happening): List<MotionEvent> =
-        catching { removeEvents(happening.events.mapTo(HashSet()) { it.id }) }.getOrDefault(emptyList())
+    suspend fun remove(happening: Happening): List<MotionEvent>? =
+        catching { removeEvents(happening.events.mapTo(HashSet()) { it.id }) }.getOrNull()
 
     /** Removes the events on screen. @return as [remove]. */
-    suspend fun clearShown(): List<MotionEvent> =
-        catching { removeEvents(state.value.shown.mapTo(HashSet()) { it.id }) }.getOrDefault(emptyList())
+    suspend fun clearShown(): List<MotionEvent>? =
+        catching { removeEvents(state.value.shown.mapTo(HashSet()) { it.id }) }.getOrNull()
 
     /**
      * Ends a removal: [undone] puts the events back, otherwise their clips go too. Runs in the

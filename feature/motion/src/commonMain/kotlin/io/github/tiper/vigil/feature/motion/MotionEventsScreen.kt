@@ -74,6 +74,7 @@ import io.github.tiper.vigil.feature.motion.resources.events_capacity
 import io.github.tiper.vigil.feature.motion.resources.events_deleted
 import io.github.tiper.vigil.feature.motion.resources.events_empty
 import io.github.tiper.vigil.feature.motion.resources.events_empty_title
+import io.github.tiper.vigil.feature.motion.resources.events_not_deleted
 import io.github.tiper.vigil.feature.motion.resources.events_title
 import io.github.tiper.vigil.feature.motion.resources.every_camera
 import io.github.tiper.vigil.feature.motion.resources.today
@@ -139,10 +140,16 @@ fun MotionEventsScreen(
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
-    fun offerUndo(message: suspend () -> String, removed: List<MotionEvent>) {
-        if (removed.isEmpty()) return
+    /** @param removed as the view model's remove gives it: `null` says none could go. */
+    fun offerUndo(message: suspend () -> String, removed: List<MotionEvent>?) {
+        if (removed?.isEmpty() == true) return
         scope.launch {
             snackbar.currentSnackbarData?.dismiss()
+            if (removed == null) {
+                // As when their pictures can't be deleted: they stay, and say so.
+                snackbar.showSnackbar(getString(Res.string.events_not_deleted))
+                return@launch
+            }
             var undone = false
             try {
                 undone = snackbar.showSnackbar(message(), actionLabel = getString(Res.string.undo), duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed
@@ -184,10 +191,13 @@ fun MotionEventsScreen(
                                     happening,
                                     viewModel,
                                     onClick = { openEvent = happening.latest.id },
-                                    onDelete = {
+                                    onDelete = { putBack ->
                                         scope.launch {
-                                            val count = happening.events.size
-                                            offerUndo({ getPluralString(Res.plurals.events_deleted, count, count) }, viewModel.remove(happening))
+                                            val removed = viewModel.remove(happening)
+                                            val count = removed?.size ?: 0
+                                            // First: the row going back can be cut short, and what went must still be offered back.
+                                            offerUndo({ getPluralString(Res.plurals.events_deleted, count, count) }, removed)
+                                            if (count < happening.events.size) putBack()
                                         }
                                     },
                                 )
@@ -217,7 +227,8 @@ fun MotionEventsScreen(
                 clearing = false
                 scope.launch {
                     val removed = viewModel.clearShown()
-                    offerUndo({ getPluralString(Res.plurals.events_deleted, removed.size, removed.size) }, removed)
+                    val count = removed?.size ?: 0
+                    offerUndo({ getPluralString(Res.plurals.events_deleted, count, count) }, removed)
                 }
             },
             onDismiss = { clearing = false },
@@ -304,18 +315,20 @@ private fun DayHeader(day: EventDay) {
     )
 }
 
+/** @param onDelete given what puts the row back, should some of the happening not go. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalTime::class)
 @Composable
-private fun HappeningRow(happening: Happening, viewModel: MotionEventsViewModel, onClick: () -> Unit, onDelete: () -> Unit) {
+private fun HappeningRow(happening: Happening, viewModel: MotionEventsViewModel, onClick: () -> Unit, onDelete: (putBack: suspend () -> Unit) -> Unit) {
     val event = happening.latest
     // Not saved: a row that undo brings back would remember it was swiped away, and go again.
     val threshold = SwipeToDismissBoxDefaults.positionalThreshold
     val state = remember { SwipeToDismissBoxState(SwipeToDismissBoxValue.Settled, threshold) }
     val deleteLabel = stringResource(CoreRes.string.delete)
+    val delete = { onDelete { state.reset() } }
     SwipeToDismissBox(
         state = state,
         enableDismissFromStartToEnd = false,
-        onDismiss = { if (it == SwipeToDismissBoxValue.EndToStart) onDelete() },
+        onDismiss = { if (it == SwipeToDismissBoxValue.EndToStart) delete() },
         backgroundContent = {
             Box(
                 Modifier.fillMaxSize().background(MaterialTheme.colorScheme.errorContainer).padding(horizontal = 24.dp),
@@ -334,7 +347,7 @@ private fun HappeningRow(happening: Happening, viewModel: MotionEventsViewModel,
                 .focusHighlight()
                 .clickable(onClick = onClick)
                 .semantics {
-                    customActions = listOf(CustomAccessibilityAction(deleteLabel) { onDelete(); true })
+                    customActions = listOf(CustomAccessibilityAction(deleteLabel) { delete(); true })
                 }
                 .padding(16.dp, 8.dp),
         ) {
