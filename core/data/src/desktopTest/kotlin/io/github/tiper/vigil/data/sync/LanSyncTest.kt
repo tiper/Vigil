@@ -1,6 +1,7 @@
 package io.github.tiper.vigil.data.sync
 
 import io.github.tiper.vigil.sync.MdnsDiscovery
+import io.github.tiper.vigil.sync.MdnsSocket
 import io.github.tiper.vigil.sync.PairResult
 import io.github.tiper.vigil.sync.PairingCode
 import io.github.tiper.vigil.sync.SyncDevice
@@ -22,7 +23,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 
-/** Two engines on this machine, over real sockets and real multicast DNS, which CI machines needn't have. */
+/**
+ * Two engines on this machine, over real sockets and real multicast DNS, which CI machines needn't have.
+ * Their sync servers listen on loopback and their adverts give that address, so nothing else on the network can connect to
+ * them, though the adverts themselves still go out on it.
+ */
 class LanSyncTest {
     @Test
     fun pairsAndSyncsOverTheNetwork(): Unit = runBlocking {
@@ -36,6 +41,7 @@ class LanSyncTest {
                 tv.engine.startPairing()
                 val waiting = desktop.engine.status.first { status -> status.waiting.any { it.device.id == tv.id } }
                     .waiting.first { it.device.id == tv.id }
+                assertEquals(LOOPBACK, waiting.host)
                 assertEquals(PairResult.Paired, desktop.engine.pair(waiting, tv.engine.status.value.code!!))
                 tv.store.records.first { it["camera/1"]?.value == "Hall" }
                 tv.store.put("camera/1", "Front door")
@@ -51,8 +57,10 @@ class LanSyncTest {
         private var group: SyncGroup? = null
         val engine = SyncEngine(
             me = SyncDevice(id, id),
-            network = KtorSyncNetwork(Dispatchers.IO),
-            discovery = MdnsDiscovery(JvmMdnsSocket()),
+            network = KtorSyncNetwork(Dispatchers.IO, LOOPBACK),
+            discovery = MdnsDiscovery(object : MdnsSocket by JvmMdnsSocket() {
+                override fun addresses() = listOf(LOOPBACK)
+            }),
             store = store,
             settings = object : SyncSettings {
                 override suspend fun group() = group
@@ -63,6 +71,11 @@ class LanSyncTest {
             },
             random = secureRandom,
         )
+    }
+
+    private companion object {
+        /** IPv4, as adverts carry only IPv4 addresses. */
+        const val LOOPBACK = "127.0.0.1"
     }
 
     private class Store(private val device: String) : SyncStore {
