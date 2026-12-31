@@ -173,14 +173,14 @@ internal class DefaultFootageRepository(
     }
 
     override suspend fun deleteAll(cameraId: CameraId) {
-        // What can be listed again is deleted too; what still can't fails it below, unless its folder goes.
-        catching { lookAgain(cameraId) }
+        // What can be listed again is deleted too. What still can't fails it below: this camera's folder unless it goes, the root even so.
+        val listed = catching { lookAgain(cameraId) }
         delete(segments.value.filter { it.cameraId == cameraId })
         withContext(io) {
             // Only once it's empty, and under the lock: record() makes the folder and opens its file in it under the lock too.
             lock.withLock { runCatching { SystemFileSystem.delete(Path(root, folder(cameraId)), mustExist = false) } }
         }
-        lookAgain(cameraId)
+        if (listed.isFailure) lookAgain(cameraId)
     }
 
     override suspend fun freeSpace(): Long = withContext(io) { library.freeSpace(root.toString()) }

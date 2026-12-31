@@ -72,7 +72,8 @@ class FakeMedia : MediaRepository {
 
 /**
  * Footage this device recorded by itself: [segments], each read as nothing. [deleteAll] keeps those still recording, as the
- * real one does. Deleting throws while [failing], looking it up while [unreadable], and looking again for the footage of one of [unreadableCameras].
+ * real one does. Deleting throws while [failing], looking it up while [unreadable], and looking again for the footage of one of [unreadableCameras],
+ * as does deleting all of it, once the rest is deleted.
  */
 @OptIn(ExperimentalTime::class)
 class FakeFootage(
@@ -112,6 +113,7 @@ class FakeFootage(
         if (failing) error("Disk full")
         segments.update { list -> list.filterNot { it.cameraId == cameraId && !it.isRecording } }
         yield() // As the real one is still busy when what's left is known.
+        lookAgain(cameraId)
     }
 
     override suspend fun freeSpace() = 0L

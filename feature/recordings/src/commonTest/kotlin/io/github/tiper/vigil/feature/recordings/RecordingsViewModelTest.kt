@@ -745,6 +745,14 @@ class RecordingsViewModelTest {
     }
 
     @Test
+    fun aDeleteOfRecordingsThatCannotBeLookedUpIsSaid() = runTest {
+        val recordings = recordings()
+        footage.unreadableCameras += door
+        recordings.deleteAll()
+        assertEquals(RecordingResult.NotDeleted, withTimeoutOrNull(1.seconds) { results.results.first() })
+    }
+
+    @Test
     fun aDeleteThatFailsLeavesTheScreenWhereItWas() = runTest {
         val recordings = recordings()
         val before = assertNotNull(recordings.position.value)
