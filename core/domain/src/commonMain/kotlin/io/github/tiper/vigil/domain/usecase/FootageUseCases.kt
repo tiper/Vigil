@@ -99,8 +99,8 @@ class ReadFootageUseCase(private val footage: FootageRepository) {
 }
 
 /**
- * Deletes one camera's footage, or everyone's along with the recordings that couldn't be saved. Fails if some can't be
- * looked up, once the rest is deleted.
+ * Deletes one camera's footage, or everyone's along with the recordings that couldn't be saved. Fails, keeping every
+ * reason, if any can't be looked up or deleted, once the rest is deleted.
  */
 @Inject
 class DeleteFootageUseCase(private val footage: FootageRepository, private val unsaved: UnsavedRecordingRepository) {
@@ -109,12 +109,11 @@ class DeleteFootageUseCase(private val footage: FootageRepository, private val u
     suspend fun all() {
         val listed = catching { footage.lookAgain() }
         val deleted = catching { footage.delete(footage.observeSegments().first()) }
-        catching { unsaved.deleteAll() }.onFailure { failed ->
-            listOf(deleted, listed).forEach { it.exceptionOrNull()?.let(failed::addSuppressed) }
+        val failures = listOf(catching { unsaved.deleteAll() }, deleted, listed).mapNotNull { it.exceptionOrNull() }
+        failures.firstOrNull()?.let { failed ->
+            failures.drop(1).forEach(failed::addSuppressed)
             throw failed
         }
-        deleted.getOrThrow()
-        listed.getOrThrow()
     }
 }
 

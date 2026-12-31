@@ -21,6 +21,24 @@ import kotlinx.coroutines.test.runTest
 class DeleteFootageUseCaseTest {
     @Test
     fun whenNothingCanBeDeletedEachReasonIsKept() = runTest {
+        val failed = assertFailsWith<IllegalStateException> { deleteFootage(unsavedCanGo = false).all() }
+        assertEquals(
+            listOf("Can't list the unsaved recordings", "Can't delete the footage", "Can't list the footage"),
+            listOf(failed.message) + failed.suppressedExceptions.map { it.message },
+        )
+    }
+
+    @Test
+    fun whenOnlyTheUnsavedRecordingsGoTheFootagesReasonsAreKept() = runTest {
+        val failed = assertFailsWith<IllegalStateException> { deleteFootage(unsavedCanGo = true).all() }
+        assertEquals(
+            listOf("Can't delete the footage", "Can't list the footage"),
+            listOf(failed.message) + failed.suppressedExceptions.map { it.message },
+        )
+    }
+
+    /** Footage that can neither be listed nor deleted, and unsaved recordings that can be deleted if [unsavedCanGo]. */
+    private fun deleteFootage(unsavedCanGo: Boolean): DeleteFootageUseCase {
         val footage = object : FootageRepository {
             override val isSupported = true
             override val background = BackgroundRecording.WhileRunning
@@ -36,12 +54,8 @@ class DeleteFootageUseCaseTest {
             override fun observeSize(): Flow<Long> = flowOf(0)
             override suspend fun freeSpace() = 0L
             override suspend fun retry() = UnsavedRecordingRepository.Retried()
-            override suspend fun deleteAll() = throw IllegalStateException("Can't list the unsaved recordings")
+            override suspend fun deleteAll() = check(unsavedCanGo) { "Can't list the unsaved recordings" }
         }
-        val failed = assertFailsWith<IllegalStateException> { DeleteFootageUseCase(footage, unsaved).all() }
-        assertEquals(
-            listOf("Can't list the unsaved recordings", "Can't delete the footage", "Can't list the footage"),
-            listOf(failed.message) + failed.suppressedExceptions.map { it.message },
-        )
+        return DeleteFootageUseCase(footage, unsaved)
     }
 }
