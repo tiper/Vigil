@@ -46,7 +46,6 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.ExperimentalTime
 import kotlin.time.Instant
 import kotlinx.datetime.TimeZone
-import kotlinx.datetime.offsetAt
 import kotlinx.datetime.toLocalDateTime
 import org.jetbrains.compose.resources.stringResource
 
@@ -175,10 +174,7 @@ private fun DrawScope.drawTicks(
 ) {
     val room = (size.width / 72.dp.toPx()).coerceAtLeast(1f)
     val step = STEPS.firstOrNull { it >= span / room.toDouble() } ?: STEPS.last()
-    // Round in local time: 15:00 here, wherever midnight UTC falls.
-    val offset = zone.offsetAt(from).totalSeconds.seconds
-    val stepMs = step.inWholeMilliseconds
-    var tick = Instant.fromEpochMilliseconds(((from + offset).toEpochMilliseconds() / stepMs + 1) * stepMs) - offset
+    var tick = firstTick(from, step, zone)
     while (tick <= until) {
         val at = x(tick)
         drawLine(style.color, Offset(at, baseline), Offset(at, baseline + 4.dp.toPx()), strokeWidth = 1.dp.toPx())
@@ -192,6 +188,14 @@ private fun DrawScope.drawTicks(
         if (left >= 0 && left + measured.size.width <= size.width) drawText(measured, topLeft = Offset(left, baseline + 5.dp.toPx()))
         tick += step
     }
+}
+
+/** The first whole [step] after [from], rounded in local time: 15:00 here, wherever midnight UTC falls. */
+@OptIn(ExperimentalTime::class)
+internal fun firstTick(from: Instant, step: Duration, zone: TimeZone): Instant {
+    val offset = zone.offsetAt(from).totalSeconds.seconds
+    val stepMs = step.inWholeMilliseconds
+    return Instant.fromEpochMilliseconds(((from + offset).toEpochMilliseconds() / stepMs + 1) * stepMs) - offset
 }
 
 private val STEPS = listOf(10.seconds, 30.seconds, 1.minutes, 5.minutes, 15.minutes, 30.minutes, 1.hours, 3.hours, 6.hours, 12.hours, 1.days)
