@@ -2,6 +2,7 @@ package io.github.tiper.vigil.data.platform
 
 import io.github.tiper.vigil.data.StorageLocation
 import io.github.tiper.vigil.data.media.listFolder
+import kotlinx.io.IOException
 import kotlinx.io.buffered
 import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
@@ -13,7 +14,7 @@ internal interface PictureStore {
 
     fun write(name: String, jpeg: ByteArray)
 
-    /** Fails if it may still be there, as when the store can't be listed. */
+    /** Fails if it's still there, or the store can't be listed to tell. */
     fun delete(name: String)
 
     /** Every name in the store. Fails if they can't be listed, rather than giving none. */
@@ -37,8 +38,12 @@ internal class FilePictureStore(private val directory: String) : PictureStore {
 
     override fun delete(name: String) {
         val file = Path(directory, name)
-        // In a folder that can't be read, a picture can't be seen either, and would pass for deleted.
-        if (SystemFileSystem.exists(file)) SystemFileSystem.delete(file, mustExist = false) else names()
+        if (SystemFileSystem.exists(file)) {
+            SystemFileSystem.delete(file, mustExist = false)
+        } else if (name in names()) {
+            // In a folder Vigil can list but not enter, a picture can't be seen, and would pass for deleted.
+            throw IOException("Can't delete $name")
+        }
     }
 
     override fun names(): List<String> {

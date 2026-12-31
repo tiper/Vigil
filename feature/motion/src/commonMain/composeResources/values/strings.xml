@@ -26,6 +26,7 @@
         <item quantity="one">Event deleted</item>
         <item quantity="other">%1$d events deleted</item>
     </plurals>
+    <string name="events_not_deleted">Couldn't delete that</string>
     <string name="clear_body">Their pictures and videos go with them. A camera's recordings stay.</string>
     <plurals name="clear_title">
         <item quantity="one">Delete %1$d event?</item>

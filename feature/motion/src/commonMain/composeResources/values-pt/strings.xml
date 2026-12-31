@@ -26,6 +26,7 @@
         <item quantity="one">Evento eliminado</item>
         <item quantity="other">%1$d eventos eliminados</item>
     </plurals>
+    <string name="events_not_deleted">Não foi possível eliminar</string>
     <string name="clear_body">As imagens e os vídeos dos eventos também são eliminados. As gravações da câmara ficam.</string>
     <plurals name="clear_title">
         <item quantity="one">Eliminar %1$d evento?</item>

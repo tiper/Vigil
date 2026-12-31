@@ -90,6 +90,17 @@ class MotionEventsViewModelTest {
     private fun MotionEventsViewModel.shown() = state.value.shown.map { it.id }
 
     @Test
+    fun aRemoveThatFailsGivesNothingBackAndLeavesTheEvents() = runTest {
+        val log = log()
+        events.failing = true
+
+        assertEquals(emptyList(), log.remove(events.events.value.first()))
+        assertEquals(emptyList(), log.remove(log.state.value.days.first().happenings.first()))
+        assertEquals(emptyList(), log.clearShown())
+        assertEquals(listOf("parcel", "visitor", "old"), log.shown())
+    }
+
+    @Test
     fun everythingIsShownADayAtATimeAndCountsAsSeenOnceOnScreen() = runTest {
         events.add(event("late", porch, 3 * 86_400 + 120, Detection.Motion))
         val log = log()

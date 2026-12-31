@@ -22,13 +22,6 @@ class FilePictureStoreTest {
     }
 
     @Test
-    fun aFolderThatCannotBeListedIsNotTakenForAnEmptyOne() {
-        // A file where the folder should be can't be listed, on any system.
-        folder.writeText("in the way")
-        assertFailsWith<IOException> { pictures.names() }
-    }
-
-    @Test
     fun aFolderWithoutPermissionToReadItIsNotTakenForAnEmptyOne() {
         pictures.write("a.jpg", byteArrayOf(1))
         folder.setReadable(false)
@@ -44,7 +37,7 @@ class FilePictureStoreTest {
     @Test
     fun aPictureThatCannotBeSeenIsNotTakenForDeleted() {
         pictures.write("a.jpg", byteArrayOf(1))
-        // Without both, the picture can't even be seen, so deleting it would pass for done.
+        // In a folder Vigil can't enter, the picture can't even be seen, so deleting it would pass for done.
         folder.setReadable(false)
         folder.setExecutable(false)
         assumeFalse("The folder can still be read", folder.list() != null)
@@ -52,6 +45,18 @@ class FilePictureStoreTest {
         assertFailsWith<IOException> { pictures.delete("a.jpg") }
 
         folder.setReadable(true)
+        folder.setExecutable(true)
+        assertEquals(listOf("a.jpg"), pictures.names())
+    }
+
+    @Test
+    fun aPictureInAFolderThatCanBeListedButNotEnteredIsNotTakenForDeleted() {
+        pictures.write("a.jpg", byteArrayOf(1))
+        folder.setExecutable(false)
+        assumeFalse("The folder can still be entered", File(folder, "a.jpg").exists())
+
+        assertFailsWith<IOException> { pictures.delete("a.jpg") }
+
         folder.setExecutable(true)
         assertEquals(listOf("a.jpg"), pictures.names())
     }

@@ -81,18 +81,17 @@ internal class DefaultMotionEventRepository(
 
     override suspend fun remove(id: String): MotionEvent? = change {
         val event = events.value.firstOrNull { it.id == id } ?: return@change null
-        event.withPicture().also {
-            pictures.delete(id.fileName)
-            save(events.value - event)
-        }
+        event.withPictureDeleted().also { save(events.value - event) }
     }
 
     override suspend fun remove(ids: Set<String>): List<MotionEvent> = change {
-        val (removed, kept) = events.value.partition { it.id in ids }
-        removed.map { it.withPicture() }.also {
-            it.forEach { event -> pictures.delete(event.id.fileName) }
-            save(kept)
-        }
+        val tried = events.value.filter { it.id in ids }.map { catching { it.withPictureDeleted() } }
+        val removed = tried.mapNotNull { it.getOrNull() }
+        // Those whose pictures went leave the log, and the rest stay; it fails only if none could go.
+        if (removed.isEmpty()) tried.firstOrNull { it.isFailure }?.getOrThrow()
+        val gone = removed.mapTo(HashSet()) { it.id }
+        save(events.value.filterNot { it.id in gone })
+        removed
     }
 
     override suspend fun restore(events: List<MotionEvent>) = change {
@@ -131,7 +130,8 @@ internal class DefaultMotionEventRepository(
     /** Pictures left behind if the app stopped between saving one and saving the log, or that couldn't be deleted. */
     private fun throwAwayStrays() {
         val known = events.value.mapTo(HashSet()) { it.id.fileName }
-        pictures.names().filter { it !in known }.forEach(pictures::delete)
+        // One that can't be deleted waits for the next time; listing them all again on each change would cost more.
+        pictures.names().filter { it !in known }.forEach { catching { pictures.delete(it) } }
     }
 
     /** Keeps [CAPACITY] of [updated], which is newest first; the rest go with their pictures and clips. */
@@ -141,7 +141,7 @@ internal class DefaultMotionEventRepository(
         store.write(LOG_KEY, json.encodeToString(ListSerializer(EventEntity.serializer()), kept.map { it.toEntity() }))
         dropped.forEach {
             // The event is gone all the same; its picture goes once it can.
-            catching { pictures.delete(it.id.fileName) }.onFailure { strays = true }
+            if (it.hasPicture) catching { pictures.delete(it.id.fileName) }.onFailure { strays = true }
             it.clip?.let { clip -> media.deleteVideo(clip) }
         }
     }
@@ -159,6 +159,9 @@ internal class DefaultMotionEventRepository(
     }
 
     private fun MotionEvent.withPicture() = copy(jpeg = pictures.read(id.fileName))
+
+    /** With its picture, which is then deleted. Deleting one that was never there would cost a look at them all. */
+    private fun MotionEvent.withPictureDeleted() = withPicture().also { if (hasPicture) pictures.delete(id.fileName) }
 
     private fun MotionEvent.withoutPicture() = copy(jpeg = null)
 

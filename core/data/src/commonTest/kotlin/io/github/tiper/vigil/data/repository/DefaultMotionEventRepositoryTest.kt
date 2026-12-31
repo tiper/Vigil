@@ -9,6 +9,7 @@ import io.github.tiper.vigil.domain.repository.MediaRepository
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFails
 import kotlin.test.assertNull
 import kotlin.time.ExperimentalTime
 import kotlin.time.Instant
@@ -206,15 +207,77 @@ class DefaultMotionEventRepositoryTest {
     fun anEventStillComesInWhenThePictureOfOneRollingOffCannotBeDeleted() = runTest {
         val repository = repository()
         repeat(200) { repository.add(event("e$it", it.toLong())) }
-        pictures.undeletable = true
+        pictures.undeletable += "e0.jpg"
 
         repository.add(event("new", 1_000))
 
         assertEquals("new", repository.observeEvents().first().first().id)
         assertEquals(200, repository.observeEvents().first().size)
-        pictures.undeletable = false
-        repository.observeEvents().first()
+        // Tried again when the pictures are next looked over, and at the latest when Vigil starts again.
+        pictures.undeletable.clear()
+        repository().observeEvents().first()
         assertNull(repository.picture("e0"))
+    }
+
+    @Test
+    fun anEventWhosePictureCannotBeDeletedStays() = runTest {
+        val repository = repository()
+        repository.add(event("a", 1_000))
+        pictures.undeletable += "a.jpg"
+
+        assertFails { repository.remove("a") }
+
+        assertEquals(listOf("a"), repository.observeEvents().first().map { it.id })
+        assertContentEquals(byteArrayOf(1, 2), repository.picture("a"))
+    }
+
+    @Test
+    fun eventsWhosePicturesCannotBeDeletedStayAndTheOthersGo() = runTest {
+        val repository = repository()
+        repository.add(event("a", 1_000))
+        repository.add(event("b", 2_000))
+        repository.add(event("c", 3_000))
+        pictures.undeletable += "b.jpg"
+
+        val removed = repository.remove(setOf("a", "b", "c"))
+
+        assertEquals(setOf("a", "c"), removed.mapTo(HashSet()) { it.id })
+        assertEquals(listOf("b"), repository.observeEvents().first().map { it.id })
+        assertContentEquals(byteArrayOf(1, 2), repository.picture("b"))
+    }
+
+    @Test
+    fun eventsNoneOfWhosePicturesCanBeDeletedAllStay() = runTest {
+        val repository = repository()
+        repository.add(event("a", 1_000))
+        repository.add(event("b", 2_000))
+        pictures.undeletable += setOf("a.jpg", "b.jpg")
+
+        assertFails { repository.remove(setOf("a", "b")) }
+
+        assertEquals(listOf("b", "a"), repository.observeEvents().first().map { it.id })
+    }
+
+    @Test
+    fun anEventWithoutAPictureLeavesThePicturesAlone() = runTest {
+        val repository = repository()
+        repository.add(event("a", 1_000, jpeg = null))
+        // Deleting a picture that isn't there costs a look at all of them.
+        pictures.undeletable += "a.jpg"
+
+        assertEquals("a", repository.remove("a")?.id)
+        assertEquals(emptyList(), repository.observeEvents().first())
+    }
+
+    @Test
+    fun aPictureLeftBehindThatCannotBeDeletedIsNotLookedForAgainAndAgain() = runTest {
+        pictures.write("stuck.jpg", byteArrayOf(9))
+        pictures.undeletable += "stuck.jpg"
+        val repository = repository()
+
+        repeat(3) { repository.observeEvents().first() }
+
+        assertEquals(1, pictures.listings)
     }
 
     private class MapStore : KeyValueStore {
@@ -229,22 +292,26 @@ class DefaultMotionEventRepositoryTest {
         }
     }
 
-    /** Pictures in memory. Listing them fails while [unlistable], and deleting one while [undeletable]. */
+    /** Pictures in memory. Listing them fails while [unlistable], and deleting one of [undeletable]. */
     private class MapPictures : PictureStore {
         val files = HashMap<String, ByteArray>()
         var unlistable = false
-        var undeletable = false
+        val undeletable = mutableSetOf<String>()
+        var listings = 0
         override fun read(name: String) = files[name]
         override fun write(name: String, jpeg: ByteArray) {
             files[name] = jpeg
         }
 
         override fun delete(name: String) {
-            check(!undeletable) { "Can't delete $name" }
+            check(name !in undeletable) { "Can't delete $name" }
             files.remove(name)
         }
 
-        override fun names() = files.keys.toList().also { check(!unlistable) { "Can't list the pictures" } }
+        override fun names() = files.keys.toList().also {
+            listings++
+            check(!unlistable) { "Can't list the pictures" }
+        }
     }
 
     private class Media : MediaRepository {
