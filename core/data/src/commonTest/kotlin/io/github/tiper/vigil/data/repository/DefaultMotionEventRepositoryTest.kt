@@ -187,6 +187,36 @@ class DefaultMotionEventRepositoryTest {
         assertEquals(emptyList(), pictures.names())
     }
 
+    @Test
+    fun picturesWithoutAnEventGoOnceThePicturesCanBeListed() = runTest {
+        pictures.write("left-behind.jpg", byteArrayOf(9))
+        pictures.unlistable = true
+        val repository = repository()
+
+        // The log still shows while its pictures can't be listed.
+        repository.add(event("a", 1_000))
+        assertEquals(listOf("a"), repository.observeEvents().first().map { it.id })
+
+        pictures.unlistable = false
+        repository.observeEvents().first()
+        assertEquals(listOf("a.jpg"), pictures.names())
+    }
+
+    @Test
+    fun anEventStillComesInWhenThePictureOfOneRollingOffCannotBeDeleted() = runTest {
+        val repository = repository()
+        repeat(200) { repository.add(event("e$it", it.toLong())) }
+        pictures.undeletable = true
+
+        repository.add(event("new", 1_000))
+
+        assertEquals("new", repository.observeEvents().first().first().id)
+        assertEquals(200, repository.observeEvents().first().size)
+        pictures.undeletable = false
+        repository.observeEvents().first()
+        assertNull(repository.picture("e0"))
+    }
+
     private class MapStore : KeyValueStore {
         val values = HashMap<String, String>()
         override suspend fun read(key: String) = values[key]
@@ -199,18 +229,22 @@ class DefaultMotionEventRepositoryTest {
         }
     }
 
+    /** Pictures in memory. Listing them fails while [unlistable], and deleting one while [undeletable]. */
     private class MapPictures : PictureStore {
         val files = HashMap<String, ByteArray>()
+        var unlistable = false
+        var undeletable = false
         override fun read(name: String) = files[name]
         override fun write(name: String, jpeg: ByteArray) {
             files[name] = jpeg
         }
 
         override fun delete(name: String) {
+            check(!undeletable) { "Can't delete $name" }
             files.remove(name)
         }
 
-        override fun names() = files.keys.toList()
+        override fun names() = files.keys.toList().also { check(!unlistable) { "Can't list the pictures" } }
     }
 
     private class Media : MediaRepository {

@@ -53,6 +53,9 @@ internal class DefaultMotionEventRepository(
     private val mutex = Mutex()
     private var loaded = false
 
+    /** Whether pictures may be left without their event, to throw away once they can be listed. */
+    private var strays = true
+
     override fun observeEvents(): Flow<List<MotionEvent>> = flow {
         change {}
         emitAll(events)
@@ -111,6 +114,7 @@ internal class DefaultMotionEventRepository(
     private suspend fun <T> change(block: suspend () -> T): T = withContext(io) {
         mutex.withLock {
             if (!loaded) load()
+            if (strays) strays = catching { throwAwayStrays() }.isFailure
             block()
         }
     }
@@ -122,8 +126,11 @@ internal class DefaultMotionEventRepository(
         }.getOrNull().orEmpty()
         events.value = saved.map { it.toDomain() }
         seenUntil.value = store.read(SEEN_KEY)?.toLongOrNull() ?: Long.MIN_VALUE
-        // Left behind if the app stopped between saving a picture and saving the log.
-        val known = saved.mapTo(HashSet()) { it.id.fileName }
+    }
+
+    /** Pictures left behind if the app stopped between saving one and saving the log, or that couldn't be deleted. */
+    private fun throwAwayStrays() {
+        val known = events.value.mapTo(HashSet()) { it.id.fileName }
         pictures.names().filter { it !in known }.forEach(pictures::delete)
     }
 
@@ -133,7 +140,8 @@ internal class DefaultMotionEventRepository(
         events.value = kept
         store.write(LOG_KEY, json.encodeToString(ListSerializer(EventEntity.serializer()), kept.map { it.toEntity() }))
         dropped.forEach {
-            pictures.delete(it.id.fileName)
+            // The event is gone all the same; its picture goes once it can.
+            catching { pictures.delete(it.id.fileName) }.onFailure { strays = true }
             it.clip?.let { clip -> media.deleteVideo(clip) }
         }
     }
