@@ -6,7 +6,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 
-/** The motion event log in memory, newest first as the real one keeps it. Removing fails while [failing]. */
+/** The motion event log in memory, newest first as the real one keeps it. Removing fails while [failing], unless what's asked for is already gone. */
 class FakeMotionEvents(vararg events: MotionEvent) : MotionEventRepository {
     val events = MutableStateFlow(events.sortedByDescending { it.at })
     var failing = false
@@ -26,7 +26,7 @@ class FakeMotionEvents(vararg events: MotionEvent) : MotionEventRepository {
     override suspend fun remove(id: String): MotionEvent? = remove(setOf(id)).firstOrNull()
 
     override suspend fun remove(ids: Set<String>): List<MotionEvent> {
-        check(!failing) { "Can't delete their pictures" }
+        check(!failing || events.value.none { it.id in ids }) { "Can't delete their pictures" }
         val removed = events.value.filter { it.id in ids }
         events.update { list -> list.filterNot { it.id in ids } }
         return removed

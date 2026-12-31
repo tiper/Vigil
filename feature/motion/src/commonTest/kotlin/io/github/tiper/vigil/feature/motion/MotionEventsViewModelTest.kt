@@ -107,6 +107,8 @@ class MotionEventsViewModelTest {
         val event = events.events.value.first()
         val row = log.state.value.days.first().happenings.first()
         events.remove(row.events.mapTo(HashSet()) { it.id } + event.id)
+        // As with the real log, what's already gone is no failure even while pictures can't be deleted.
+        events.failing = true
 
         assertEquals(emptyList(), log.remove(event))
         assertEquals(emptyList(), log.remove(row))
