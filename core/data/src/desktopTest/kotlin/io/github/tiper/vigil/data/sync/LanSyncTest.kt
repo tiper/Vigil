@@ -11,7 +11,6 @@ import io.github.tiper.vigil.sync.SyncRecord
 import io.github.tiper.vigil.sync.SyncRecords
 import io.github.tiper.vigil.sync.SyncSettings
 import io.github.tiper.vigil.sync.SyncStore
-import java.net.InetAddress
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.time.Duration.Companion.seconds
@@ -26,7 +25,8 @@ import kotlinx.coroutines.withTimeout
 
 /**
  * Two engines on this machine, over real sockets and real multicast DNS, which CI machines needn't have.
- * They listen on loopback and advertise it, so nothing else on the network can reach them.
+ * Their sync servers listen on loopback and their adverts give that address, so nothing else on the network can connect to
+ * them, though the adverts themselves still go out on it.
  */
 class LanSyncTest {
     @Test
@@ -41,7 +41,7 @@ class LanSyncTest {
                 tv.engine.startPairing()
                 val waiting = desktop.engine.status.first { status -> status.waiting.any { it.device.id == tv.id } }
                     .waiting.first { it.device.id == tv.id }
-                assertEquals(loopback, waiting.host)
+                assertEquals(LOOPBACK, waiting.host)
                 assertEquals(PairResult.Paired, desktop.engine.pair(waiting, tv.engine.status.value.code!!))
                 tv.store.records.first { it["camera/1"]?.value == "Hall" }
                 tv.store.put("camera/1", "Front door")
@@ -57,9 +57,9 @@ class LanSyncTest {
         private var group: SyncGroup? = null
         val engine = SyncEngine(
             me = SyncDevice(id, id),
-            network = KtorSyncNetwork(Dispatchers.IO, loopback),
+            network = KtorSyncNetwork(Dispatchers.IO, LOOPBACK),
             discovery = MdnsDiscovery(object : MdnsSocket by JvmMdnsSocket() {
-                override fun addresses() = listOf(loopback)
+                override fun addresses() = listOf(LOOPBACK)
             }),
             store = store,
             settings = object : SyncSettings {
@@ -74,7 +74,8 @@ class LanSyncTest {
     }
 
     private companion object {
-        val loopback: String = InetAddress.getLoopbackAddress().hostAddress
+        /** IPv4, as adverts carry only IPv4 addresses. */
+        const val LOOPBACK = "127.0.0.1"
     }
 
     private class Store(private val device: String) : SyncStore {
