@@ -85,7 +85,10 @@ internal class DefaultMotionEventRepository(
         val tried = events.value.filter { it.id in ids }.map { catching { it.withPictureDeleted() } }
         val removed = tried.mapNotNull { it.getOrNull() }
         // Those whose pictures went leave the log, and the rest stay; it fails only if none could go.
-        if (removed.isEmpty()) tried.firstOrNull { it.isFailure }?.getOrThrow()
+        if (removed.isEmpty()) {
+            tried.firstOrNull { it.isFailure }?.getOrThrow()
+            return@change emptyList()
+        }
         val gone = removed.mapTo(HashSet()) { it.id }
         save(events.value.filterNot { it.id in gone })
         removed

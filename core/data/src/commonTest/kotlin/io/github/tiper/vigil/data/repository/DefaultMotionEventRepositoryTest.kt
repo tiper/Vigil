@@ -231,6 +231,16 @@ class DefaultMotionEventRepositoryTest {
     }
 
     @Test
+    fun removingWhatIsAlreadyGoneWritesNothing() = runTest {
+        val repository = repository()
+        repository.add(event("a", 1_000))
+        store.unwritable = true
+
+        assertNull(repository.remove("gone"))
+        assertEquals(emptyList(), repository.remove(setOf("gone", "also gone")))
+    }
+
+    @Test
     fun eventsWhosePicturesCannotBeDeletedStayAndTheOthersGo() = runTest {
         val repository = repository()
         repository.add(event("a", 1_000))
@@ -279,10 +289,13 @@ class DefaultMotionEventRepositoryTest {
         assertEquals(1, pictures.listings)
     }
 
+    /** Values in memory. Writing fails while [unwritable]. */
     private class MapStore : KeyValueStore {
         val values = HashMap<String, String>()
+        var unwritable = false
         override suspend fun read(key: String) = values[key]
         override suspend fun write(key: String, value: String) {
+            check(!unwritable) { "Can't write" }
             values[key] = value
         }
 
