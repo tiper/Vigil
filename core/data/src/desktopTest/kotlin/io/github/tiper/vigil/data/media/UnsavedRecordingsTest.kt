@@ -37,6 +37,7 @@ import kotlinx.io.IOException
 import kotlinx.io.RawSink
 import kotlinx.io.files.Path
 import kotlinx.io.readByteArray
+import org.junit.Assume.assumeFalse
 
 @OptIn(ExperimentalTime::class, ExperimentalCoroutinesApi::class)
 class UnsavedRecordingsTest {
@@ -254,6 +255,48 @@ class UnsavedRecordingsTest {
         assertEquals(1, unsaved.retry().saved.size)
     }
 
+    @Test
+    fun aFolderThatCannotBeReadIsLookedAtAgainAndRecordingGoesOn() = runTest {
+        library.lock = computer
+        start().keep()
+        val unsaved = start()
+        lateinit var recording: Recording
+        unreadable(unsavedFolder) {
+            assertEquals(Triple(0, 0, 0), unsaved.retry().counts)
+            unsaved.record().finish(keepUnsaved = true)
+            recording = unsaved.record()
+        }
+        assertTrue(unsaved.observeSize().first() > 300)
+        assertEquals(1, unsaved.retry().saved.size)
+        // Not taken for what's left of one cut off.
+        recording.finish(keepUnsaved = true)
+        assertEquals(3, videos.list()!!.size)
+        assertContentEquals(emptyArray(), unsavedFolder.list())
+    }
+
+    @Test
+    fun deletingThemWhileTheirFolderCannotBeReadFailsAndDeletesThemOnceItCan() = runTest {
+        library.lock = computer
+        start().keep()
+        val unsaved = start()
+        unreadable(unsavedFolder) { assertFailsWith<IOException> { unsaved.deleteAll() } }
+        assertEquals(2, unsavedFolder.list()!!.size)
+        unsaved.deleteAll()
+        assertContentEquals(emptyArray(), unsavedFolder.list())
+    }
+
+    /** Takes reading [folder] away while [block] runs, skipping the test where that can't be done. */
+    private inline fun unreadable(folder: File, block: () -> Unit) {
+        folder.setReadable(false)
+        try {
+            // Root reads it all the same, and Windows doesn't take reading away this way.
+            assumeFalse("The folder can still be read", folder.list() != null)
+            block()
+        } finally {
+            folder.setReadable(true)
+        }
+    }
+
     /** Vigil can be killed while it waits. */
     @Test
     fun aRecordingThatEndsWhileAnotherIsSavedCanAlreadyBeKept() = runTest {
@@ -337,6 +380,13 @@ class UnsavedRecordingsTest {
     }
 
     @Test
+    fun aVigilCanAskAgainWhetherItIsAlone() {
+        assertTrue(AnotherVigil.isAlone(computer, unsavedFolder.path))
+        assertTrue(AnotherVigil.isAlone(computer, unsavedFolder.path))
+        assertEquals("not alone", askAnotherVigil())
+    }
+
+    @Test
     fun aSecondVigilIsNotAloneEvenIfTheFirstCouldNotLoad() {
         assertFailsWith<IOException> {
             computer.ifAlone(unsavedFolder.path) { throw IOException("Can't list the folder") }
@@ -353,6 +403,9 @@ class UnsavedRecordingsTest {
     private inner class Library : MediaLibrary {
         var isFull = false
         var isAlone = true
+
+        /** Whose lock tells whether it's alone, as the computer's; none if `null`. */
+        var lock: MediaLibrary? = null
         var free = Long.MAX_VALUE
         val outOfBackups = mutableListOf<String>()
 
@@ -377,7 +430,8 @@ class UnsavedRecordingsTest {
         override fun deleteVideo(fileName: String) = Unit
         override fun freeSpace() = free
         override fun ifAlone(directory: String, action: () -> Unit) {
-            if (isAlone) action()
+            if (!isAlone) return
+            lock?.ifAlone(directory, action) ?: action()
         }
 
         override fun keepOutOfBackups(directory: String) {

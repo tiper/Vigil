@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.io.IOException
 import kotlinx.io.RawSink
 import kotlinx.io.RawSource
 import kotlinx.io.buffered
@@ -56,6 +57,9 @@ internal class UnsavedRecordings(
     private val loading = Mutex()
     private var loaded = false
 
+    /** The ids of this run's recordings, which [load] leaves to them. Guarded by [loading]. */
+    private val drafts = HashSet<String>()
+
     /** Held while one is saved or deleted, so that none is saved twice at once. */
     private val saving = Mutex()
 
@@ -68,28 +72,39 @@ internal class UnsavedRecordings(
     /** A place for a new recording. */
     suspend fun create(): Draft {
         load()
-        return Draft("${Clock.System.now().toEpochMilliseconds()}-${Random.nextLong().toULong()}")
+        val id = "${Clock.System.now().toEpochMilliseconds()}-${Random.nextLong().toULong()}"
+        loading.withLock { drafts += id }
+        return Draft(id)
     }
 
     override suspend fun freeSpace(): Long = withContext(io) { library.freeSpace(root.toString()) }
 
-    /** Finds what earlier runs kept, once, and deletes what's left of recordings they died in the middle of. */
-    private suspend fun load() = withContext(io) {
+    /**
+     * Finds what earlier runs kept, once, and deletes what's left of recordings they died in the middle of.
+     *
+     * @return why the folder couldn't be listed, if it couldn't: it's listed again the next time, and recording goes on meanwhile.
+     */
+    private suspend fun load(): Throwable? = withContext(io) {
         loading.withLock {
-            if (loaded || !library.supportsRecording) return@withLock
+            if (loaded || !library.supportsRecording) return@withLock null
             SystemFileSystem.createDirectories(root)
             library.keepOutOfBackups(root.toString())
+            var unlisted: Throwable? = null
             // Another Vigil's recording that's still going looks just like one that was cut off.
             catching {
                 library.ifAlone(root.toString()) {
-                    val files = SystemFileSystem.list(root)
-                    kept.value = files.filter { it.name.endsWith(HEADER) }.map { it.name.removeSuffix(HEADER) }
-                        .filter { recordedAt(it) != null && SystemFileSystem.exists(file(it, SAMPLES)) }
-                        .associateWith(::size)
-                    files.filter { it.name.substringBeforeLast('.') !in kept.value }.forEach { catching { SystemFileSystem.delete(it) } }
+                    val files = catching { listFolder(root) }.getOrElse { unlisted = it; return@ifAlone }
+                    kept.update { all ->
+                        all + files.filter { it.name.endsWith(HEADER) }.map { it.name.removeSuffix(HEADER) }
+                            .filter { it !in drafts && recordedAt(it) != null && SystemFileSystem.exists(file(it, SAMPLES)) }
+                            .associateWith(::size)
+                    }
+                    files.filter { it.name.substringBeforeLast('.').let { id -> id !in kept.value && id !in drafts } }
+                        .forEach { catching { SystemFileSystem.delete(it) } }
                 }
             }
-            loaded = true
+            loaded = unlisted == null
+            unlisted
         }
     }
 
@@ -113,9 +128,11 @@ internal class UnsavedRecordings(
     }
 
     override suspend fun deleteAll() = withContext(io) {
-        catching { load() }
+        val unlisted = catching { load() }.getOrNull()
         // One that can't be deleted doesn't keep the others.
         saving.withLock { kept.value.keys.map { catching { delete(it) } } }.forEach { it.getOrThrow() }
+        // Those in a folder that can't be listed are still there.
+        if (unlisted != null) throw IOException("Can't list $root", unlisted)
     }
 
     /** @param again it may already be saved, by a Vigil that died before deleting what it was made from. */

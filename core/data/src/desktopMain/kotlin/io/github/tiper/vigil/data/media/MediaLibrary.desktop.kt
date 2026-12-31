@@ -59,6 +59,8 @@ private class DesktopMediaLibrary : MediaLibrary {
         val file = FileChannel.open(File("$directory.lock").toPath(), StandardOpenOption.CREATE, StandardOpenOption.READ, StandardOpenOption.WRITE)
         // The first byte lets one Vigil in here at a time. The rest is shared by all that are running, so only one that's alone can have it to itself.
         file.lock(0, 1, false).use {
+            // Asked again, as when the folder couldn't be listed: this Vigil's own share would stand in its way. None can come in meanwhile.
+            using?.channel()?.close()
             try {
                 file.tryLock(1, Long.MAX_VALUE - 1, false)?.use { action() }
             } finally {
