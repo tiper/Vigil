@@ -41,6 +41,7 @@ import kotlinx.io.IOException
 import kotlinx.io.RawSource
 import kotlinx.io.Source
 import kotlinx.io.buffered
+import kotlinx.io.files.FileMetadata
 import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
 
@@ -223,32 +224,47 @@ internal class DefaultFootageRepository(
 
     /**
      * Adds the segments in [folder], [root] or a camera's, to [found] and [files], but none already there, as one being recorded.
-     * A folder that can't be listed is noted in [unlisted] and passed over, so that recording goes on. Called under [lock].
+     * A folder that can't be listed, or entered, is noted in [unlisted] and passed over, so that recording goes on. Called under [lock].
      */
     private fun find(folder: Path, found: MutableList<FootageSegment>) {
         val listed = catching { listFolder(folder) }.getOrElse {
             // One deleted meanwhile has nothing in it to miss.
-            if (SystemFileSystem.exists(folder)) unlisted[folder] = it else unlisted -= folder
+            if (isGone(folder)) unlisted -= folder else unlisted[folder] = it
             return
         }
         unlisted -= folder
         if (folder == root) {
-            for (directory in listed) if (SystemFileSystem.metadataOrNull(directory)?.isDirectory == true) find(directory, found)
+            for (directory in listed) if (seen(folder, directory)?.isDirectory == true) find(directory, found)
             return
         }
         val camera = CameraId(unfolder(folder.name))
         for (file in listed) {
             val start = file.name.substringBefore('-').substringBefore('.').toLongOrNull()
             if (start == null || Key(camera, start) in files) continue
-            val segment = runCatching { segment(camera, file) }.getOrNull() ?: continue
+            val size = seen(folder, file)?.size ?: continue
+            val segment = runCatching { segment(camera, file, size) }.getOrNull() ?: continue
             found += segment.first
             files[segment.first.key] = segment.second
         }
     }
 
-    /** The segment in [file] and where it is now: one left unfinished is finished first, and one with nothing in it deleted. */
-    private fun segment(camera: CameraId, file: Path): Pair<FootageSegment, Path>? {
-        val size = SystemFileSystem.metadataOrNull(file)?.size ?: return null
+    /**
+     * What's known of [path], listed in [folder], or `null` once it's gone or while [folder] can be listed but not entered,
+     * when nothing in it can be seen. [folder] is noted in [unlisted] then, as it is for a link in it that points nowhere.
+     * Only the first such [path] asks whether it's gone: each asking lists [folder] again. Called under [lock].
+     */
+    private fun seen(folder: Path, path: Path): FileMetadata? = SystemFileSystem.metadataOrNull(path).also {
+        if (it == null && folder !in unlisted && !isGone(path)) unlisted[folder] = IOException("Can't enter $folder")
+    }
+
+    /** Whether [path] is no longer listed where it was: in a folder Vigil can't enter, it can't be seen though it's there. */
+    private fun isGone(path: Path): Boolean {
+        val parent = path.parent ?: return false
+        return catching { listFolder(parent) }.getOrElse { return isGone(parent) }.none { it.name == path.name }
+    }
+
+    /** The segment of [size] bytes in [file] and where it is now: one left unfinished is finished first, and one with nothing in it deleted. */
+    private fun segment(camera: CameraId, file: Path, size: Long): Pair<FootageSegment, Path>? {
         FINISHED.matchEntire(file.name)?.let { match ->
             val (start, length) = match.destructured
             return FootageSegment(camera, Instant.fromEpochMilliseconds(start.toLong()), length.toLong().milliseconds, size) to file
