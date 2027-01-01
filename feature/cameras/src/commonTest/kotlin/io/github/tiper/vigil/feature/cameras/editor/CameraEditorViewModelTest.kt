@@ -933,6 +933,17 @@ class CameraEditorViewModelTest {
     }
 
     @Test
+    fun offChosenWhileItShowsOffStaysOffWhenMotionCanBeSpottedAgain() = runTest {
+        val editor = doorOn("rtsp://door/main")
+
+        editor.updateForm { it.copy(url = "rtsp://gate/main") }
+        editor.chooseRecording(RecordingMode.Off)
+        editor.updateForm { it.copy(url = "rtsp://door/main") }
+
+        assertEquals(RecordingMode.Off, editor.state.value.form.recording)
+    }
+
+    @Test
     fun aCameraWhoseOnvifIsOnAnotherHostKeepsItWhenNotMoved() = runTest {
         // As one added by a name whose ONVIF answered at its IP address.
         val binding = OnvifBinding("http://192.0.2.5/onvif", "main", supportsPtz = false)

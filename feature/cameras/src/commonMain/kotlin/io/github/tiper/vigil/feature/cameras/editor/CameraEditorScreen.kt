@@ -276,7 +276,7 @@ private fun Settings(
         }
         state.recordsBy?.let { by ->
             part(EditorFold.Recording, Res.string.section_recording, stringResource(form.recording.label)) {
-                RecordingSection(state, by, viewModel::updateForm)
+                RecordingSection(state, by, viewModel::chooseRecording)
             }
         }
         // A phone being a camera streams upright and is turned from the viewer: nothing to set up here.

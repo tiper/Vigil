@@ -243,6 +243,15 @@ class CameraEditorViewModel(
     }
 
     /**
+     * Recording as chosen in its chooser. A choice, even of the mode already shown, is what the
+     * camera keeps: recording on motion that was stopped doesn't start again by itself after it.
+     */
+    fun chooseRecording(mode: RecordingMode) {
+        updateForm { it.copy(recording = mode) }
+        edit { it.copy(motionRecordingStopped = false) }
+    }
+
+    /**
      * Recording on motion needs motion detection: choosing it turns detection on, and turning
      * detection off stops it.
      */
