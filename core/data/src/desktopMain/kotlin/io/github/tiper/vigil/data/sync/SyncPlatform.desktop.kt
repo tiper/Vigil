@@ -11,6 +11,7 @@ import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.MulticastSocket
+import java.net.NetworkInterface
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -31,14 +32,14 @@ internal actual fun deviceName(context: PlatformContext): String =
  * The JVM has no mDNS, so this joins the group itself, on every interface that can. The port is
  * shared with the system's own responder (Bonjour, Avahi), which the JVM allows by reusing it.
  */
-internal class JvmMdnsSocket : MdnsSocket {
+internal class JvmMdnsSocket(private val interfaces: () -> List<NetworkInterface> = ::multicastInterfaces) : MdnsSocket {
     private val group = InetAddress.getByName(MdnsSocket.GROUP)
     private val socket by lazy {
         MulticastSocket(null).apply {
             reuseAddress = true
             bind(InetSocketAddress(MdnsSocket.PORT))
             timeToLive = 255
-            for (network in multicastInterfaces()) runCatching { joinGroup(InetSocketAddress(group, 0), network) }
+            for (network in interfaces()) runCatching { joinGroup(InetSocketAddress(group, 0), network) }
         }.also { socket -> scope.launch { receive(socket) } }
     }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -48,7 +49,7 @@ internal class JvmMdnsSocket : MdnsSocket {
         get() = received.also { socket }
 
     override suspend fun send(packet: ByteArray) = withContext(Dispatchers.IO) {
-        for (network in multicastInterfaces()) {
+        for (network in interfaces()) {
             runCatching {
                 socket.setNetworkInterface(network)
                 socket.send(DatagramPacket(packet, packet.size, group, MdnsSocket.PORT))
@@ -57,7 +58,7 @@ internal class JvmMdnsSocket : MdnsSocket {
     }
 
     override fun addresses(): List<String> =
-        multicastInterfaces().flatMap { it.inetAddresses.toList() }.filterIsInstance<Inet4Address>().map { it.hostAddress }
+        interfaces().flatMap { it.inetAddresses.toList() }.filterIsInstance<Inet4Address>().map { it.hostAddress }
 
     private fun receive(socket: MulticastSocket) {
         val buffer = ByteArray(9000)

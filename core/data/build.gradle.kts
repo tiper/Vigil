@@ -58,3 +58,9 @@ kotlin {
         }
     }
 }
+
+// LanSyncTest multicasts on loopback. On a Mac a dual-stack socket ignores the interface it's given for IPv4 multicast,
+// so the packets would leave by the default route and never reach loopback, or anywhere with no network.
+tasks.named<Test>("desktopTest") {
+    systemProperty("java.net.preferIPv4Stack", "true")
+}
