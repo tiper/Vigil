@@ -52,13 +52,22 @@ private class DesktopMediaLibrary : MediaLibrary {
 
     override fun freeSpace(directory: String): Long = freeSpaceAt(directory)
 
-    /** Held until this Vigil ends, however it does: the system lets go of it. */
+    /**
+     * The lock file of the one folder asked about, open until this Vigil ends: on macOS and Linux, closing any channel to it
+     * would let go of every lock this Vigil holds on it.
+     */
+    private var lockFile: FileChannel? = null
+
+    /** This Vigil's share, held from the first call until it ends, however it does: the system lets go of it then. */
     private var using: FileLock? = null
 
     override fun ifAlone(directory: String, action: () -> Unit) {
-        val file = FileChannel.open(File("$directory.lock").toPath(), StandardOpenOption.CREATE, StandardOpenOption.READ, StandardOpenOption.WRITE)
+        val file = lockFile
+            ?: FileChannel.open(File("$directory.lock").toPath(), StandardOpenOption.CREATE, StandardOpenOption.READ, StandardOpenOption.WRITE).also { lockFile = it }
         // The first byte lets one Vigil in here at a time. The rest is shared by all that are running, so only one that's alone can have it to itself.
         file.lock(0, 1, false).use {
+            // Asked again, as when the folder couldn't be listed, this Vigil's own share would stand in its way. With the first byte held, none can come in meanwhile.
+            using?.release()
             try {
                 file.tryLock(1, Long.MAX_VALUE - 1, false)?.use { action() }
             } finally {
