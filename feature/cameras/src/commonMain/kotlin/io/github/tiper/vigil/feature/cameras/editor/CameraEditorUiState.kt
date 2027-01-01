@@ -76,6 +76,10 @@ data class CameraEditorUiState(
     val webPtzSearch: WebPtzSearch? = null,
     /** Whether recording on motion was stopped only because motion couldn't be spotted, to start again once it can. */
     val motionRecordingStopped: Boolean = false,
+    /** The stream for grids that moving a stored camera's address left out, to bring back if the address is put back, unless the field is changed first. */
+    val leftPreviewUrl: String? = null,
+    /** The web controls that moving a stored camera's address left out, to bring back if the address is put back, unless the field is changed first. */
+    val leftWebPtz: WebPtz? = null,
 ) {
     val hasChanges: Boolean get() = form != savedForm
 

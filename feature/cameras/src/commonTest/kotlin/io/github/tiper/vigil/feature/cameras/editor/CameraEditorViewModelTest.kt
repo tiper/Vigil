@@ -1141,6 +1141,106 @@ class CameraEditorViewModelTest {
     }
 
     @Test
+    fun webControlsRemovedByHandStayRemovedAfterAHostTypo() = runTest {
+        val editor = doorWith(preview = "rtsp://door/sub", webControls = "http://door")
+
+        editor.chooseWebPtz(null)
+        editor.updateForm { it.copy(url = "rtsp://doo/main") }
+        editor.updateForm { it.copy(url = "rtsp://door/main") }
+        editor.save()
+        advanceUntilIdle()
+
+        assertNull(cameras.cameras.value.single().webPtz)
+    }
+
+    @Test
+    fun aGridStreamClearedByHandStaysClearedAfterAHostTypo() = runTest {
+        val editor = doorWith(preview = "rtsp://door/sub", webControls = "http://door")
+
+        editor.updateForm { it.copy(previewUrl = "") }
+        editor.updateForm { it.copy(url = "rtsp://doo/main") }
+        editor.updateForm { it.copy(url = "rtsp://door/main") }
+
+        assertEquals("", editor.state.value.form.previewUrl)
+    }
+
+    @Test
+    fun aGridStreamEditedByHandComesBackAsEditedAfterAMoveAndBack() = runTest {
+        val editor = doorWith(preview = "rtsp://door/sub", webControls = "http://door")
+
+        editor.updateForm { it.copy(previewUrl = "rtsp://door/sub2") }
+        editor.updateForm { it.copy(url = "rtsp://gate/main") }
+        assertEquals("", editor.state.value.form.previewUrl)
+        editor.updateForm { it.copy(url = "rtsp://door/main") }
+
+        assertEquals("rtsp://door/sub2", editor.state.value.form.previewUrl)
+    }
+
+    @Test
+    fun webControlsChosenAsNoneAfterAMoveStayNoneWhenItsPutBack() = runTest {
+        val editor = doorWith(preview = "rtsp://door/sub", webControls = "http://door")
+
+        editor.updateForm { it.copy(url = "rtsp://gate/main") }
+        editor.chooseWebPtz(null)
+        editor.updateForm { it.copy(url = "rtsp://door/main") }
+
+        assertNull(editor.state.value.form.webPtz)
+    }
+
+    @Test
+    fun aCameraMovedToRtspsForgetsItsWebControlsOnPlainHttp() = runTest {
+        val editor = doorWith(preview = "rtsps://door/sub", webControls = "http://door")
+
+        editor.updateForm { it.copy(url = "rtsps://door/main") }
+        assertNull(editor.state.value.form.webPtz)
+        editor.updateForm { it.copy(url = "rtsp://door/main") }
+        assertEquals(WebPtz(WebPtzBrand.Hikvision, "http://door"), editor.state.value.form.webPtz, "brought back")
+        editor.updateForm { it.copy(url = "rtsps://door/main") }
+        editor.save()
+        advanceUntilIdle()
+
+        assertNull(cameras.cameras.value.single().webPtz)
+    }
+
+    @Test
+    fun aCameraMovedThroughTwoOtherHostsAndBackGetsItsGridStreamAndWebControlsBack() = runTest {
+        val editor = doorWith(preview = "rtsp://door/sub", webControls = "http://door")
+
+        editor.updateForm { it.copy(url = "rtsp://gate/main") }
+        editor.updateForm { it.copy(url = "rtsp://yard/main") }
+        editor.updateForm { it.copy(url = "rtsp://door/main") }
+
+        assertEquals("rtsp://door/sub", editor.state.value.form.previewUrl)
+        assertEquals(WebPtz(WebPtzBrand.Hikvision, "http://door"), editor.state.value.form.webPtz)
+        assertFalse(editor.state.value.hasChanges)
+    }
+
+    @Test
+    fun aCameraMovedToRtspsOnAnotherHostAndBackGetsItsGridStreamAndWebControlsBack() = runTest {
+        val editor = doorWith(preview = "rtsp://door/sub", webControls = "http://door")
+
+        editor.updateForm { it.copy(url = "rtsps://gate/main") }
+        assertEquals("", editor.state.value.form.previewUrl)
+        assertNull(editor.state.value.form.webPtz)
+        editor.updateForm { it.copy(url = "rtsp://door/main") }
+
+        assertEquals("rtsp://door/sub", editor.state.value.form.previewUrl)
+        assertEquals(WebPtz(WebPtzBrand.Hikvision, "http://door"), editor.state.value.form.webPtz)
+        assertFalse(editor.state.value.hasChanges)
+    }
+
+    @Test
+    fun aCameraMovedToRtspsKeepsItsWebControlsOnHttps() = runTest {
+        val editor = doorWith(preview = "rtsps://door/sub", webControls = "https://door")
+
+        editor.updateForm { it.copy(url = "rtsps://door/main") }
+        editor.save()
+        advanceUntilIdle()
+
+        assertEquals(WebPtz(WebPtzBrand.Hikvision, "https://door"), cameras.cameras.value.single().webPtz)
+    }
+
+    @Test
     fun anMjpegCameraMovedToHttpsForgetsItsGridStreamOnPlainHttp() = runTest {
         cameras.cameras.value = listOf(
             Camera(CameraId("a"), "Door", StreamSource.Mjpeg("http://door/video"), preview = StreamSource.Mjpeg("http://door/small")),

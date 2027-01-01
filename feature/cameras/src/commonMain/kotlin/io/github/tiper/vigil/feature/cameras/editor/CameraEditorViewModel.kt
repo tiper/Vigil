@@ -170,33 +170,29 @@ class CameraEditorViewModel(
         _state.update { transform(it).forgettingTheCameraBefore(it).recordingWhatItCan() }
 
     /**
-     * Another host in the address in use ends a search for web controls, which asks the one before.
-     * A stored camera moved to another host leaves its stream for grids and web controls on its old
-     * host, so they don't get its password there, and one moved to RTSPS or HTTPS leaves a stream for
-     * grids on plain RTSP or HTTP, which would send it in the clear. Putting the address back brings
-     * back those left empty. While adding, it's another camera: what came with the first one goes.
+     * Another host in the address in use, or a move to or from TLS, ends a search for web controls,
+     * which asks by the address before. A stored camera moved to another host leaves its stream for
+     * grids and web controls on its old host, so they don't get its password there, and one moved to
+     * RTSPS or HTTPS leaves those on plain RTSP or HTTP, which would send it in the clear. Putting the
+     * address back brings back what the move left, unless it was set by hand since. While adding,
+     * it's another camera: what came with the first one goes.
      */
     private fun CameraEditorUiState.forgettingTheCameraBefore(before: CameraEditorUiState): CameraEditorUiState {
-        val hostChanged = host != before.host
-        if (!hostChanged && movedToTls == before.movedToTls) return this
-        if (hostChanged) webControls.cancel()
+        // A setting changed since is what the camera keeps.
+        val leftPreview = leftPreviewUrl.takeIf { form.previewUrl == before.form.previewUrl }
+        val leftWeb = leftWebPtz.takeIf { form.webPtz == before.form.webPtz }
+        if (host == before.host && movedToTls == before.movedToTls) return copy(leftPreviewUrl = leftPreview, leftWebPtz = leftWeb)
+        webControls.cancel()
         if (!isNew) {
             val stored = hostOf(savedForm.url)
-            val back = !movedToAnotherHost && !movedToTls
+            fun usable(url: String) = !(movedToAnotherHost && hostOf(url) == stored) && !(movedToTls && !isSecure(url))
+            val preview = form.previewUrl.takeIf { it.isNotBlank() } ?: leftPreview
+            val webPtz = form.webPtz ?: leftWeb
             return copy(
-                form = form.copy(
-                    previewUrl = if (back) {
-                        form.previewUrl.ifBlank { savedForm.previewUrl }
-                    } else {
-                        form.previewUrl.takeUnless { (movedToAnotherHost && hostOf(it) == stored) || (movedToTls && !isSecure(it)) }.orEmpty()
-                    },
-                    webPtz = when {
-                        !hostChanged -> form.webPtz
-                        !movedToAnotherHost -> form.webPtz ?: savedForm.webPtz
-                        else -> form.webPtz?.takeUnless { hostOf(it.url) == stored }
-                    },
-                ),
-                webPtzSearch = if (hostChanged) null else webPtzSearch,
+                form = form.copy(previewUrl = preview?.takeIf(::usable).orEmpty(), webPtz = webPtz?.takeIf { usable(it.url) }),
+                leftPreviewUrl = preview?.takeUnless(::usable),
+                leftWebPtz = webPtz?.takeUnless { usable(it.url) },
+                webPtzSearch = null,
             )
         }
         return copy(

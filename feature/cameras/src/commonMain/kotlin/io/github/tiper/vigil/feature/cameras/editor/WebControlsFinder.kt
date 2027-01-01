@@ -29,6 +29,8 @@ internal class WebControlsFinder(
         edit {
             it.copy(
                 form = it.form.copy(webPtz = brand?.let { findWebPtz.usual(brand, address) }),
+                // Chosen by hand, even as none: what a move of the address left out doesn't come back over it.
+                leftWebPtz = null,
                 webPtzSearch = null,
             )
         }
