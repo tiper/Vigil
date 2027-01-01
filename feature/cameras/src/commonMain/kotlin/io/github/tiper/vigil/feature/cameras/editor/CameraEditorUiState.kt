@@ -126,10 +126,10 @@ data class CameraEditorUiState(
         }
 
     /** Whether a stored camera's address is being moved from plain RTSP or HTTP to RTSPS or HTTPS. */
-    private val movedToTls: Boolean get() = !isNew && !isSecure(savedForm.url) && isSecure(form.url)
+    internal val movedToTls: Boolean get() = !isNew && !isSecure(savedForm.url) && isSecure(form.url)
 
     /** Whether a stored camera's address is being moved to another host. */
-    private val movedToAnotherHost: Boolean get() = !isNew && host != hostOf(savedForm.url)
+    internal val movedToAnotherHost: Boolean get() = !isNew && host != hostOf(savedForm.url)
 
     /** Whether motion can be spotted on the camera as the form has it. */
     val canSpotMotion: Boolean

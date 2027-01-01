@@ -172,21 +172,31 @@ class CameraEditorViewModel(
     /**
      * Another host in the address in use ends a search for web controls, which asks the one before.
      * A stored camera moved to another host leaves its stream for grids and web controls on its old
-     * host, so they don't get its password there; putting the address back brings back those left empty.
-     * While adding, it's another camera: what came with the first one goes.
+     * host, so they don't get its password there, and one moved to RTSPS or HTTPS leaves a stream for
+     * grids on plain RTSP or HTTP, which would send it in the clear. Putting the address back brings
+     * back those left empty. While adding, it's another camera: what came with the first one goes.
      */
     private fun CameraEditorUiState.forgettingTheCameraBefore(before: CameraEditorUiState): CameraEditorUiState {
-        if (host == before.host) return this
-        webControls.cancel()
+        val hostChanged = host != before.host
+        if (!hostChanged && movedToTls == before.movedToTls) return this
+        if (hostChanged) webControls.cancel()
         if (!isNew) {
             val stored = hostOf(savedForm.url)
-            val back = host == stored
+            val back = !movedToAnotherHost && !movedToTls
             return copy(
                 form = form.copy(
-                    previewUrl = if (back) form.previewUrl.ifBlank { savedForm.previewUrl } else form.previewUrl.takeUnless { hostOf(it) == stored }.orEmpty(),
-                    webPtz = if (back) form.webPtz ?: savedForm.webPtz else form.webPtz?.takeUnless { hostOf(it.url) == stored },
+                    previewUrl = if (back) {
+                        form.previewUrl.ifBlank { savedForm.previewUrl }
+                    } else {
+                        form.previewUrl.takeUnless { (movedToAnotherHost && hostOf(it) == stored) || (movedToTls && !isSecure(it)) }.orEmpty()
+                    },
+                    webPtz = when {
+                        !hostChanged -> form.webPtz
+                        !movedToAnotherHost -> form.webPtz ?: savedForm.webPtz
+                        else -> form.webPtz?.takeUnless { hostOf(it.url) == stored }
+                    },
                 ),
-                webPtzSearch = null,
+                webPtzSearch = if (hostChanged) null else webPtzSearch,
             )
         }
         return copy(

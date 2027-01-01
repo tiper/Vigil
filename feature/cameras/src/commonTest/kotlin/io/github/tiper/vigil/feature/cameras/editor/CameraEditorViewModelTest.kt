@@ -1072,6 +1072,79 @@ class CameraEditorViewModelTest {
     }
 
     @Test
+    fun aCameraMovedToRtspsForgetsItsGridStreamOnPlainRtsp() = runTest {
+        val editor = doorWith(preview = "rtsp://door/sub", webControls = "http://door")
+
+        editor.updateForm { it.copy(url = "rtsps://door/main") }
+        assertEquals("", editor.state.value.form.previewUrl)
+        editor.save()
+        advanceUntilIdle()
+
+        assertNull(cameras.cameras.value.single().preview)
+    }
+
+    @Test
+    fun aCameraMovedToRtspsAndBackKeepsItsGridStream() = runTest {
+        val editor = doorWith(preview = "rtsp://door/sub", webControls = "http://door")
+
+        editor.updateForm { it.copy(url = "rtsps://door/main") }
+        editor.updateForm { it.copy(url = "rtsp://door/main") }
+
+        assertEquals("rtsp://door/sub", editor.state.value.form.previewUrl, "brought back")
+        assertFalse(editor.state.value.hasChanges)
+        editor.save()
+        advanceUntilIdle()
+
+        assertEquals(StreamSource.Rtsp("rtsp://door/sub"), cameras.cameras.value.single().preview)
+    }
+
+    @Test
+    fun aCameraMovedToRtspsKeepsAGridStreamOnRtsps() = runTest {
+        val editor = doorWith(preview = "rtsps://door/sub", webControls = "http://door")
+
+        editor.updateForm { it.copy(url = "rtsps://door/main") }
+        editor.save()
+        advanceUntilIdle()
+
+        assertEquals(StreamSource.Rtsp("rtsps://door/sub"), cameras.cameras.value.single().preview)
+    }
+
+    @Test
+    fun aCameraMovedToRtspsForgetsAGridStreamOnPlainRtspOnAThirdHost() = runTest {
+        val editor = doorWith(preview = "rtsp://192.0.2.7/sub", webControls = "http://door")
+
+        editor.updateForm { it.copy(url = "rtsps://door/main") }
+
+        assertEquals("", editor.state.value.form.previewUrl, "its password would still go in the clear")
+    }
+
+    @Test
+    fun aCameraMovedToRtspsAndBackLeavesWebControlsClearedByHand() = runTest {
+        val editor = doorWith(preview = "rtsp://door/sub", webControls = "http://door")
+
+        editor.updateForm { it.copy(webPtz = null) }
+        editor.updateForm { it.copy(url = "rtsps://door/main") }
+        editor.updateForm { it.copy(url = "rtsp://door/main") }
+
+        assertNull(editor.state.value.form.webPtz)
+    }
+
+    @Test
+    fun anMjpegCameraMovedToHttpsForgetsItsGridStreamOnPlainHttp() = runTest {
+        cameras.cameras.value = listOf(
+            Camera(CameraId("a"), "Door", StreamSource.Mjpeg("http://door/video"), preview = StreamSource.Mjpeg("http://door/small")),
+        )
+        val editor = editor(CameraId("a"))
+        advanceUntilIdle()
+
+        editor.updateForm { it.copy(url = "https://door/video") }
+        editor.save()
+        advanceUntilIdle()
+
+        assertNull(cameras.cameras.value.single().preview)
+    }
+
+    @Test
     fun alertsSetHereReachNoOtherDevice() = runTest {
         // What paired devices used to share stays on the camera, as it was, for nobody.
         val shared = MotionSettings(enabled = true)
