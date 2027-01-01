@@ -189,15 +189,23 @@ class CameraEditorViewModel(
         ).withoutWhatWasFound()
     }
 
-    /** Recording on motion where motion can't be spotted, after a change of protocol or address, stops. */
-    private fun CameraEditorUiState.recordingWhatItCan(): CameraEditorUiState =
-        if (form.recording == RecordingMode.Motion && !canSpotMotion) copy(form = form.copy(recording = RecordingMode.Off)) else this
+    /**
+     * Recording on motion where motion can't be spotted, after a change of protocol or address, stops,
+     * and starts again once it can, unless recording was chosen since.
+     */
+    private fun CameraEditorUiState.recordingWhatItCan(): CameraEditorUiState = when {
+        form.recording == RecordingMode.Motion && !canSpotMotion -> copy(form = form.copy(recording = RecordingMode.Off), motionRecordingStopped = true)
+        motionRecordingStopped && canSpotMotion -> copy(form = form.copy(recording = RecordingMode.Motion), motionRecordingStopped = false)
+        else -> this
+    }
 
     fun updateForm(transform: (CameraForm) -> CameraForm) {
         edit { state ->
             val form = transform(state.form).keepingMotionAndRecordingTogether(state.form)
+            // Recording set by hand is what the camera keeps.
+            val stopped = state.motionRecordingStopped && form.recording == state.form.recording
             if (state.isAdvanced || form.connection == state.form.connection) {
-                state.copy(form = form, errors = emptySet())
+                state.copy(form = form, errors = emptySet(), motionRecordingStopped = stopped)
             } else {
                 // What was found belongs to the old address or sign-in.
                 streamSearch.cancel()
@@ -206,6 +214,7 @@ class CameraEditorViewModel(
                     errors = emptySet(),
                     isDetecting = false,
                     trying = null,
+                    motionRecordingStopped = stopped,
                 ).withoutWhatWasFound()
             }
         }

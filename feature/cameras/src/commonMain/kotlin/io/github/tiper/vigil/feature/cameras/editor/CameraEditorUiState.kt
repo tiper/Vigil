@@ -74,6 +74,8 @@ data class CameraEditorUiState(
     val detectionKinds: List<Detection> = emptyList(),
     /** Looking for the camera's web controls, or found none. */
     val webPtzSearch: WebPtzSearch? = null,
+    /** Whether recording on motion was stopped only because motion couldn't be spotted, to start again once it can. */
+    val motionRecordingStopped: Boolean = false,
 ) {
     val hasChanges: Boolean get() = form != savedForm
 
@@ -114,14 +116,20 @@ data class CameraEditorUiState(
 
     /**
      * The camera's ONVIF device, as it's used and saved. One on plain HTTP goes while a stored camera's
-     * address is moved to HTTPS or RTSPS, as it would send the password in the clear, and comes
-     * back if the address does.
+     * address is moved to HTTPS or RTSPS, as it would send the password in the clear, and one on
+     * another host goes while the address is moved to a new host, as it would send the password
+     * there. Either comes back if the address does, and recording on motion with it.
      */
     val onvifInUse: OnvifBinding?
-        get() = onvif?.takeUnless { movedToTls && !isSecure(it.deviceServiceUrl) }
+        get() = onvif?.takeUnless {
+            (movedToTls && !isSecure(it.deviceServiceUrl)) || (movedToAnotherHost && hostOf(it.deviceServiceUrl) != host)
+        }
 
     /** Whether a stored camera's address is being moved from plain RTSP or HTTP to RTSPS or HTTPS. */
     private val movedToTls: Boolean get() = !isNew && !isSecure(savedForm.url) && isSecure(form.url)
+
+    /** Whether a stored camera's address is being moved to another host. */
+    private val movedToAnotherHost: Boolean get() = !isNew && host != hostOf(savedForm.url)
 
     /** Whether motion can be spotted on the camera as the form has it. */
     val canSpotMotion: Boolean
