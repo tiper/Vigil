@@ -323,6 +323,48 @@ class DefaultFootageRepositoryTest {
     }
 
     @Test
+    fun aFolderThatCanBeListedButNotEnteredIsNotTakenForAnEmptyOne() = runTest {
+        repository().record(camera, start).apply { add(frame(0)) }.close()
+        val footage = root.resolve("footage")
+        // Both the folder of all footage and the camera's own.
+        for (folder in listOf(footage, footage.listFiles()!!.single())) {
+            val repository = repository()
+            unenterable(folder) {
+                assertTrue(ObserveFootageUseCase(repository)(camera).first().isUnreadable, "$folder")
+                assertFailsWith<IOException>("$folder") { repository.deleteAll(camera) }
+            }
+            assertEquals(1, files().size)
+            assertEquals(1, ObserveFootageUseCase(repository)(camera).first().segments.size)
+        }
+    }
+
+    @Test
+    fun aCameraFolderThatCannotBeReadIsNotTakenForDeletedWhileItsParentCannotBeEntered() = runTest {
+        repository().record(camera, start).apply { add(frame(0)) }.close()
+        val footage = repository()
+        val folder = root.resolve("footage")
+        unreadable(folder.listFiles()!!.single()) {
+            assertTrue(ObserveFootageUseCase(footage)(camera).first().isUnreadable)
+            // Now it can't even be seen, but it's still there.
+            unenterable(folder) { assertTrue(ObserveFootageUseCase(footage)(camera).first().isUnreadable) }
+        }
+        assertEquals(1, ObserveFootageUseCase(footage)(camera).first().segments.size)
+    }
+
+    /** Takes entering [folder] away while [block] runs: it can still be listed, but what's in it can't be seen. */
+    private inline fun unenterable(folder: File, block: () -> Unit) {
+        folder.setExecutable(false)
+        try {
+            // Root enters it all the same, and Windows doesn't take entering away this way.
+            val inside = folder.listFiles()?.firstOrNull()
+            assumeFalse("The folder can still be entered", inside == null || inside.exists())
+            block()
+        } finally {
+            folder.setExecutable(true)
+        }
+    }
+
+    @Test
     fun aCameraWhoseFolderCannotBeReadLeavesTheOthersAndRecordingAlone() = runTest {
         val porch = CameraId("porch")
         repository().record(camera, start).apply { add(frame(0)) }.close()
