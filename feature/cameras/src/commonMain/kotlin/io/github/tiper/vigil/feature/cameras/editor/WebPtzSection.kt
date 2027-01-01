@@ -53,7 +53,7 @@ internal fun WebPtzSection(
     onUrlChange: (String) -> Unit,
 ) {
     Text(stringResource(Res.string.web_ptz), style = MaterialTheme.typography.labelLarge)
-    if (state.onvif?.supportsPtz == true) {
+    if (state.onvifInUse?.supportsPtz == true) {
         Text(stringResource(Res.string.web_ptz_onvif), style = MaterialTheme.typography.bodySmall)
         return
     }

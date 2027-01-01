@@ -17,13 +17,17 @@ import io.github.tiper.vigil.domain.model.TalkLoudness
 import io.github.tiper.vigil.domain.model.WebPtz
 import io.github.tiper.vigil.domain.model.canSpotMotion
 import io.github.tiper.vigil.domain.model.isDeviceCameraAddress
+import io.github.tiper.vigil.domain.model.isSecure
 import io.github.tiper.vigil.domain.model.isWorking
 import io.github.tiper.vigil.domain.usecase.SaveCameraUseCase.ValidationError
 
 data class CameraEditorUiState(
     val isNew: Boolean = true,
     val form: CameraForm = CameraForm(),
-    /** The form as it opened, to tell whether there's anything to lose by leaving. */
+    /**
+     * The form as it opened, to tell whether there's anything to lose by leaving. Its address is
+     * the one a move to HTTPS or RTSPS is told from.
+     */
     val savedForm: CameraForm = form,
     /** Whether motion can be spotted in a camera that sends only video. */
     val spotsMotionInVideo: Boolean = false,
@@ -61,7 +65,10 @@ data class CameraEditorUiState(
     val unfound: Set<StreamRole> = emptySet(),
     /** The address of the last stream the preview saw play, as the form had it then. */
     val playedUrl: String? = null,
-    /** The camera's ONVIF device, kept from the stored camera so editing the form doesn't unlink it. */
+    /**
+     * The camera's ONVIF device, kept from the stored camera so editing the form doesn't unlink it.
+     * Anything that talks to the camera reads [onvifInUse] instead.
+     */
     val onvif: OnvifBinding? = null,
     /** What the camera can tell apart from plain motion, to choose what alerts from. */
     val detectionKinds: List<Detection> = emptyList(),
@@ -105,9 +112,20 @@ data class CameraEditorUiState(
     /** What detection learned the camera is, if it said. */
     val model: CameraModel? get() = detection?.model
 
+    /**
+     * The camera's ONVIF device, as it's used and saved. One on plain HTTP goes while a stored camera's
+     * address is moved to HTTPS or RTSPS, as it would send the password in the clear, and comes
+     * back if the address does.
+     */
+    val onvifInUse: OnvifBinding?
+        get() = onvif?.takeUnless { movedToTls && !isSecure(it.deviceServiceUrl) }
+
+    /** Whether a stored camera's address is being moved from plain RTSP or HTTP to RTSPS or HTTPS. */
+    private val movedToTls: Boolean get() = !isNew && !isSecure(savedForm.url) && isSecure(form.url)
+
     /** Whether motion can be spotted on the camera as the form has it. */
     val canSpotMotion: Boolean
-        get() = canSpotMotion(hasEvents = onvif != null, isVideo = form.protocol == Protocol.Rtsp, decodesVideo = spotsMotionInVideo)
+        get() = canSpotMotion(hasEvents = onvifInUse != null, isVideo = form.protocol == Protocol.Rtsp, decodesVideo = spotsMotionInVideo)
 
     /** Whether it's a phone running Vigil as a camera, which has no rotation or web controls to set up. */
     val isVigilCamera: Boolean

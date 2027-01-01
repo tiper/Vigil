@@ -828,6 +828,69 @@ class CameraEditorViewModelTest {
         assertTrue(editor.state.value.canSpotMotion)
     }
 
+    private val plainOnvif = OnvifBinding("http://door/onvif", "main", supportsPtz = false)
+
+    /** A stored camera at [url] with ONVIF on plain HTTP, recording on the motion its events tell of. */
+    private fun TestScope.doorOn(url: String): CameraEditorViewModel {
+        cameras.cameras.value = listOf(Camera(CameraId("a"), "Door", StreamSource.Rtsp(url), onvif = plainOnvif))
+        settings.state.value = settings.state.value.copy(recording = mapOf(CameraId("a") to RecordingMode.Motion))
+        return editor(CameraId("a")).also { advanceUntilIdle() }
+    }
+
+    @Test
+    fun aCameraMovedToRtspsForgetsItsOnvifOnPlainHttp() = runTest {
+        val editor = doorOn("rtsp://door/main")
+
+        editor.updateForm { it.copy(url = "rtsps://door/main") }
+        assertEquals(RecordingMode.Off, editor.state.value.form.recording, "nothing is left to spot motion")
+        editor.save()
+        advanceUntilIdle()
+
+        assertNull(cameras.cameras.value.single().onvif)
+        assertNull(settings.state.value.recording[CameraId("a")], "off")
+    }
+
+    @Test
+    fun aCameraMovedToRtspsAndBackKeepsItsOnvif() = runTest {
+        val editor = doorOn("rtsp://door/main")
+
+        editor.updateForm { it.copy(url = "rtsps://door/main") }
+        editor.updateForm { it.copy(url = "rtsp://door/main") }
+        editor.save()
+        advanceUntilIdle()
+
+        assertEquals(plainOnvif, cameras.cameras.value.single().onvif)
+    }
+
+    @Test
+    fun aCameraAlreadyOnRtspsKeepsItsOnvifAsItWas() = runTest {
+        // As one added by a plain address can be, when its ONVIF named an RTSPS stream.
+        val editor = doorOn("rtsps://door/main")
+
+        assertFalse(editor.state.value.hasChanges)
+        assertEquals(RecordingMode.Motion, editor.state.value.form.recording)
+        editor.updateForm { it.copy(name = "Front door") }
+        editor.save()
+        advanceUntilIdle()
+
+        assertEquals(plainOnvif, cameras.cameras.value.single().onvif)
+        assertEquals(RecordingMode.Motion, settings.state.value.recording[CameraId("a")])
+    }
+
+    @Test
+    fun aCameraMovedToRtspsKeepsItsOnvifOnHttps() = runTest {
+        val binding = OnvifBinding("https://door/onvif", "main", supportsPtz = false)
+        cameras.cameras.value = listOf(Camera(CameraId("a"), "Door", StreamSource.Rtsp("rtsp://door/main"), onvif = binding))
+        val editor = editor(CameraId("a"))
+        advanceUntilIdle()
+
+        editor.updateForm { it.copy(url = "rtsps://door/main") }
+        editor.save()
+        advanceUntilIdle()
+
+        assertEquals(binding, cameras.cameras.value.single().onvif)
+    }
+
     @Test
     fun alertsSetHereReachNoOtherDevice() = runTest {
         // What paired devices used to share stays on the camera, as it was, for nobody.

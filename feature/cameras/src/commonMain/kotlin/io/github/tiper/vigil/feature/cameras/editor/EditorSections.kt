@@ -174,7 +174,7 @@ internal fun OrientationSection(form: CameraForm, onChange: FormChange) {
 @Composable
 internal fun MotionSection(state: CameraEditorUiState, onChange: FormChange, onPaintZones: () -> Unit) {
     val form = state.form
-    val cameraEvents = state.onvif != null
+    val cameraEvents = state.onvifInUse != null
     val notifications = rememberNotificationAccess()
     val available = state.canSpotMotion
     val enabled = available && form.motion.enabled

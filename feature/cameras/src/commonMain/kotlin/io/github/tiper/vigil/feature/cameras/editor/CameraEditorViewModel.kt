@@ -131,8 +131,11 @@ class CameraEditorViewModel(
                 val alerts = camera?.let { observeOwnAlerts(it).first() }
                 edit {
                     if (camera == null) it.copy(isLoading = false)
-                    // Compared with as it's shown, so just opening the editor isn't an unsaved change.
-                    else it.copy(form = camera.toForm(recording, alerts ?: camera.motion), sharedAlerts = camera.motion, isLoading = false, onvif = camera.onvif).recordingWhatItCan().let { loaded -> loaded.copy(savedForm = loaded.form) }
+                    // The stored address is the one a move to HTTPS or RTSPS is told from. Compared with as
+                    // it's shown, so just opening the editor isn't an unsaved change.
+                    else camera.toForm(recording, alerts ?: camera.motion).let { form ->
+                        it.copy(form = form, savedForm = form, sharedAlerts = camera.motion, isLoading = false, onvif = camera.onvif).recordingWhatItCan().let { loaded -> loaded.copy(savedForm = loaded.form) }
+                    }
                 }
             }
         }
@@ -141,7 +144,7 @@ class CameraEditorViewModel(
     init {
         viewModelScope.launch {
             // Asked again only when the camera's ONVIF device changes, with the sign-in the form has then.
-            _state.map { it.onvif }.distinctUntilChanged().collectLatest { binding ->
+            _state.map { it.onvifInUse }.distinctUntilChanged().collectLatest { binding ->
                 val kinds = binding?.let { getDetectionKinds(it, _state.value.form.credentials) }.orEmpty()
                 edit { it.copy(detectionKinds = kinds) }
             }
@@ -323,8 +326,8 @@ class CameraEditorViewModel(
                     credentials = Credentials(form.username.trim(), form.password),
                     previewUrl = form.previewUrl,
                     group = form.group,
-                    onvif = state.onvif,
-                    webPtz = form.webPtz?.takeIf { state.onvif?.supportsPtz != true }?.let { it.copy(url = it.url.trim()) },
+                    onvif = state.onvifInUse,
+                    webPtz = form.webPtz?.takeIf { state.onvifInUse?.supportsPtz != true }?.let { it.copy(url = it.url.trim()) },
                     // Left as it was: alerts are this device's, set below.
                     motion = state.sharedAlerts,
                     orientation = form.orientation,
@@ -428,7 +431,7 @@ class CameraEditorViewModel(
     private fun camera(): Camera {
         val state = _state.value
         val form = state.form
-        return Camera(cameraId ?: CameraId("preview"), state.name, form.toStreamSource().withoutProtectTls(), credentials = form.credentials, onvif = state.onvif, certificate = form.certificate)
+        return Camera(cameraId ?: CameraId("preview"), state.name, form.toStreamSource().withoutProtectTls(), credentials = form.credentials, onvif = state.onvifInUse, certificate = form.certificate)
     }
 
     private val CameraForm.credentials: Credentials? get() = username.trim().takeIf { it.isNotEmpty() }?.let { Credentials(it, password) }
