@@ -71,11 +71,15 @@ private fun <T> decode(frame: VideoFrame, read: (Image) -> T): T? {
         val info = MediaCodec.BufferInfo()
         repeat(MAX_POLLS) {
             val output = decoder.dequeueOutputBuffer(info, TIMEOUT_US)
-            if (output >= 0) return decoder.getOutputImage(output)?.use(read)
+            if (output >= 0) {
+                val image = decoder.getOutputImage(output) ?: return null
+                // Once read, a failure to let go of the picture or decoder mustn't throw away what was read.
+                return try { read(image) } finally { runCatching { image.close() } }
+            }
         }
         return null
     } finally {
-        decoder.release()
+        runCatching { decoder.release() }
     }
 }
 
