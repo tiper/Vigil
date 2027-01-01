@@ -9,10 +9,9 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
-import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
-import android.os.PowerManager
+import io.github.tiper.vigil.android.KeepAwake
 import io.github.tiper.vigil.android.MainActivity
 import io.github.tiper.vigil.android.R
 import io.github.tiper.vigil.android.VigilApplication
@@ -35,8 +34,7 @@ import kotlinx.coroutines.launch
  * [FootageRecorder][io.github.tiper.vigil.domain.footage.FootageRecorder]'s, which run with the process.
  */
 class WatchService : Service() {
-    private var wakeLock: PowerManager.WakeLock? = null
-    private var wifiLock: WifiManager.WifiLock? = null
+    private val keepAwake = KeepAwake(this, "vigil:watch")
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -69,22 +67,13 @@ class WatchService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        if (wakeLock == null) {
-            wakeLock = getSystemService(PowerManager::class.java)
-                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "vigil:watch")
-                .apply { acquire() }
-            @Suppress("DEPRECATION") // Its replacement is only for low-latency audio and games.
-            wifiLock = applicationContext.getSystemService(WifiManager::class.java)
-                ?.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "vigil:watch")
-                ?.apply { acquire() }
-        }
+        keepAwake.hold()
         // Android brings it back if it has to stop it, without an intent.
         return START_STICKY
     }
 
     override fun onDestroy() {
-        wakeLock?.release()
-        wifiLock?.release()
+        keepAwake.release()
         super.onDestroy()
     }
 

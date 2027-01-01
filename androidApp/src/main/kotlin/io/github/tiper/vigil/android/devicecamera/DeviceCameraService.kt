@@ -6,11 +6,10 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
-import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
-import android.os.PowerManager
 import android.util.Log
+import io.github.tiper.vigil.android.KeepAwake
 import io.github.tiper.vigil.android.VigilApplication
 import io.github.tiper.vigil.deviceName
 import io.github.tiper.vigil.di.AppGraph
@@ -71,8 +70,7 @@ import kotlinx.coroutines.withContext
 class DeviceCameraService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var streaming: Job? = null
-    private var wakeLock: PowerManager.WakeLock? = null
-    private var wifiLock: WifiManager.WifiLock? = null
+    private val keepAwake = KeepAwake(this, "vigil:camera")
 
     private val notice = CameraNotice(::foreground) { viewers, needsOpening, interruption ->
         catching { showDeviceCameraNotification(viewers, needsOpening, interruption) }
@@ -117,13 +115,7 @@ class DeviceCameraService : Service() {
         }
         if (streaming == null) {
             // A camera nobody is looking at still has to stay awake, and on the network.
-            wakeLock = getSystemService(PowerManager::class.java)
-                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "vigil:camera")
-                .apply { acquire() }
-            @Suppress("DEPRECATION") // Its replacement is only for low-latency audio and games.
-            wifiLock = applicationContext.getSystemService(WifiManager::class.java)
-                ?.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "vigil:camera")
-                ?.apply { acquire() }
+            keepAwake.hold()
             streaming = scope.launch {
                 // Only what viewers sign in with restarts the stream; the picture's settings only
                 // restart the camera, and the microphone comes and goes on its own.
@@ -141,8 +133,7 @@ class DeviceCameraService : Service() {
     override fun onDestroy() {
         scope.cancel()
         graph.reportDeviceCamera(DeviceCameraStatus.Off)
-        wakeLock?.release()
-        wifiLock?.release()
+        keepAwake.release()
         super.onDestroy()
     }
 
