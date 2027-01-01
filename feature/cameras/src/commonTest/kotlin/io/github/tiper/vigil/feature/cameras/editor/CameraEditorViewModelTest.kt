@@ -1230,6 +1230,22 @@ class CameraEditorViewModelTest {
     }
 
     @Test
+    fun aCameraMovedOffRtspsEndsTheSearchForWebControls() = runTest {
+        cameras.cameras.value = listOf(Camera(CameraId("a"), "Door", StreamSource.Rtsp("rtsps://door/main")))
+        web.found = WebPtz(WebPtzBrand.Hikvision, "https://door")
+        web.takes = 2.seconds
+        val editor = editor(CameraId("a"))
+        advanceUntilIdle()
+
+        editor.findWebControls()
+        editor.updateForm { it.copy(url = "rtsp://door/main") }
+        assertNull(editor.state.value.webPtzSearch)
+        advanceUntilIdle()
+
+        assertNull(editor.state.value.form.webPtz, "asked by the address before")
+    }
+
+    @Test
     fun aCameraMovedToRtspsKeepsItsWebControlsOnHttps() = runTest {
         val editor = doorWith(preview = "rtsps://door/sub", webControls = "https://door")
 

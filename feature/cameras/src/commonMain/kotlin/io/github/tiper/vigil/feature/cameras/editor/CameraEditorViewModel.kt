@@ -170,7 +170,7 @@ class CameraEditorViewModel(
         _state.update { transform(it).forgettingTheCameraBefore(it).recordingWhatItCan() }
 
     /**
-     * Another host in the address in use, or a move to or from TLS, ends a search for web controls,
+     * Another host in the address in use, or its move to or from TLS, ends a search for web controls,
      * which asks by the address before. A stored camera moved to another host leaves its stream for
      * grids and web controls on its old host, so they don't get its password there, and one moved to
      * RTSPS or HTTPS leaves those on plain RTSP or HTTP, which would send it in the clear. Putting the
@@ -181,7 +181,13 @@ class CameraEditorViewModel(
         // A setting changed since is what the camera keeps.
         val leftPreview = leftPreviewUrl.takeIf { form.previewUrl == before.form.previewUrl }
         val leftWeb = leftWebPtz.takeIf { form.webPtz == before.form.webPtz }
-        if (host == before.host && movedToTls == before.movedToTls) return copy(leftPreviewUrl = leftPreview, leftWebPtz = leftWeb)
+        if (host == before.host && movedToTls == before.movedToTls) {
+            val left = copy(leftPreviewUrl = leftPreview, leftWebPtz = leftWeb)
+            if (isSecure(form.url) == isSecure(before.form.url)) return left
+            // Off TLS too: the search asked by the address's scheme before.
+            webControls.cancel()
+            return left.copy(webPtzSearch = null)
+        }
         webControls.cancel()
         if (!isNew) {
             val stored = hostOf(savedForm.url)
