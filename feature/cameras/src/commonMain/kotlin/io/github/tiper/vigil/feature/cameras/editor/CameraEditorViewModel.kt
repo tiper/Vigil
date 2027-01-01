@@ -171,12 +171,24 @@ class CameraEditorViewModel(
 
     /**
      * Another host in the address in use ends a search for web controls, which asks the one before.
+     * A stored camera moved to another host leaves its stream for grids and web controls on its old
+     * host, so they don't get its password there; putting the address back brings back those left empty.
      * While adding, it's another camera: what came with the first one goes.
      */
     private fun CameraEditorUiState.forgettingTheCameraBefore(before: CameraEditorUiState): CameraEditorUiState {
         if (host == before.host) return this
         webControls.cancel()
-        if (!isNew) return copy(webPtzSearch = null)
+        if (!isNew) {
+            val stored = hostOf(savedForm.url)
+            val back = host == stored
+            return copy(
+                form = form.copy(
+                    previewUrl = if (back) form.previewUrl.ifBlank { savedForm.previewUrl } else form.previewUrl.takeUnless { hostOf(it) == stored }.orEmpty(),
+                    webPtz = if (back) form.webPtz ?: savedForm.webPtz else form.webPtz?.takeUnless { hostOf(it.url) == stored },
+                ),
+                webPtzSearch = null,
+            )
+        }
         return copy(
             form = form.copy(
                 // Back at the first address, the full one typed for another camera goes too.
