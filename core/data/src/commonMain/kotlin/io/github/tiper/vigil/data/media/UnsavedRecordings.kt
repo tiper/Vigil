@@ -57,7 +57,7 @@ internal class UnsavedRecordings(
     private val loading = Mutex()
     private var loaded = false
 
-    /** The ids of this run's recordings, which [load] leaves to them. Guarded by [loading]. */
+    /** The ids of this run's recordings made before the folder could be listed, which [load] leaves to them. Guarded by [loading]. */
     private val drafts = HashSet<String>()
 
     /** Held while one is saved or deleted, so that none is saved twice at once. */
@@ -86,8 +86,8 @@ internal class UnsavedRecordings(
      */
     private suspend fun load(draft: String? = null): Throwable? = withContext(io) {
         loading.withLock {
-            if (draft != null) drafts += draft
             if (loaded || !library.supportsRecording) return@withLock null
+            if (draft != null) drafts += draft
             SystemFileSystem.createDirectories(root)
             library.keepOutOfBackups(root.toString())
             var unlisted: Throwable? = null
@@ -105,6 +105,8 @@ internal class UnsavedRecordings(
                 }
             }
             loaded = unlisted == null
+            // Once it's listed, it isn't listed again.
+            if (loaded) drafts.clear()
             unlisted
         }
     }
@@ -128,12 +130,16 @@ internal class UnsavedRecordings(
         Retried(saved, stillKept, lost)
     }
 
-    override suspend fun deleteAll() = withContext(io) {
+    override suspend fun deleteAll(): Unit = withContext(io) {
         val unlisted = catching { load() }.getOrNull()
         // One that can't be deleted doesn't keep the others.
-        saving.withLock { kept.value.keys.map { catching { delete(it) } } }.forEach { it.getOrThrow() }
+        val deleted = saving.withLock { kept.value.keys.map { catching { delete(it) } } }
         // Those in a folder that can't be listed are still there.
-        if (unlisted != null) throw IOException("Can't list $root", unlisted)
+        val failures = deleted.mapNotNull { it.exceptionOrNull() } + listOfNotNull(unlisted?.let { IOException("Can't list $root", it) })
+        failures.firstOrNull()?.let { failed ->
+            failures.drop(1).forEach(failed::addSuppressed)
+            throw failed
+        }
     }
 
     /** @param again it may already be saved, by a Vigil that died before deleting what it was made from. */

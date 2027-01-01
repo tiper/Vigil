@@ -288,6 +288,24 @@ class UnsavedRecordingsTest {
         assertContentEquals(emptyArray(), unsavedFolder.list())
     }
 
+    @Test
+    fun oneThatCannotBeDeletedWhileTheirFolderCannotBeReadKeepsBothReasons() = runTest {
+        library.lock = computer
+        start().keep()
+        val earlier = samples().single()
+        val unsaved = start()
+        unreadable(unsavedFolder) {
+            unsaved.keep()
+            unsavedFolder.setReadable(true)
+            samples().single { it != earlier }.stick()
+            unsavedFolder.setReadable(false)
+            val failed = assertFailsWith<IOException> { unsaved.deleteAll() }
+            val reasons = listOf(failed) + failed.suppressed
+            assertEquals(2, reasons.size)
+            assertTrue(reasons.any { it.message.orEmpty().startsWith("Can't list") })
+        }
+    }
+
     /** Takes reading [folder] away while [block] runs, skipping the test where that can't be done. */
     private inline fun unreadable(folder: File, block: () -> Unit) {
         folder.setReadable(false)
