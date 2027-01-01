@@ -35,29 +35,24 @@ import io.github.tiper.vigil.rtsp.server.onvifUuid
 import java.io.IOException
 import java.net.InetAddress
 import java.net.ServerSocket
-import java.security.SecureRandom
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.emitAll
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.onStart
-import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -66,7 +61,6 @@ import kotlinx.coroutines.withContext
  * Makes this device a camera: streams its camera to the local network for as long as the user has
  * that turned on, with the screen off and Vigil closed too, under a notification that says so.
  */
-@OptIn(ExperimentalCoroutinesApi::class) // transformLatest
 class DeviceCameraService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var streaming: Job? = null
@@ -145,7 +139,6 @@ class DeviceCameraService : Service() {
         // be used: Android refuses to add it later, from the background, when a viewer asks for sounds.
         val mayHear = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         val socket = listenWhenFree()
-        val random = SecureRandom()
         var camera: CameraStream? = null
         // What each lens can do, asked once for viewers to choose from.
         val capabilities = CameraCapabilities(this@DeviceCameraService)
@@ -162,7 +155,7 @@ class DeviceCameraService : Service() {
             username = settings.credentials.username,
             password = settings.credentials.password,
             path = DEVICE_CAMERA_PATH,
-            nonce = { ByteArray(16).also(random::nextBytes).joinToString("") { "%02x".format(it) } },
+            nonce = ::randomNonce,
             onKeyframeWanted = { camera?.requestKeyframe() },
             parameters = controls.parameters,
             speaker = speaker::play,
@@ -173,7 +166,7 @@ class DeviceCameraService : Service() {
             username = settings.credentials.username,
             password = settings.credentials.password,
             path = DEVICE_CAMERA_PATH,
-            nonce = { ByteArray(16).also(random::nextBytes).joinToString("") { "%02x".format(it) } },
+            nonce = ::randomNonce,
             onKeyframeWanted = { camera?.requestPreviewKeyframe() },
         )
         val local = MutableStateFlow<List<InetAddress>>(emptyList())
@@ -234,7 +227,7 @@ class DeviceCameraService : Service() {
         val stillSignIn = HttpDigest(
             username = settings.credentials.username,
             password = settings.credentials.password,
-            nonce = { ByteArray(16).also(random::nextBytes).joinToString("") { "%02x".format(it) } },
+            nonce = ::randomNonce,
         )
         launch {
             // Taken here, so that leaving the screen gives up the wait for a picture and not the taking of one, halfway.
@@ -254,75 +247,15 @@ class DeviceCameraService : Service() {
         // only the small one, which still needs the camera filming; and a recorder fetching a
         // still, so that polling the snapshot address keeps the camera warm instead of starting it
         // over for every picture.
-        val wanted = combine(server.wanted, previewServer.wanted, stillWanted) { whole, small, stills ->
-            whole + small + stills > 0
-        }
-            .distinctUntilChanged()
-            .transformLatest { wanted ->
-                if (!wanted) delay(RESTING_AFTER)
-                emit(wanted)
-            }
+        val wanted = cameraWanted(server.wanted, previewServer.wanted, stillWanted, RESTING_AFTER)
         // The camera runs at first too, until the picture's size and the encoder's settings are
         // known, so viewers can be told them at once. Once they are, it sleeps straight away where
         // nobody is watching, rather than resting the while a viewer that left is given: a phone
         // that films while nothing watches warms up for nothing, and on a small one the encoder
         // leaves no room for the decoders its own screen needs.
-        val awake = flow {
-            emit(true)
-            streaming.filterNotNull().first()
-            emitAll(wanted.onStart { emit(server.wanted.value + previewServer.wanted.value > 0) })
-        }.distinctUntilChanged()
-        if (mayHear) {
-            // Whoever subscribed to its sound alerts is waiting to be told, so the microphone listens
-            // for them, and stops once none are left. Subscriptions lapse unless renewed: asked again.
-            val subscribed = flow {
-                while (true) {
-                    emit(onvif.isSubscribed)
-                    delay(SUBSCRIBERS_CHECKED)
-                }
-            }.distinctUntilChanged()
-            val offered = graph.observeDeviceCamera().map { it.sound }.distinctUntilChanged()
-            val ear = SoundEar { loudness -> onvif.heard(loudness != null, loudness) }
-            launch {
-                combine(offered, wanted, subscribed) { offered, watched, subscribed -> Microphone(offered, offered && watched, subscribed) }
-                    .distinctUntilChanged()
-                    .collectLatest { microphone ->
-                        // Nobody hears the end of a sound once the microphone stops for it.
-                        if (!microphone.alerts) ear.stop()
-                        // Offered from the start: a viewer can ask what there is before the microphone is on.
-                        server.sound(if (microphone.offered) SoundStream.FORMAT else null)
-                        if (!microphone.inUse) return@collectLatest
-                        // A microphone that gave out, to another app say, is tried again while someone listens.
-                        while (true) {
-                            val heard: (ByteArray, Int) -> Unit = if (microphone.alerts) ear::heard else { _, _ -> }
-                            SoundStream(server.takeIf { microphone.streamed }, heard).run()
-                            if (microphone.offered) server.sound(SoundStream.FORMAT)
-                            delay(RETRY)
-                        }
-                    }
-            }
-        }
-        launch { controls.light.value.collect { camera?.light(controls.lightOn) } }
-        launch { controls.brightness.value.collect { camera?.lightLevel(controls.lightLevel) } }
-        // A viewer's choice of lens is the device's, as if made on it.
-        launch {
-            controls.lens.value.collect { value ->
-                val chosen = DeviceCameraParameters.lensNamed(value) ?: return@collect
-                graph.updateDeviceCamera { if (it.lens == chosen) it else it.copy(lens = chosen) }
-            }
-        }
-        launch {
-            controls.mode.value.collect { value ->
-                val chosen = controls.viewersMode(value) ?: return@collect
-                Log.i("VigilCamera", "A viewer asked for ${chosen.width}x${chosen.height} at ${chosen.frameRate} a second")
-                if (graph.observeDeviceCamera().first().mode == chosen) {
-                    // It's what the device was asked for and couldn't do, so it tries once more.
-                    askedAgain.update { it + 1 }
-                } else {
-                    graph.updateDeviceCamera { it.copy(mode = chosen) }
-                }
-            }
-        }
+        val awake = cameraAwake(streaming, wanted) { server.wanted.value + previewServer.wanted.value > 0 }
+        if (mayHear) hearWhenAsked(server, onvif, wanted)
+        followViewersChoices(controls, askedAgain) { camera }
         launch { announceOnNetwork(deviceName) }
         launch { speaker.releaseWhenQuiet() }
         val host = local.map { it.firstOrNull()?.hostAddress }.distinctUntilChanged()
@@ -377,6 +310,66 @@ class DeviceCameraService : Service() {
                     camera = null
                 }
             }
+    }
+
+    /**
+     * Has the microphone listen while a viewer [wanted] the camera and sound is on offer, and for
+     * whoever subscribed to the sound alerts of [onvif].
+     */
+    private fun CoroutineScope.hearWhenAsked(server: RtspServer, onvif: OnvifResponder, wanted: Flow<Boolean>) {
+        // Whoever subscribed to its sound alerts is waiting to be told, so the microphone listens
+        // for them, and stops once none are left. Subscriptions lapse unless renewed: asked again.
+        val subscribed = flow {
+            while (true) {
+                emit(onvif.isSubscribed)
+                delay(SUBSCRIBERS_CHECKED)
+            }
+        }.distinctUntilChanged()
+        val offered = graph.observeDeviceCamera().map { it.sound }.distinctUntilChanged()
+        val ear = SoundEar { loudness -> onvif.heard(loudness != null, loudness) }
+        launch {
+            combine(offered, wanted, subscribed) { offered, watched, subscribed -> microphone(offered, watched, subscribed) }
+                .distinctUntilChanged()
+                .collectLatest { microphone ->
+                    // Nobody hears the end of a sound once the microphone stops for it.
+                    if (!microphone.alerts) ear.stop()
+                    // Offered from the start: a viewer can ask what there is before the microphone is on.
+                    server.sound(if (microphone.offered) SoundStream.FORMAT else null)
+                    if (!microphone.inUse) return@collectLatest
+                    // A microphone that gave out, to another app say, is tried again while someone listens.
+                    while (true) {
+                        val heard: (ByteArray, Int) -> Unit = if (microphone.alerts) ear::heard else { _, _ -> }
+                        SoundStream(server.takeIf { microphone.streamed }, heard).run()
+                        if (microphone.offered) server.sound(SoundStream.FORMAT)
+                        delay(RETRY)
+                    }
+                }
+        }
+    }
+
+    /** Follows what viewers choose through [controls]: the light on [camera], and the lens and mode as the device's settings. */
+    private fun CoroutineScope.followViewersChoices(controls: DeviceCameraControls, askedAgain: MutableStateFlow<Int>, camera: () -> CameraStream?) {
+        launch { controls.light.value.collect { camera()?.light(controls.lightOn) } }
+        launch { controls.brightness.value.collect { camera()?.lightLevel(controls.lightLevel) } }
+        // A viewer's choice of lens is the device's, as if made on it.
+        launch {
+            controls.lens.value.collect { value ->
+                val chosen = DeviceCameraParameters.lensNamed(value) ?: return@collect
+                graph.updateDeviceCamera { if (it.lens == chosen) it else it.copy(lens = chosen) }
+            }
+        }
+        launch {
+            controls.mode.value.collect { value ->
+                val chosen = controls.viewersMode(value) ?: return@collect
+                Log.i("VigilCamera", "A viewer asked for ${chosen.width}x${chosen.height} at ${chosen.frameRate} a second")
+                if (graph.observeDeviceCamera().first().mode == chosen) {
+                    // It's what the device was asked for and couldn't do, so it tries once more.
+                    askedAgain.update { it + 1 }
+                } else {
+                    graph.updateDeviceCamera { it.copy(mode = chosen) }
+                }
+            }
+        }
     }
 
     /** Runs [stream] until cancelled, through another app taking the camera and giving it back. */
@@ -532,12 +525,4 @@ internal inline fun catching(what: String? = null, block: () -> Unit) {
     } catch (e: Exception) {
         if (what != null) Log.w("VigilCamera", "Couldn't $what", e)
     }
-}
-
-/**
- * What the microphone is for: sound [offered] to viewers, [streamed] to one watching now, and
- * [alerts] for whoever subscribed to them. It records for either of the last two.
- */
-private data class Microphone(val offered: Boolean, val streamed: Boolean, val alerts: Boolean) {
-    val inUse: Boolean get() = streamed || alerts
 }
