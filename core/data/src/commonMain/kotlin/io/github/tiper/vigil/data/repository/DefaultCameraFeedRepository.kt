@@ -63,11 +63,14 @@ import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onCompletion
@@ -96,8 +99,11 @@ internal class DefaultCameraFeedRepository(
     }
 
     private val scope = CoroutineScope(SupervisorJob() + ioDispatcher)
-    private val shared = MutableStateFlow<Map<CameraStream, SharedFlow<CameraFeed>>>(emptyMap())
-    
+    private val shared = MutableStateFlow<Map<CameraStream, Sharing>>(emptyMap())
+
+    /** The streams shared now, for tests. */
+    internal val sharedStreams: Set<CameraStream> get() = shared.value.keys
+
     /** Streams whose camera turned the sign-in away: how, and until when it isn't asked again. */
     private val refused = MutableStateFlow<Map<CameraStream, Refusal>>(emptyMap())
     private val stats = MutableStateFlow<Map<CameraStream, StreamStats>>(emptyMap())
@@ -135,11 +141,19 @@ internal class DefaultCameraFeedRepository(
     private fun sharedFeed(camera: Camera): Flow<CameraFeed> {
         val source = camera.source
         val stream = camera.stream
-        val feed = shared.value[stream] ?: shared.updateAndGet { feeds ->
-            // A retried update builds a SharedFlow that's never collected, so never connects.
-            val replay = if (source is StreamSource.Rtsp) VIDEO_REPLAY else PICTURE_REPLAY
-            if (stream in feeds) feeds else feeds + (stream to connect(stream).shareSinceKeyframe(scope, replay))
-        }.getValue(stream)
+        // Counted in before it subscribes, so sharing that stops meanwhile isn't let go under it.
+        val feed = flow {
+            val sharing = shared.updateAndGet { feeds ->
+                val current = feeds[stream]
+                // Built only once it's in: a retried update leaves nothing behind.
+                feeds + (stream to Sharing(current?.feed ?: lazy { share(stream) }, (current?.collectors ?: 0) + 1))
+            }.getValue(stream)
+            try {
+                emitAll(sharing.feed.value)
+            } finally {
+                shared.update { feeds -> feeds + (stream to feeds.getValue(stream).let { it.copy(collectors = it.collectors - 1) }) }
+            }
+        }
         // Each collector drops frames it's too slow for, without holding up the others. A JPEG
         // stands alone, so only the newest one matters, with room for the replay: a stalled
         // picture and the word that it stalled, which a late collector must get both of.
@@ -147,6 +161,19 @@ internal class DefaultCameraFeedRepository(
             feed.withVideoBacklog(capacity = VIDEO_REPLAY + 30)
         } else {
             feed.buffer(PICTURE_REPLAY, BufferOverflow.DROP_OLDEST)
+        }
+    }
+
+    /**
+     * [stream]'s connection, shared until it stops with nobody counted in: then it's let go,
+     * credentials and all. A collector that's counted in and gone again before sharing sees it
+     * leaves it waiting, idle, for the next one.
+     */
+    private fun share(stream: CameraStream): SharedFlow<CameraFeed> {
+        val replay = if (stream.source is StreamSource.Rtsp) VIDEO_REPLAY else PICTURE_REPLAY
+        return connect(stream).shareSinceKeyframe(scope, replay) {
+            val before = shared.getAndUpdate { if (it[stream]?.collectors == 0) it - stream else it }
+            before[stream]?.collectors == 0
         }
     }
 
@@ -330,6 +357,9 @@ internal class DefaultCameraFeedRepository(
             delay(source.refreshInterval)
         }
     }
+
+    /** A stream's shared connection, made when first collected, and how many collect it. */
+    private data class Sharing(val feed: Lazy<SharedFlow<CameraFeed>>, val collectors: Int)
 
     /** What ends the wait before trying again early. */
     private enum class Wake { Asked, Moved }
