@@ -118,6 +118,10 @@ data class CameraEditorUiState(
         get() = hearsSound && form.protocol == Protocol.Rtsp
 }
 
+/** Without what the search found: it belongs to the address and sign-in it was made with. */
+internal fun CameraEditorUiState.withoutWhatWasFound(): CameraEditorUiState =
+    copy(detection = null, selectedStream = null, onvif = null, unfound = emptySet())
+
 enum class WebPtzSearch { Searching, NotFound }
 
 /** A camera's stream [paths], and what it is, to share for others with its [model]. */
