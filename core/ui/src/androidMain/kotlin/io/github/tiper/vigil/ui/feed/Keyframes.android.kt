@@ -38,7 +38,8 @@ actual val platformKeyframeDecoder: KeyframeDecoder = object : KeyframeDecoder {
             // A picture that can't be copied is only left out: the motion it shows is already counted.
             luma to if (wantsPicture(luma)) runCatching { image.copy() }.getOrNull() else null
         } ?: return null
-        return KeyframeDecoder.Decoded(luma, picture?.let { withContext(Dispatchers.Default) { it.toJpeg() } })
+        // Nor does a JPEG that can't be made lose the event, or stop the watching for a while.
+        return KeyframeDecoder.Decoded(luma, picture?.let { withContext(Dispatchers.Default) { runCatching { it.toJpeg() }.getOrNull() } })
     }
 
     private suspend fun <T> decoded(keyframe: VideoFrame, read: (Image) -> T): T? = oneAtATime.withLock {
