@@ -29,16 +29,16 @@ actual val platformKeyframeDecoder: KeyframeDecoder = object : KeyframeDecoder {
     override suspend fun luma(keyframe: VideoFrame): LumaFrame? = decoded(keyframe) { it.toLuma() }
 
     /**
-     * One decoder for both: the picture is copied while it's open, a row at a time, and only laid
-     * out for a JPEG and made one if asked, which few of the keyframes sampled are.
+     * One decoder for both: the picture is copied while it's open, a row at a time, only if wanted,
+     * which few of the keyframes sampled are, and made a JPEG once the decoder is free again.
      */
-    override suspend fun decode(keyframe: VideoFrame): KeyframeDecoder.Decoded? = decoded(keyframe) { image ->
-        val luma = image.toLuma()
-        val picture = image.copy()
-        object : KeyframeDecoder.Decoded {
-            override val luma = luma
-            override suspend fun jpeg(): ByteArray? = withContext(Dispatchers.Default) { picture.toJpeg() }
-        }
+    override suspend fun decode(keyframe: VideoFrame, wantsPicture: (LumaFrame) -> Boolean): KeyframeDecoder.Decoded? {
+        val (luma, picture) = decoded(keyframe) { image ->
+            val luma = image.toLuma()
+            // A picture that can't be copied is only left out: the motion it shows is already counted.
+            luma to if (wantsPicture(luma)) runCatching { image.copy() }.getOrNull() else null
+        } ?: return null
+        return KeyframeDecoder.Decoded(luma, picture?.let { withContext(Dispatchers.Default) { it.toJpeg() } })
     }
 
     private suspend fun <T> decoded(keyframe: VideoFrame, read: (Image) -> T): T? = oneAtATime.withLock {

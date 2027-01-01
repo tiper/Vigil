@@ -214,7 +214,7 @@ class MotionMonitorTest {
     }
 
     @Test
-    fun aKeyframeWhoseBrightnessIsReadIsNotDecodedAgainForItsJpeg() = runTest {
+    fun aKeyframeIsKeptOnlyWhenItShowsMotionStarting() = runTest {
         val feeds = FakeFeeds()
         feeds.video = flow {
             repeat(4) {
@@ -222,23 +222,26 @@ class MotionMonitorTest {
                 delay(MotionMonitor.KEYFRAME_INTERVAL)
             }
         }
-        var jpegs = 0
+        // Like a hardware decoder, whose picture is gone once it's read: whether to keep it is asked then.
+        val asked = mutableListOf<Boolean>()
         val keyframes = object : KeyframeDecoder {
             override val isAvailable = true
             override suspend fun jpeg(keyframe: VideoFrame): ByteArray? = error("decoded again")
             override suspend fun luma(keyframe: VideoFrame): LumaFrame? = error("decoded again")
-            override suspend fun decode(keyframe: VideoFrame) = object : KeyframeDecoder.Decoded {
-                override val luma = LumaFrame(2, 1, intArrayOf(0, keyframe.nals[0][0].toInt()))
-                override suspend fun jpeg() = keyframe.nals[0].also { jpegs++ }
+            override suspend fun decode(keyframe: VideoFrame, wantsPicture: (LumaFrame) -> Boolean): KeyframeDecoder.Decoded {
+                val luma = LumaFrame(2, 1, intArrayOf(0, keyframe.nals[0][0].toInt()))
+                val wanted = wantsPicture(luma).also { asked += it }
+                return KeyframeDecoder.Decoded(luma, if (wanted) keyframe.nals[0] else null)
             }
         }
         val events = monitor(rtspCamera.copy(onvif = null), FakeOnvif { error("not subscribed") }, feeds, keyframes)
 
         advanceTimeBy(MotionMonitor.KEYFRAME_INTERVAL * 5)
 
-        // Only the keyframe that showed motion was made a JPEG, from the one decode.
+        // Only the keyframe where motion started was kept, from the one decode.
+        assertEquals(listOf(false, true, false), asked)
         assertEquals(1, events.value.size)
-        assertEquals(1, jpegs)
+        assertContentEquals(byteArrayOf(100), events.value.single().jpeg)
     }
 
     @Test
