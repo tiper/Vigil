@@ -38,7 +38,8 @@ actual val platformKeyframeDecoder: KeyframeDecoder = object : KeyframeDecoder {
             // A picture that can't be copied is only left out: the motion it shows is already counted.
             luma to if (wantsPicture(luma)) runCatching { image.copy() }.getOrNull() else null
         } ?: return null
-        return KeyframeDecoder.Decoded(luma, picture?.let { withContext(Dispatchers.Default) { it.toJpeg() } })
+        // Nor does a JPEG that can't be made lose the event, or stop the watching for a while.
+        return KeyframeDecoder.Decoded(luma, picture?.let { withContext(Dispatchers.Default) { runCatching { it.toJpeg() }.getOrNull() } })
     }
 
     private suspend fun <T> decoded(keyframe: VideoFrame, read: (Image) -> T): T? = oneAtATime.withLock {
@@ -112,8 +113,8 @@ private fun Image.Plane.copy(left: Int, top: Int, columns: Int, rows: Int): Plan
 
 /** A copy of the picture's three planes, to outlive the [Image]. */
 private class Picture(val y: PlaneCopy, val u: PlaneCopy, val v: PlaneCopy, val width: Int, val height: Int) {
-    /** Through NV21, the one layout [YuvImage] reads for planar YUV 4:2:0. */
-    fun toJpeg(): ByteArray {
+    /** Through NV21, the one layout [YuvImage] reads for planar YUV 4:2:0; `null` when the encoder fails. */
+    fun toJpeg(): ByteArray? {
         val chromaWidth = (width + 1) / 2
         val chromaHeight = (height + 1) / 2
         val nv21 = ByteArray(width * height + 2 * chromaWidth * chromaHeight)
@@ -133,9 +134,10 @@ private class Picture(val y: PlaneCopy, val u: PlaneCopy, val v: PlaneCopy, val 
                 nv21[at++] = u.bytes[row * u.rowLength + column * u.stride]
             }
         }
-        return ByteArrayOutputStream().also {
-            YuvImage(nv21, ImageFormat.NV21, width, height, null).compressToJpeg(Rect(0, 0, width, height), JPEG_QUALITY, it)
-        }.toByteArray()
+        // The encoder can fail without throwing, leaving a picture that can't be shown.
+        val jpeg = ByteArrayOutputStream()
+        val made = YuvImage(nv21, ImageFormat.NV21, width, height, null).compressToJpeg(Rect(0, 0, width, height), JPEG_QUALITY, jpeg)
+        return if (made) jpeg.toByteArray() else null
     }
 }
 
