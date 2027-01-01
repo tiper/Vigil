@@ -48,6 +48,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.ChannelResult
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
@@ -227,11 +228,16 @@ private suspend fun decode(
         /** The decoder's stream, for the log: its size and codec. */
         var stream: String? = null
 
-        /** Waits up to [waitUs] for the first picture, so that one doesn't sit there until the next frame comes. */
-        fun render(decoder: MediaCodec, waitUs: Long = 0) {
+        /**
+         * Waits up to [waitUs] for the first picture, so that one doesn't sit there until the next frame comes.
+         * Returns whether the decoder gave a picture or a new format.
+         */
+        fun render(decoder: MediaCodec, waitUs: Long = 0): Boolean {
             var wait = waitUs
+            var gave = false
             while (true) {
                 val index = decoder.dequeueOutputBuffer(info, wait)
+                if (index >= 0 || index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) gave = true
                 when {
                     // Live: show each picture now. When catching up from a keyframe, skip the old ones.
                     index >= 0 -> {
@@ -253,12 +259,13 @@ private suspend fun decode(
                         }
                         if (width > 0 && height > 0) onSize(width, height)
                     }
-                    else -> return
+                    else -> return gave
                 }
             }
         }
 
         val choice = FrameChoice(smooth, ::decodeBudgetFor)
+        val idle = IdleDrain()
         var failures: DecoderFailures? = null
         try {
             // Each pass collects the frames once; a pass that ends early starts again from the
@@ -271,16 +278,23 @@ private suspend fun decode(
                 var given = -1
                 try {
                     while (true) {
-                        // A select, so that giving up the wait can never lose the frame that just came.
-                        val next = select {
-                            arriving.onReceiveCatching { it }
-                            onTimeout(IDLE_DRAIN) { null }
+                        // The type, as the select's timeout is null and the plain wait's never is.
+                        val next: ChannelResult<VideoFrame>? = if (idle.looking) {
+                            // A select, so that giving up the wait can never lose the frame that just came.
+                            select {
+                                arriving.onReceiveCatching { it }
+                                onTimeout(IDLE_DRAIN) { null }
+                            }
+                        } else {
+                            // Nothing left in the decoder: only a frame can bring more.
+                            arriving.receiveCatching()
                         }
                         if (next == null) {
                             // Nothing more is coming for now, as when footage is paused: what's decoded mustn't wait for a frame that isn't coming.
-                            runCatching { codec?.let { render(it) } }
+                            idle.drained(found = runCatching { codec?.let { render(it) } == true }.getOrDefault(false))
                             continue
                         }
+                        idle.frameCame()
                         next.exceptionOrNull()?.let { throw it }
                         val frame = next.getOrNull() ?: break@collecting
                         when (choice.next(frame)) {
