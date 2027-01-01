@@ -14,7 +14,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -36,7 +38,9 @@ class WebControlsFinderTest {
         val finder = finder()
         finder.find()
         finder.choose(WebPtzBrand.Axis)
-        advanceUntilIdle()
+        // The search runs in the background, which advanceUntilIdle() doesn't wait for.
+        advanceTimeBy(web.takes)
+        runCurrent()
         assertEquals(WebPtzBrand.Axis, state.value.form.webPtz?.brand)
     }
 
