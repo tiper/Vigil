@@ -254,46 +254,32 @@ class MotionMonitor(
         val isVideo = feed.source is StreamSource.Rtsp
         // Keyframes are clean and seconds apart: waiting for a second one could miss someone walking past.
         val detector = MotionDetector(camera.motion.sensitivity, framesInARow = if (isVideo) 1 else 2, ignored = camera.motion.ignored)
-        val pictures = if (isVideo) {
+        // Whether this brightness starts motion worth an event, and so its picture. Also reports the
+        // activity and uses up the cooldown, so it's asked once a picture.
+        fun startsEvent(luma: LumaFrame): Boolean {
+            val started = detector.update(luma)
+            if (detector.isMoving) activity.report(camera.id)
+            return started && cooldown.allows(Detection.Motion)
+        }
+        if (isVideo) {
             feeds.encodedFrames(feed)
                 .filterIsInstance<CameraFeed.Video>()
                 .map { it.frame }
                 .filter { it.isKeyframe }
                 .sample(KEYFRAME_INTERVAL)
-                .map { keyframe ->
-                    val decoded = keyframes.decode(keyframe)
-                    Still({ decoded?.luma ?: jpeg()?.let(decoder::decode) }, { decoded?.jpeg() })
+                .collect { keyframe ->
+                    // Decided while it's decoded, so the picture is kept only when it shows motion starting.
+                    var wanted = false
+                    val decoded = keyframes.decode(keyframe) { luma -> startsEvent(luma).also { wanted = it } } ?: return@collect
+                    // Where the platform can't read brightness on its own, the JPEG it made for that is the one the event keeps.
+                    if (decoded.luma == null) wanted = decoded.jpeg?.let(decoder::decode)?.let(::startsEvent) == true
+                    if (wanted) report(camera, decoded.jpeg, Detection.Motion, clip)
                 }
         } else {
             feeds.frames(feed)
                 .filterIsInstance<CameraFeed.Frame>()
                 .sample(ANALYSIS_INTERVAL)
-                .map { frame -> Still({ decoder.decode(frame.jpeg) }, { frame.jpeg }) }
-        }
-        pictures.collect { still ->
-            val luma = still.luma() ?: return@collect
-            val started = detector.update(luma)
-            if (detector.isMoving) activity.report(camera.id)
-            if (started && cooldown.allows(Detection.Motion)) report(camera, still.jpeg(), Detection.Motion, clip)
-        }
-    }
-
-    /**
-     * One picture to compare, and the JPEG for when it shows motion, which is rarely worth making.
-     * The JPEG is made once at most, whether for the event or to read the brightness from.
-     */
-    private class Still(private val readLuma: suspend Still.() -> LumaFrame?, private val readJpeg: suspend () -> ByteArray?) {
-        private var jpeg: ByteArray? = null
-        private var made = false
-
-        suspend fun luma(): LumaFrame? = readLuma()
-
-        suspend fun jpeg(): ByteArray? {
-            if (!made) {
-                jpeg = readJpeg()
-                made = true
-            }
-            return jpeg
+                .collect { frame -> if (decoder.decode(frame.jpeg)?.let(::startsEvent) == true) report(camera, frame.jpeg, Detection.Motion, clip) }
         }
     }
 

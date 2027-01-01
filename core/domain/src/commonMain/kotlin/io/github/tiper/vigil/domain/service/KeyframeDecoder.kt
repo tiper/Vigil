@@ -15,23 +15,17 @@ interface KeyframeDecoder {
     suspend fun luma(keyframe: VideoFrame): LumaFrame? = null
 
     /**
-     * [keyframe] for watching for motion: its brightness now, and its JPEG only if asked. Platforms
-     * that can, decode it once for both; the rest decode it again for the JPEG. `null` if it can't be decoded.
+     * [keyframe] for watching for motion: its brightness, shown to [wantsPicture], and its JPEG only
+     * if that says so, as few keyframes are worth keeping. Platforms that can, decode it once for both;
+     * the rest decode it again for the JPEG. [wantsPicture] is asked exactly once when the result has a
+     * brightness, and never when it hasn't: where the brightness can't be had on its own, the JPEG is
+     * made to read it from instead. `null` if it can't be decoded.
      */
-    suspend fun decode(keyframe: VideoFrame): Decoded? {
-        val luma = luma(keyframe)
-        return object : Decoded {
-            override val luma = luma
-            override suspend fun jpeg() = jpeg(keyframe)
-        }
+    suspend fun decode(keyframe: VideoFrame, wantsPicture: (LumaFrame) -> Boolean): Decoded? {
+        val luma = luma(keyframe) ?: return jpeg(keyframe)?.let { Decoded(null, it) }
+        return Decoded(luma, if (wantsPicture(luma)) jpeg(keyframe) else null)
     }
 
-    /** One decoded keyframe. */
-    interface Decoded {
-        /** Its brightness, as [KeyframeDecoder.luma] gives it. */
-        val luma: LumaFrame?
-
-        /** It as a JPEG, made when asked: most keyframes show nothing worth keeping. */
-        suspend fun jpeg(): ByteArray?
-    }
+    /** One decoded keyframe: its [luma] as [KeyframeDecoder.luma] gives it, and its [jpeg] if made. */
+    class Decoded(val luma: LumaFrame?, val jpeg: ByteArray?)
 }
