@@ -44,9 +44,11 @@ class TvPtzTest {
     }
 
     @Test
-    fun takesTheDevicesPortEvenWhenItsTheDefault() {
-        assertEquals("http://192.0.2.10:443/onvif/ptz", withHostOf("http://198.51.100.5:443/onvif/ptz", "https://192.0.2.10/onvif/device_service"))
-        assertEquals("https://192.0.2.10:80/onvif/ptz", withHostOf("https://198.51.100.5/onvif/ptz", "http://192.0.2.10/onvif/device_service"))
+    fun takesTheDevicesSchemeAndPort() {
+        assertEquals("https://192.0.2.10/onvif/ptz", withHostOf("http://198.51.100.5/onvif/ptz", "https://192.0.2.10/onvif/device_service"))
+        assertEquals("https://192.0.2.10/onvif/ptz", withHostOf("http://198.51.100.5:443/onvif/ptz", "https://192.0.2.10/onvif/device_service"))
+        assertEquals("https://192.0.2.10:8443/onvif/ptz", withHostOf("http://198.51.100.5/onvif/ptz", "https://192.0.2.10:8443/onvif/device_service"))
+        assertEquals("http://192.0.2.10/onvif/ptz", withHostOf("https://198.51.100.5/onvif/ptz", "http://192.0.2.10/onvif/device_service"))
     }
 
     @Test

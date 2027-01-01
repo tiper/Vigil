@@ -196,17 +196,18 @@ internal fun authorizationFor(url: String, challenges: List<String>, username: S
 }
 
 /**
- * [address] on [base]'s host and port, as OnvifClient takes a service's: cameras behind a changed
- * address, or a forwarded port, still give their old one. `null` for an address that isn't a web
- * one, such as `mailto:`, which has no host to replace and would keep the one the camera wrote.
+ * [address] on [base]'s scheme, host and port, as OnvifClient.withHostOf takes a service's
+ * (`keepPort = false`): cameras behind a changed address, or a forwarded port, still give their old
+ * one. `null` for an address that isn't a web one, such as `mailto:`, which has no host to replace
+ * and would keep the one the camera wrote.
  */
 internal fun withHostOf(address: String, base: String): String? {
     val url = require("url")
     val target: dynamic = js("new url.URL(address, base)")
     val device: dynamic = js("new url.URL(base)")
     if (target.protocol != "http:" && target.protocol != "https:") return null
+    target.protocol = device.protocol
     target.hostname = device.hostname
-    // The URL leaves out a default port, which on the service's own scheme would mean another one.
-    target.port = (device.port as String).ifEmpty { if (device.protocol == "https:") "443" else "80" }
+    target.port = device.port
     return target.href as String
 }
