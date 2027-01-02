@@ -7,6 +7,7 @@ import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.NetworkInterface
+import java.net.ServerSocket
 import java.net.Socket
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -14,8 +15,12 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
@@ -30,8 +35,30 @@ class KtorSyncNetworkTest {
         try {
             assertFailsWith<IOException> { Socket().use { it.connect(InetSocketAddress(address, port), 5_000) } }
         } finally {
-            yield() // Lets the accept loop start, so cancelling it closes the listener.
             coroutineContext.cancelChildren()
+        }
+    }
+
+    @Test
+    fun aListenerWhoseScopeHasEndedLetsItsPortGo() = runBlocking {
+        val port = network.listen(CoroutineScope(Job().apply { cancel() })) {}
+
+        // Closed on another thread, so it's asked a few times.
+        withTimeout(5.seconds) {
+            while (runCatching { ServerSocket(port, 1, loopback).close() }.isFailure) delay(10)
+        }
+    }
+
+    @Test
+    fun aConnectionWaitingAsTheScopeEndsIsClosed() = runBlocking {
+        val port = network.listen(this) {}
+        Socket(loopback, port).use { client ->
+            yield() // The loop takes the waiting connection without suspending, and queues its coroutine.
+            coroutineContext.cancelChildren()
+            coroutineContext.job.children.forEach { it.join() }
+            client.soTimeout = 5_000
+
+            assertEquals(-1, client.getInputStream().read())
         }
     }
 

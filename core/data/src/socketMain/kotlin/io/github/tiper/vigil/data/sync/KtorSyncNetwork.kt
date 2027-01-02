@@ -15,6 +15,8 @@ import io.ktor.utils.io.writeByteArray
 import io.ktor.utils.io.writeInt
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -28,11 +30,17 @@ internal class KtorSyncNetwork(dispatcher: CoroutineDispatcher, private val host
 
     override suspend fun listen(scope: CoroutineScope, onConnection: suspend (SyncChannel) -> Unit): Int {
         val server = aSocket(selector).tcp().bind(InetSocketAddress(host, 0))
-        scope.launch {
+        // Started even if the scope has ended, so its finally always closes the listener.
+        scope.launch(start = CoroutineStart.ATOMIC) {
             try {
-                while (true) {
+                // A connection already waiting can be accepted without suspending, so ending the scope
+                // doesn't stop the loop by itself.
+                while (isActive) {
                     val socket = server.accept()
-                    launch { onConnection(FramedSocket(socket)) }
+                    // Likewise started, so one accepted as the scope ends is closed rather than left open.
+                    launch(start = CoroutineStart.ATOMIC) {
+                        if (isActive) onConnection(FramedSocket(socket)) else socket.close()
+                    }
                 }
             } finally {
                 server.close()
