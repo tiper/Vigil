@@ -83,6 +83,24 @@ internal fun String.percentDecoded(): String = runCatching {
     bytes.toByteArray().decodeToString()
 }.getOrDefault(this)
 
+/**
+ * This as a part of a URL, UTF-8 with every byte percent-encoded but ASCII letters, digits, the
+ * unreserved `-._~` and any in [kept].
+ */
+internal fun String.percentEncoded(kept: String = ""): String = buildString {
+    for (byte in this@percentEncoded.encodeToByteArray()) {
+        val c = byte.toInt() and 0xFF
+        val char = c.toChar()
+        if (c < 0x80 && (char.isLetterOrDigit() || char in "-._~" || char in kept)) {
+            append(char)
+        } else {
+            append('%').append(HEX[c shr 4]).append(HEX[c and 0xF])
+        }
+    }
+}
+
+private const val HEX = "0123456789ABCDEF"
+
 /** [host] as it goes in a URL: IPv6 addresses in brackets. */
 fun urlHost(host: String): String = if (':' in host && !host.startsWith('[')) "[$host]" else host
 

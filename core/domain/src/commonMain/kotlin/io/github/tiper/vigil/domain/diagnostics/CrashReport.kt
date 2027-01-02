@@ -1,5 +1,7 @@
 package io.github.tiper.vigil.domain.diagnostics
 
+import io.github.tiper.vigil.domain.model.percentEncoded
+
 /**
  * A crash, written down. It stays on the device until the user files it as a public GitHub issue
  * or lets it go, so it's [Redactor]-cleaned before the user sees it.
@@ -39,22 +41,22 @@ object CrashReport {
 
     /** A new issue with [report] filled in, cut from the end when the address would be too long. */
     fun issueUrl(report: String): String {
-        val start = "$NEW_ISSUE&title=${urlEncoded(title(report))}&report="
+        val start = "$NEW_ISSUE&title=${title(report).percentEncoded()}&report="
         val cut = "\n(cut)"
-        val full = urlEncoded(report)
+        val full = report.percentEncoded()
         if (start.length + full.length <= MAX_URL) return start + full
-        val room = MAX_URL - start.length - urlEncoded(cut).length
+        val room = MAX_URL - start.length - cut.percentEncoded().length
         val kept = StringBuilder()
         var length = 0
         for (c in report) {
-            val encoded = urlEncoded(c.toString())
+            val encoded = c.toString().percentEncoded()
             if (length + encoded.length > room) break
             kept.append(c)
             length += encoded.length
         }
         // A lone half of a surrogate pair would encode as garbage.
         if (kept.isNotEmpty() && kept.last().isHighSurrogate()) kept.setLength(kept.length - 1)
-        return start + urlEncoded(kept.toString() + cut)
+        return start + (kept.toString() + cut).percentEncoded()
     }
 }
 
@@ -69,16 +71,3 @@ interface CrashRepository {
     suspend fun forget()
 }
 
-/** [text] as it goes in a URL's query, every byte but the unreserved ones escaped. */
-internal fun urlEncoded(text: String): String = buildString {
-    for (byte in text.encodeToByteArray()) {
-        val c = byte.toInt() and 0xFF
-        if (c.toChar().isLetterOrDigit() && c < 0x80 || c.toChar() in "-._~") {
-            append(c.toChar())
-        } else {
-            append('%').append(HEX[c shr 4]).append(HEX[c and 0xF])
-        }
-    }
-}
-
-private const val HEX = "0123456789ABCDEF"
