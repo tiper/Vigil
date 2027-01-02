@@ -57,8 +57,8 @@ internal class UnsavedRecordings(
     private val loading = Mutex()
     private var loaded = false
 
-    /** Whether another Vigil that's running shares the folder, so that [load] left it to that one. Guarded by [loading]. */
-    private var shared = false
+    /** The ids of this run's recordings until they're saved, deleted or discarded, so that one being saved isn't taken for another Vigil's. */
+    private val own = MutableStateFlow<Set<String>>(emptySet())
 
     /** The ids of this run's recordings made before the folder could be listed, which [load] leaves to them. Guarded by [loading]. */
     private val drafts = HashSet<String>()
@@ -73,22 +73,24 @@ internal class UnsavedRecordings(
     }
 
     /**
-     * With another Vigil sharing the folder, its recordings count too, kept or still being saved: this one only looks at them,
-     * as they may still be going, but they take room all the same. Alone, this Vigil knows each it keeps.
+     * Those of another Vigil sharing the folder count too, kept or still being saved, whichever started first: this one only
+     * looks at them, as they may still be going, but they take room all the same. This Vigil's own count once kept.
      */
     override suspend fun sizeOnDisk(): Long = withContext(io) {
         catching { load() }
-        val alone = loading.withLock { !shared }
-        if (alone) return@withContext kept.value.values.sum()
-        catching {
+        val mine = kept.value
+        val others = catching {
+            val known = mine.keys + own.value
             listFolder(root).map { it.name }.filter { it.endsWith(HEADER) }.map { it.removeSuffix(HEADER) }
-                .filter { SystemFileSystem.exists(file(it, SAMPLES)) }.sumOf(::size)
-        }.getOrElse { kept.value.values.sum() }
+                .filter { it !in known && SystemFileSystem.exists(file(it, SAMPLES)) }.sumOf(::size)
+        }.getOrDefault(0)
+        mine.values.sum() + others
     }
 
     /** A place for a new recording. */
     suspend fun create(): Draft {
         val id = "${Clock.System.now().toEpochMilliseconds()}-${Random.nextLong().toULong()}"
+        own.update { it + id }
         load(draft = id)
         return Draft(id)
     }
@@ -108,11 +110,9 @@ internal class UnsavedRecordings(
             SystemFileSystem.createDirectories(root)
             library.keepOutOfBackups(root.toString())
             var unlisted: Throwable? = null
-            shared = true
             // Another Vigil's recording that's still going looks just like one that was cut off.
             catching {
                 library.ifAlone(root.toString()) {
-                    shared = false
                     val files = catching { listFolder(root) }.getOrElse { unlisted = it; return@ifAlone }
                     kept.update { all ->
                         all + files.filter { it.name.endsWith(HEADER) }.map { it.name.removeSuffix(HEADER) }
@@ -185,6 +185,7 @@ internal class UnsavedRecordings(
         SystemFileSystem.delete(file(id, HEADER), mustExist = false)
         SystemFileSystem.delete(file(id, SAMPLES), mustExist = false)
         kept.update { it - id }
+        own.update { it - id }
     }
 
     /** Whether it has its header: not while it's being recorded, nor once [delete] has taken that. */
@@ -238,6 +239,8 @@ internal class UnsavedRecordings(
         /** Deletes what there is of it, unless [save] kept it. */
         fun discard() {
             if (!canBeSaved(id)) samples.delete()
+            // Kept, it's in [kept]; otherwise it has no header, which is all that's counted.
+            own.update { it - id }
         }
     }
 

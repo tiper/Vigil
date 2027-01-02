@@ -356,7 +356,10 @@ class UnsavedRecordingsTest {
         assertSaved()
     }
 
-    /** Left alone, as one still going would be, but they take room all the same: a motion event's video isn't kept past the limit. */
+    /**
+     * Left alone, as one still going would be, but they take room all the same: they count toward the limit checked before each
+     * motion event's video is kept, which the last one kept can still go past.
+     */
     @Test
     fun anotherVigilsCountOnTheDisk() = runTest {
         val first = start()
@@ -366,6 +369,15 @@ class UnsavedRecordingsTest {
         another.keep()
         assertEquals(unsavedFolder.listFiles()!!.sumOf { it.length() }, another.sizeOnDisk())
         assertEquals(2, samples().size)
+    }
+
+    @Test
+    fun aVigilCountsOnesOpenedAfterIt() = runTest {
+        val first = start()
+        first.keep()
+        library.isAlone = false
+        start().keep()
+        assertEquals(unsavedFolder.listFiles()!!.sumOf { it.length() }, first.sizeOnDisk())
     }
 
     /** One still being saved isn't kept, and a Vigil that's alone knows each it keeps. */
