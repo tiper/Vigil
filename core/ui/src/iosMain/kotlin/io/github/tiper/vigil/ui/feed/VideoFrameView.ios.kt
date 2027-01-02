@@ -70,6 +70,8 @@ import platform.CoreImage.CIContext
 import platform.CoreImage.CIImage
 import platform.CoreImage.createCGImage
 import platform.CoreMedia.CMBlockBufferCreateWithMemoryBlock
+import platform.CoreMedia.CMBlockBufferGetDataLength
+import platform.CoreMedia.CMBlockBufferRef
 import platform.CoreMedia.CMBlockBufferRefVar
 import platform.CoreMedia.CMBlockBufferReplaceDataBytes
 import platform.CoreMedia.CMFormatDescriptionRef
@@ -300,21 +302,31 @@ private class VideoDisplayView : UIView(frame = CGRectMake(0.0, 0.0, 0.0, 0.0)) 
 /** One picture as a sample of [format], each NAL unit after its 4-byte length; the caller releases it. */
 @OptIn(ExperimentalForeignApi::class)
 internal fun sampleBuffer(frame: VideoFrame, format: VideoFormat): CMSampleBufferRef? = memScoped {
-    val bytes = frame.lengthPrefixed()
-    if (bytes.isEmpty()) return null
-    val size = bytes.size.toULong()
+    val block = blockBuffer(frame) ?: return null
+    try {
+        val sample = alloc<CMSampleBufferRefVar>()
+        val sizes = alloc<size_tVar>().apply { value = CMBlockBufferGetDataLength(block) }
+        if (CMSampleBufferCreateReady(null, block, format.description, 1, 0, null, 1, sizes.ptr, sample.ptr) != 0) null else sample.value
+    } finally {
+        CFRelease(block)
+    }
+}
+
+/** What [VideoFrame.writeLengthPrefixed] writes, straight into a new block buffer; `null` if empty. The caller releases it. */
+@OptIn(ExperimentalForeignApi::class)
+internal fun blockBuffer(frame: VideoFrame): CMBlockBufferRef? = memScoped {
+    val size = frame.lengthPrefixedSize.toULong()
+    if (size == 0uL) return null
     val block = alloc<CMBlockBufferRefVar>()
     if (CMBlockBufferCreateWithMemoryBlock(null, null, size, null, null, 0u, size, kCMBlockBufferAssureMemoryNowFlag, block.ptr) != 0) {
         return null
     }
-    try {
-        bytes.usePinned { CMBlockBufferReplaceDataBytes(it.addressOf(0), block.value, 0u, size) }
-        val sample = alloc<CMSampleBufferRefVar>()
-        val sizes = alloc<size_tVar>().apply { value = size }
-        if (CMSampleBufferCreateReady(null, block.value, format.description, 1, 0, null, 1, sizes.ptr, sample.ptr) != 0) null else sample.value
-    } finally {
-        CFRelease(block.value)
+    var at = 0uL
+    frame.writeLengthPrefixed { bytes ->
+        bytes.usePinned { CMBlockBufferReplaceDataBytes(it.addressOf(0), block.value, at, bytes.size.toULong()) }
+        at += bytes.size.toULong()
     }
+    block.value
 }
 
 /** Slow to make, and fine to share. */

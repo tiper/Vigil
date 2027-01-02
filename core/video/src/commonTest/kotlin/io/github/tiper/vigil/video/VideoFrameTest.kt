@@ -34,6 +34,19 @@ class VideoFrameTest {
     }
 
     @Test
+    fun prefixesEachPictureWithItsBigEndianLength() {
+        val long = ByteArray(0x0102) { 0x41 }
+        val h264 = VideoFrame(listOf(byteArrayOf(0x67, 1), byteArrayOf(0x68, 2), byteArrayOf(0x06, 9), byteArrayOf(0x65, 3), long), 0, isKeyframe = true)
+        val expected = byteArrayOf(0, 0, 0, 2, 0x65, 3, 0, 0, 1, 2) + long
+        assertContentEquals(expected, h264.lengthPrefixed())
+        assertEquals(expected.size, h264.lengthPrefixedSize)
+
+        val h265 = VideoFrame(listOf(byteArrayOf(0x40, 1), byteArrayOf(0x4E, 1), byteArrayOf(0x26, 1), byteArrayOf(0x02, 1, 7)), 0, isKeyframe = true, VideoCodec.H265)
+        assertContentEquals(byteArrayOf(0, 0, 0, 2, 0x26, 1, 0, 0, 0, 3, 0x02, 1, 7), h265.lengthPrefixed())
+        assertEquals(13, h265.lengthPrefixedSize)
+    }
+
+    @Test
     fun anEmptyUnitIsOfNoKind() {
         for (codec in VideoCodec.entries) {
             assertFalse(codec.isParameterSet(empty), "$codec")

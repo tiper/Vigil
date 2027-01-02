@@ -36,15 +36,30 @@ class VideoFrame(val nals: List<ByteArray>, val timestamp: Long, val isKeyframe:
         }
     }
 
-    /** The picture data alone, each NAL unit after its 4-byte length, as MP4 and VideoToolbox take it. */
+    /** How many bytes [writeLengthPrefixed] writes. */
+    val lengthPrefixedSize: Int get() = nals.sumOf { if (codec.isPicture(it)) it.size + 4 else 0 }
+
+    /**
+     * The picture data alone, each NAL unit after its 4-byte length, as MP4 and VideoToolbox take it.
+     * Piece by piece, like [writeAnnexB]; the length's array is reused, so [write] must use it before returning.
+     */
+    fun writeLengthPrefixed(write: (ByteArray) -> Unit) {
+        val length = ByteArray(4)
+        for (nal in nals) {
+            if (!codec.isPicture(nal)) continue
+            for (i in 0..3) length[i] = (nal.size ushr (24 - 8 * i)).toByte()
+            write(length)
+            write(nal)
+        }
+    }
+
+    /** What [writeLengthPrefixed] writes, in one array. */
     fun lengthPrefixed(): ByteArray {
-        val pictures = nals.filter(codec::isPicture)
-        val out = ByteArray(pictures.sumOf { it.size + 4 })
+        val out = ByteArray(lengthPrefixedSize)
         var at = 0
-        for (nal in pictures) {
-            for (shift in 24 downTo 0 step 8) out[at++] = (nal.size ushr shift).toByte()
-            nal.copyInto(out, at)
-            at += nal.size
+        writeLengthPrefixed {
+            it.copyInto(out, at)
+            at += it.size
         }
         return out
     }
