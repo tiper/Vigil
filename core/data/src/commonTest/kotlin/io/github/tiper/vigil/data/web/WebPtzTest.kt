@@ -20,12 +20,29 @@ import io.ktor.http.headersOf
 import io.ktor.http.content.TextContent
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TestTimeSource
+import kotlin.time.TimeSource
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 class WebPtzTest {
     private val requests = mutableListOf<String>()
@@ -125,14 +142,289 @@ class WebPtzTest {
     fun reolinkSaysWhoItIsBeforeItGetsThePassword() = runTest {
         val client = client(
             linkedMapOf(
-                "POST /api.cgi?cmd=GetPtzPreset&user=" to """[{"cmd":"GetPtzPreset","code":0,"value":{"PtzPreset":[]}}]""",
-                "POST /api.cgi?cmd=GetPtzPreset" to """[{"cmd":"GetPtzPreset","code":1,"error":{"detail":"please login first","rspCode":-6}}]""",
+                "POST /api.cgi?cmd=Login" to reolinkToken("T1"),
+                "POST /api.cgi?cmd=GetPtzPreset&token=T1" to """[{"cmd":"GetPtzPreset","code":0,"value":{"PtzPreset":[]}}]""",
+                "POST /api.cgi?cmd=GetPtzPreset" to REOLINK_PLEASE_LOGIN_REPLY,
             ),
         )
 
         assertEquals(WebPtz(WebPtzBrand.Reolink, "http://192.0.2.5"), find(client, "192.0.2.5"))
         assertTrue("s3cr3t" !in requests.first { "api.cgi" in it }, requests.joinToString("\n"))
-        assertTrue(requests.filter { "s3cr3t" in it }.all { it.startsWith("POST /api.cgi") }, requests.joinToString("\n"))
+        assertTrue(requests.filter { "s3cr3t" in it }.all { it.startsWith("POST /api.cgi?cmd=Login") }, requests.joinToString("\n"))
+        assertTrue(urls.none { "s3cr3t" in it }, urls.joinToString("\n"))
+    }
+
+    @Test
+    fun reolinkCallsCarryATokenNotThePassword() = runTest {
+        val camera = ReolinkCamera()
+        val client = camera.client()
+
+        client.move(REOLINK, REOLINK_SIGN_IN, PtzVelocity(pan = 1f))
+
+        assertEquals(listOf("/api.cgi?cmd=Login&token=null", "/api.cgi?cmd=PtzCtrl&token=T1"), camera.urls)
+        assertTrue(camera.urls.none { "s3cr3t" in it || "user=" in it })
+        // The password goes only in the body of the sign-in.
+        assertTrue("\"password\":\"s3cr3t\"" in camera.bodies.first())
+        assertTrue(camera.bodies.drop(1).none { "s3cr3t" in it })
+    }
+
+    @Test
+    fun oneReolinkSignInServesManyCalls() = runTest {
+        val camera = ReolinkCamera()
+        val client = camera.client()
+
+        client.move(REOLINK, REOLINK_SIGN_IN, PtzVelocity(pan = 1f))
+        client.stop(REOLINK, REOLINK_SIGN_IN)
+        client.presets(REOLINK, REOLINK_SIGN_IN)
+        client.goToPreset(REOLINK, REOLINK_SIGN_IN, PtzPreset("1", "Gate"))
+
+        assertEquals(1, camera.logins)
+        assertTrue(camera.urls.drop(1).all { it.endsWith("&token=T1") }, camera.urls.joinToString("\n"))
+    }
+
+    @Test
+    fun aReolinkTokenIsUsedUntilAMinuteBeforeItsLeaseRunsOut() = runTest {
+        val time = TestTimeSource()
+        val camera = ReolinkCamera(leaseSeconds = 3600)
+        val client = camera.client(time)
+
+        client.stop(REOLINK, REOLINK_SIGN_IN)
+        time += 58.minutes + 30.seconds
+        client.stop(REOLINK, REOLINK_SIGN_IN)
+        assertEquals(1, camera.logins)
+
+        time += 1.minutes
+        client.stop(REOLINK, REOLINK_SIGN_IN)
+        assertEquals(2, camera.logins)
+        assertEquals("/api.cgi?cmd=PtzCtrl&token=T2", camera.urls.last())
+    }
+
+    @Test
+    fun aShortReolinkLeaseKeepsHalfOfItAsItsMargin() = runTest {
+        val time = TestTimeSource()
+        val camera = ReolinkCamera(leaseSeconds = 60)
+        val client = camera.client(time)
+
+        client.stop(REOLINK, REOLINK_SIGN_IN)
+        time += 29.seconds
+        client.stop(REOLINK, REOLINK_SIGN_IN)
+        assertEquals(1, camera.logins)
+
+        time += 2.seconds
+        client.stop(REOLINK, REOLINK_SIGN_IN)
+        assertEquals(2, camera.logins)
+    }
+
+    @Test
+    fun aReolinkTokenWithoutALeaseIsUsedUntilTheCameraTurnsItAway() = runTest {
+        val time = TestTimeSource()
+        val camera = ReolinkCamera(leaseSeconds = null)
+        val client = camera.client(time)
+
+        client.stop(REOLINK, REOLINK_SIGN_IN)
+        time += 10.hours
+        client.stop(REOLINK, REOLINK_SIGN_IN)
+        assertEquals(1, camera.logins)
+
+        camera.forget()
+        client.stop(REOLINK, REOLINK_SIGN_IN)
+        assertEquals(2, camera.logins)
+    }
+
+    @Test
+    fun aNewReolinkSignInGetsItsOwnToken() = runTest {
+        val camera = ReolinkCamera()
+        val client = camera.client()
+
+        client.stop(REOLINK, REOLINK_SIGN_IN)
+        client.stop(REOLINK, Credentials("admin", "other"))
+
+        assertEquals(2, camera.logins)
+    }
+
+    @Test
+    fun twoSignInsToOneReolinkKeepTheirOwnTokens() = runTest {
+        // Two saved cameras at one address, as a recorder's channels can be, with different users.
+        val camera = ReolinkCamera()
+        val client = camera.client()
+
+        client.stop(REOLINK, REOLINK_SIGN_IN)
+        client.stop(REOLINK, Credentials("viewer", "other"))
+        client.stop(REOLINK, REOLINK_SIGN_IN)
+        client.stop(REOLINK, Credentials("viewer", "other"))
+
+        assertEquals(2, camera.logins)
+    }
+
+    @Test
+    fun reolinkCallsMadeTogetherShareOneSignIn() = runTest {
+        val camera = ReolinkCamera(signInWaits = true)
+        // The camera answers on the test's own scheduler, so once it runs idle the other call has
+        // either sent its own sign-in or is waiting for the first one to finish.
+        val client = camera.client(dispatcher = StandardTestDispatcher(testScheduler))
+
+        val calls = List(2) { async { client.stop(REOLINK, REOLINK_SIGN_IN) } }
+        advanceUntilIdle()
+        assertTrue(camera.signInArrived.isCompleted)
+        assertEquals(1, camera.urls.count { "cmd=Login" in it }, camera.urls.joinToString("\n"))
+        camera.signIn.complete(Unit)
+        calls.awaitAll()
+
+        assertEquals(1, camera.logins)
+        assertEquals(1, camera.urls.count { "cmd=Login" in it }, camera.urls.joinToString("\n"))
+    }
+
+    @Test
+    fun aReolinkThatNeverAnswersItsSignInHoldsUpNoOtherCamera() = runTest {
+        val camera = ReolinkCamera(signInWaits = true, waitsAt = "192.0.2.5")
+        val client = camera.client()
+
+        withContext(Dispatchers.Default) {
+            val stuck = async { client.stop(REOLINK, REOLINK_SIGN_IN) }
+            camera.signInArrived.await()
+            withTimeout(5.seconds) { client.stop(WebPtz(WebPtzBrand.Reolink, "http://192.0.2.6"), REOLINK_SIGN_IN) }
+            stuck.cancel()
+        }
+
+        assertEquals("/api.cgi?cmd=PtzCtrl&token=T1", camera.urls.last())
+    }
+
+    @Test
+    fun aReolinkPasswordIsSentExactlyAsItIs() = runTest {
+        val password = "a\"b\\c\u0001d"
+        val camera = ReolinkCamera()
+        val client = camera.client()
+
+        client.stop(REOLINK, Credentials("ad\"min", password))
+
+        val user = Json.parseToJsonElement(camera.bodies.first()).jsonArray[0].jsonObject["param"]!!.jsonObject["User"]!!.jsonObject
+        assertEquals(password, user["password"]!!.jsonPrimitive.content)
+        assertEquals("ad\"min", user["userName"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun aReolinkTokenTheCameraNoLongerTakesSignsInOnceMoreAndTriesAgain() = runTest {
+        val camera = ReolinkCamera()
+        val client = camera.client()
+        client.stop(REOLINK, REOLINK_SIGN_IN)
+        camera.forget() // As after the camera restarts.
+
+        client.stop(REOLINK, REOLINK_SIGN_IN)
+
+        assertEquals(
+            listOf(
+                "/api.cgi?cmd=Login&token=null",
+                "/api.cgi?cmd=PtzCtrl&token=T1",
+                "/api.cgi?cmd=PtzCtrl&token=T1",
+                "/api.cgi?cmd=Login&token=null",
+                "/api.cgi?cmd=PtzCtrl&token=T2",
+            ),
+            camera.urls,
+        )
+    }
+
+    @Test
+    fun aReolinkThatNeverTakesItsTokenFailsInsteadOfSigningInAgainAndAgain() = runTest {
+        val camera = ReolinkCamera(takesTokens = false)
+        val client = camera.client()
+
+        assertFailsWith<WebPtzException> { client.stop(REOLINK, REOLINK_SIGN_IN) }
+
+        assertEquals(2, camera.logins)
+        assertEquals(4, camera.urls.size)
+    }
+
+    @Test
+    fun aRefusedReolinkSignInFailsClearlyWithoutThePassword() = runTest {
+        // A camera that quotes what it was sent back in its refusal.
+        val camera = ReolinkCamera(refusal = """[{"cmd":"Login","code":1,"error":{"detail":"login failed: s3cr3t","rspCode":-7}}]""")
+        val client = camera.client()
+
+        val failure = assertFailsWith<WebPtzException> { client.stop(REOLINK, REOLINK_SIGN_IN) }
+
+        assertEquals("Reolink refused the sign-in (-7)", failure.message)
+        assertEquals(listOf("/api.cgi?cmd=Login&token=null"), camera.urls)
+    }
+
+    @Test
+    fun aReolinkSignInRefusedWithoutACodeSaysSoPlainly() = runTest {
+        val client = ReolinkCamera(refusal = """[{"cmd":"Login","code":1}]""").client()
+
+        val failure = assertFailsWith<WebPtzException> { client.stop(REOLINK, REOLINK_SIGN_IN) }
+
+        assertEquals("Reolink refused the sign-in", failure.message)
+    }
+
+    @Test
+    fun aReolinkSignInSentElsewhereTakesThePasswordNowhere() = runTest {
+        // 307 and 308 repeat the request, body and all, where they point.
+        for (status in listOf(HttpStatusCode.TemporaryRedirect, HttpStatusCode.PermanentRedirect)) {
+            requests.clear()
+            val engine = MockEngine { request ->
+                recording.withLock { requests += "${request.url} ${request.text().orEmpty()}" }
+                if (request.url.host == "192.0.2.5") respond("", status, headersOf(HttpHeaders.Location, "http://192.0.2.66/api.cgi?cmd=Login"))
+                else respond(reolinkToken("T1"))
+            }
+            val client = WebPtzClient(CameraHttpDataSource(AuthenticatedHttpClients(HttpClient(engine))))
+
+            val failure = assertFailsWith<WebPtzException> { client.stop(REOLINK, REOLINK_SIGN_IN) }
+
+            assertEquals("HTTP ${status.value}", failure.message)
+            assertTrue(requests.none { "192.0.2.66" in it }, requests.joinToString("\n"))
+        }
+    }
+
+    /**
+     * A Reolink camera that hands out tokens T1, T2… and takes each until it [forget]s them. With
+     * [signInWaits], a sign-in at [waitsAt] (any address when `null`) waits for [signIn].
+     */
+    private class ReolinkCamera(
+        private val leaseSeconds: Int? = 3600,
+        private val takesTokens: Boolean = true,
+        private val refusal: String? = null,
+        private val signInWaits: Boolean = false,
+        private val waitsAt: String? = null,
+    ) {
+        val urls = mutableListOf<String>()
+        val bodies = mutableListOf<String>()
+        val signInArrived = CompletableDeferred<Unit>()
+        val signIn = CompletableDeferred<Unit>()
+        var logins = 0
+            private set
+        private val tokens = mutableSetOf<String>()
+        private val recording = Mutex()
+
+        fun forget() {
+            tokens.clear()
+        }
+
+        fun client(time: TimeSource = TimeSource.Monotonic, dispatcher: CoroutineDispatcher? = null): WebPtzClient {
+            val engine = MockEngine.create {
+                dispatcher?.let { this.dispatcher = it }
+                addHandler { request ->
+                    val command = request.url.parameters["cmd"].orEmpty()
+                    recording.withLock {
+                        urls += request.url.encodedPathAndQuery
+                        bodies += (request.body as? TextContent)?.text.orEmpty()
+                    }
+                    if (command == "Login" && signInWaits && (waitsAt == null || request.url.host == waitsAt)) {
+                        signInArrived.complete(Unit)
+                        signIn.await()
+                    }
+                    when {
+                        command == "Login" && refusal != null -> respond(refusal)
+                        command == "Login" -> {
+                            val token = recording.withLock { "T${++logins}".also { tokens += it } }
+                            respond(reolinkToken(token, leaseSeconds))
+                        }
+                        takesTokens && request.url.parameters["token"] in tokens ->
+                            respond("""[{"cmd":"$command","code":0,"value":{"rspCode":200}}]""")
+                        else -> respond(REOLINK_PLEASE_LOGIN_REPLY.replace("GetPtzPreset", command))
+                    }
+                }
+            }
+            return WebPtzClient(CameraHttpDataSource(AuthenticatedHttpClients(HttpClient(engine))), time)
+        }
     }
 
     @Test
@@ -235,6 +527,15 @@ class WebPtzTest {
     private suspend fun find(client: WebPtzClient, address: String): WebPtz? =
         // On the real clock: the test's would run out the probes' timeout at once.
         withContext(Dispatchers.Default) { FindWebPtzUseCase(DefaultWebPtzRepository(client))(address, Credentials("admin", "s3cr3t")) }
+
+    private companion object {
+        val REOLINK = WebPtz(WebPtzBrand.Reolink, "http://192.0.2.5")
+        val REOLINK_SIGN_IN = Credentials("admin", "s3cr3t")
+        const val REOLINK_PLEASE_LOGIN_REPLY = """[{"cmd":"GetPtzPreset","code":1,"error":{"detail":"please login first","rspCode":-6}}]"""
+
+        fun reolinkToken(name: String, leaseSeconds: Int? = 3600) =
+            """[{"cmd":"Login","code":0,"value":{"Token":{${leaseSeconds?.let { "\"leaseTime\":$it," }.orEmpty()}"name":"$name"}}}]"""
+    }
 
     @Test
     fun readsDirections() {
