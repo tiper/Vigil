@@ -174,7 +174,7 @@ internal fun OrientationSection(form: CameraForm, onChange: FormChange) {
 @Composable
 internal fun MotionSection(state: CameraEditorUiState, onChange: FormChange, onPaintZones: () -> Unit) {
     val form = state.form
-    val cameraEvents = state.onvif != null
+    val cameraEvents = state.onvifInUse != null
     val notifications = rememberNotificationAccess()
     val available = state.canSpotMotion
     val enabled = available && form.motion.enabled
@@ -336,12 +336,12 @@ private fun AlertKinds(reported: List<Detection>, chosen: Set<Detection>, onChoo
 
 /** Whether this device records the camera by itself, and what to expect of that here. */
 @Composable
-internal fun RecordingSection(state: CameraEditorUiState, by: BackgroundRecording, onChange: FormChange) {
+internal fun RecordingSection(state: CameraEditorUiState, by: BackgroundRecording, onChoose: (RecordingMode) -> Unit) {
     val form = state.form
     SegmentedChoice(
         RecordingMode.entries.filter { it != RecordingMode.Motion || state.canSpotMotion },
         form.recording,
-        { mode -> onChange { it.copy(recording = mode) } },
+        onChoose,
     ) { mode ->
         Text(stringResource(mode.label))
     }

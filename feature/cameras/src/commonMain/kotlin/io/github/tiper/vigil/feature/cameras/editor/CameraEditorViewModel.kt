@@ -131,8 +131,11 @@ class CameraEditorViewModel(
                 val alerts = camera?.let { observeOwnAlerts(it).first() }
                 edit {
                     if (camera == null) it.copy(isLoading = false)
-                    // Compared with as it's shown, so just opening the editor isn't an unsaved change.
-                    else it.copy(form = camera.toForm(recording, alerts ?: camera.motion), sharedAlerts = camera.motion, isLoading = false, onvif = camera.onvif).recordingWhatItCan().let { loaded -> loaded.copy(savedForm = loaded.form) }
+                    // The stored address is the one a move to HTTPS or RTSPS is told from. Compared with as
+                    // it's shown, so just opening the editor isn't an unsaved change.
+                    else camera.toForm(recording, alerts ?: camera.motion).let { form ->
+                        it.copy(form = form, savedForm = form, sharedAlerts = camera.motion, isLoading = false, onvif = camera.onvif).recordingWhatItCan().let { loaded -> loaded.copy(savedForm = loaded.form) }
+                    }
                 }
             }
         }
@@ -141,7 +144,7 @@ class CameraEditorViewModel(
     init {
         viewModelScope.launch {
             // Asked again only when the camera's ONVIF device changes, with the sign-in the form has then.
-            _state.map { it.onvif }.distinctUntilChanged().collectLatest { binding ->
+            _state.map { it.onvifInUse }.distinctUntilChanged().collectLatest { binding ->
                 val kinds = binding?.let { getDetectionKinds(it, _state.value.form.credentials) }.orEmpty()
                 edit { it.copy(detectionKinds = kinds) }
             }
@@ -167,13 +170,37 @@ class CameraEditorViewModel(
         _state.update { transform(it).forgettingTheCameraBefore(it).recordingWhatItCan() }
 
     /**
-     * Another host in the address in use ends a search for web controls, which asks the one before.
-     * While adding, it's another camera: what came with the first one goes.
+     * Another host in the address in use, or its move to or from TLS, ends a search for web controls,
+     * which asks by the address before. A stored camera moved to another host leaves its stream for
+     * grids and web controls on its old host, so they don't get its password there, and one moved to
+     * RTSPS or HTTPS leaves those on plain RTSP or HTTP, which would send it in the clear. Putting the
+     * address back brings back what the move left, unless it was set by hand since. While adding,
+     * it's another camera: what came with the first one goes.
      */
     private fun CameraEditorUiState.forgettingTheCameraBefore(before: CameraEditorUiState): CameraEditorUiState {
-        if (host == before.host) return this
+        // A setting changed since is what the camera keeps.
+        val leftPreview = leftPreviewUrl.takeIf { form.previewUrl == before.form.previewUrl }
+        val leftWeb = leftWebPtz.takeIf { form.webPtz == before.form.webPtz }
+        if (host == before.host && movedToTls == before.movedToTls) {
+            val left = copy(leftPreviewUrl = leftPreview, leftWebPtz = leftWeb)
+            if (isSecure(form.url) == isSecure(before.form.url)) return left
+            // Off TLS too: the search asked by the address's scheme before.
+            webControls.cancel()
+            return left.copy(webPtzSearch = null)
+        }
         webControls.cancel()
-        if (!isNew) return copy(webPtzSearch = null)
+        if (!isNew) {
+            val stored = hostOf(savedForm.url)
+            fun usable(url: String) = !(movedToAnotherHost && hostOf(url) == stored) && !(movedToTls && !isSecure(url))
+            val preview = form.previewUrl.takeIf { it.isNotBlank() } ?: leftPreview
+            val webPtz = form.webPtz ?: leftWeb
+            return copy(
+                form = form.copy(previewUrl = preview?.takeIf(::usable).orEmpty(), webPtz = webPtz?.takeIf { usable(it.url) }),
+                leftPreviewUrl = preview?.takeUnless(::usable),
+                leftWebPtz = webPtz?.takeUnless { usable(it.url) },
+                webPtzSearch = null,
+            )
+        }
         return copy(
             form = form.copy(
                 // Back at the first address, the full one typed for another camera goes too.
@@ -186,15 +213,23 @@ class CameraEditorViewModel(
         ).withoutWhatWasFound()
     }
 
-    /** Recording on motion where motion can't be spotted, after a change of protocol or address, stops. */
-    private fun CameraEditorUiState.recordingWhatItCan(): CameraEditorUiState =
-        if (form.recording == RecordingMode.Motion && !canSpotMotion) copy(form = form.copy(recording = RecordingMode.Off)) else this
+    /**
+     * Recording on motion where motion can't be spotted, after a change of protocol or address, stops,
+     * and starts again once it can, unless recording was chosen since.
+     */
+    private fun CameraEditorUiState.recordingWhatItCan(): CameraEditorUiState = when {
+        form.recording == RecordingMode.Motion && !canSpotMotion -> copy(form = form.copy(recording = RecordingMode.Off), motionRecordingStopped = true)
+        motionRecordingStopped && canSpotMotion -> copy(form = form.copy(recording = RecordingMode.Motion), motionRecordingStopped = false)
+        else -> this
+    }
 
     fun updateForm(transform: (CameraForm) -> CameraForm) {
         edit { state ->
             val form = transform(state.form).keepingMotionAndRecordingTogether(state.form)
+            // Recording set by hand is what the camera keeps.
+            val stopped = state.motionRecordingStopped && form.recording == state.form.recording
             if (state.isAdvanced || form.connection == state.form.connection) {
-                state.copy(form = form, errors = emptySet())
+                state.copy(form = form, errors = emptySet(), motionRecordingStopped = stopped)
             } else {
                 // What was found belongs to the old address or sign-in.
                 streamSearch.cancel()
@@ -203,9 +238,19 @@ class CameraEditorViewModel(
                     errors = emptySet(),
                     isDetecting = false,
                     trying = null,
+                    motionRecordingStopped = stopped,
                 ).withoutWhatWasFound()
             }
         }
+    }
+
+    /**
+     * Recording as chosen in its chooser. A choice, even of the mode already shown, is what the
+     * camera keeps: recording on motion that was stopped doesn't start again by itself after it.
+     */
+    fun chooseRecording(mode: RecordingMode) {
+        updateForm { it.copy(recording = mode) }
+        edit { it.copy(motionRecordingStopped = false) }
     }
 
     /**
@@ -323,8 +368,8 @@ class CameraEditorViewModel(
                     credentials = Credentials(form.username.trim(), form.password),
                     previewUrl = form.previewUrl,
                     group = form.group,
-                    onvif = state.onvif,
-                    webPtz = form.webPtz?.takeIf { state.onvif?.supportsPtz != true }?.let { it.copy(url = it.url.trim()) },
+                    onvif = state.onvifInUse,
+                    webPtz = form.webPtz?.takeIf { state.onvifInUse?.supportsPtz != true }?.let { it.copy(url = it.url.trim()) },
                     // Left as it was: alerts are this device's, set below.
                     motion = state.sharedAlerts,
                     orientation = form.orientation,
@@ -428,7 +473,7 @@ class CameraEditorViewModel(
     private fun camera(): Camera {
         val state = _state.value
         val form = state.form
-        return Camera(cameraId ?: CameraId("preview"), state.name, form.toStreamSource().withoutProtectTls(), credentials = form.credentials, onvif = state.onvif, certificate = form.certificate)
+        return Camera(cameraId ?: CameraId("preview"), state.name, form.toStreamSource().withoutProtectTls(), credentials = form.credentials, onvif = state.onvifInUse, certificate = form.certificate)
     }
 
     private val CameraForm.credentials: Credentials? get() = username.trim().takeIf { it.isNotEmpty() }?.let { Credentials(it, password) }
