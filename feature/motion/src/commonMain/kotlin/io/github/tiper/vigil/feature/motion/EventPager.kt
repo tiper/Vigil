@@ -140,17 +140,17 @@ internal fun EventPager(
             modifier = Modifier.fillMaxSize(),
         ) { page ->
             val event = events[page]
-            val jpeg by eventPicture(event, viewModel::picture)
+            val picture by eventPicture(event, viewModel::picture)
             val zoom = zooms[event.id] ?: Zoom.None
             JpegImage(
-                jpeg = jpeg,
+                jpeg = picture.jpeg,
                 contentDescription = event.cameraName,
                 contentScale = ContentScale.Fit,
                 orientation = event.orientation,
                 zoom = zoom,
                 modifier = Modifier.fillMaxSize().zoomGestures(zoom) { zooms[event.id] = it },
             )
-            if (jpeg == null && event.hasPicture) CircularProgressIndicator(Modifier.align(Alignment.Center))
+            if (picture.loading && event.hasPicture) CircularProgressIndicator(Modifier.align(Alignment.Center))
         }
         // The words and buttons must read on any picture, which reaches behind them on a sideways screen.
         Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(SHADE).shadeFromTop())

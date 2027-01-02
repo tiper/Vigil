@@ -18,11 +18,21 @@ import io.github.tiper.vigil.ui.feed.StillImage
 import io.github.tiper.vigil.ui.feed.decodeStill
 import io.github.tiper.vigil.ui.feed.pictureSize
 
-/** The picture of [event], which the log only [load]s when asked: there can be hundreds. */
+/** An event's picture: [jpeg] once it's read, and whether it's still being [loading]. */
+class EventPicture(val jpeg: ByteArray?, val loading: Boolean)
+
+/**
+ * The picture of [event], which the log only [load]s when asked: there can be hundreds. Once read,
+ * it's no longer [EventPicture.loading], though there may be none, as when its file can't be read.
+ */
 @Composable
-fun eventPicture(event: MotionEvent, load: suspend (MotionEvent) -> ByteArray?): State<ByteArray?> =
+fun eventPicture(event: MotionEvent, load: suspend (MotionEvent) -> ByteArray?): State<EventPicture> =
     // Afresh for another event, as when a happening's latest moves on: the last one's picture isn't this one's.
-    key(event.id) { produceState(event.jpeg) { if (value == null) value = load(event) } }
+    key(event.id) {
+        produceState(EventPicture(event.jpeg, loading = event.jpeg == null)) {
+            if (value.loading) value = EventPicture(load(event), loading = false)
+        }
+    }
 
 /**
  * The same, small, beside the words that say what it is. Kept in [ThumbnailMemory] once decoded,

@@ -10,6 +10,7 @@ import kotlinx.io.readByteArray
 
 /** Pictures kept by name, too big for a [KeyValueStore]. */
 internal interface PictureStore {
+    /** `null` if it isn't there or can't be read, as when something else is in its place. */
     fun read(name: String): ByteArray?
 
     fun write(name: String, jpeg: ByteArray)
@@ -30,8 +31,13 @@ internal expect fun createPictureStore(location: StorageLocation): PictureStore
 internal class FilePictureStore(private val directory: String) : PictureStore {
     override fun read(name: String): ByteArray? {
         val file = Path(directory, name)
-        if (!SystemFileSystem.exists(file)) return null
-        return SystemFileSystem.source(file).buffered().use { it.readByteArray() }
+        // Gone, not allowed, or not a file: an event shows no picture rather than crashing Vigil.
+        return try {
+            if (!SystemFileSystem.exists(file)) return null
+            SystemFileSystem.source(file).buffered().use { it.readByteArray() }
+        } catch (_: IOException) {
+            null
+        }
     }
 
     override fun write(name: String, jpeg: ByteArray) {
