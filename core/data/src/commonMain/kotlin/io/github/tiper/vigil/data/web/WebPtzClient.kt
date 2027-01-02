@@ -19,6 +19,13 @@ import io.ktor.http.encodeURLParameter
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -36,9 +43,17 @@ import kotlinx.serialization.json.jsonPrimitive
  */
 @Inject
 @SingleIn(AppScope::class)
-internal class WebPtzClient(private val http: CameraHttpDataSource) {
+internal class WebPtzClient(
+    private val http: CameraHttpDataSource,
+    /** When a Reolink token runs out: a test's own clock, in tests. */
+    private val clock: TimeSource = TimeSource.Monotonic,
+) {
     /** The command each Dahua camera is moving with, which it wants again to stop. */
     private val dahuaMoves = mutableMapOf<String, String>()
+
+    /** Each Reolink camera's token, by its address. Kept in memory only, never saved. */
+    private val reolinkTokens = mutableMapOf<String, ReolinkToken>()
+    private val reolinkSigningIn = Mutex()
 
     suspend fun move(ptz: WebPtz, credentials: Credentials?, velocity: PtzVelocity) {
         val base = ptz.url.trimEnd('/')
@@ -152,10 +167,10 @@ internal class WebPtzClient(private val http: CameraHttpDataSource) {
 
     /**
      * Whether [brand]'s web API answers at [base], with these credentials. Those that take the
-     * password in the address are asked without it first, and get it only once they've answered as
-     * themselves: every brand is tried on the camera at once, mostly over plain HTTP, and an
-     * address is sent as it is. The rest sign in only when the camera asks, with Basic or Digest,
-     * whichever it asks for first.
+     * password in the address, or in a sign-in of their own as Reolink does, are asked without it
+     * first, and get it only once they've answered as themselves: every brand is tried on the
+     * camera at once, mostly over plain HTTP, and an address is sent as it is. The rest sign in
+     * only when the camera asks, with Basic or Digest, whichever it asks for first.
      */
     suspend fun answers(brand: WebPtzBrand, base: String, credentials: Credentials?): Boolean = when (brand) {
         WebPtzBrand.Hikvision -> http.get("$base/ISAPI/PTZCtrl/channels/1/capabilities", credentials).let { it.isSuccess && "PTZ" in it.body }
@@ -174,23 +189,64 @@ internal class WebPtzClient(private val http: CameraHttpDataSource) {
 
     private suspend fun CameraHttpDataSource.get(url: String, credentials: Credentials?) = request(HttpMethod.Get, url, credentials)
 
-    /** Reolink's API: one command, logging in with every call; returns the command's value. */
+    /**
+     * Reolink's API: one command, signed in with a token when there are [credentials]; returns the
+     * command's value. A token the camera no longer takes, as after it restarts, gets one new
+     * sign-in and one more try.
+     */
     private suspend fun reolink(base: String, credentials: Credentials?, command: String, param: String): JsonObject? {
-        val answer = reolinkReply(base, credentials, command, param).check().reolinkAnswer(command) ?: throw WebPtzException("Not a Reolink answer")
+        val token = credentials?.let { reolinkToken(base, it, stale = null) }
+        var answer = reolinkCommand(base, token, command, param)
+        if (token != null && answer.rspCode == REOLINK_LOGIN_FIRST) {
+            answer = reolinkCommand(base, reolinkToken(base, credentials, stale = token), command, param)
+        }
         if (answer["code"]?.jsonPrimitive?.int != 0) throw WebPtzException(answer["error"]?.toString() ?: "Reolink refused $command")
         return answer["value"] as? JsonObject
     }
 
-    /** One command to Reolink's API, logged in with [credentials] when there are any. */
-    private suspend fun reolinkReply(base: String, credentials: Credentials?, command: String, param: String): HttpReply {
-        val login = credentials?.let { "&user=${it.username.encodeURLParameter()}&password=${it.password.encodeURLParameter()}" }.orEmpty()
-        return http.request(
+    private suspend fun reolinkCommand(base: String, token: String?, command: String, param: String): JsonObject =
+        reolinkReply(base, token, command, param).check().reolinkAnswer(command) ?: throw WebPtzException("Not a Reolink answer")
+
+    /** One command to Reolink's API, signed in with [token] when there is one. */
+    private suspend fun reolinkReply(base: String, token: String?, command: String, param: String): HttpReply = http.request(
+        HttpMethod.Post,
+        "$base/api.cgi?cmd=$command${token?.let { "&token=${it.encodeURLParameter()}" }.orEmpty()}",
+        credentials = null,
+        body = TextContent("""[{"cmd":"$command","action":${if (command.startsWith("Get")) 1 else 0},"param":$param}]""", ContentType.Application.Json),
+    )
+
+    /**
+     * The camera's token for [credentials], signing in for one when there's none, it has run out, or
+     * it is [stale]: the one the camera just turned away. One at a time, so calls made together
+     * share one sign-in rather than each using up one of the camera's few sessions.
+     */
+    private suspend fun reolinkToken(base: String, credentials: Credentials, stale: String?): String = reolinkSigningIn.withLock {
+        reolinkTokens[base]
+            ?.takeIf { it.credentials == credentials && it.name != stale && !it.until.hasPassedNow() }
+            ?.let { return@withLock it.name }
+        reolinkTokens.remove(base)
+        val login = """{"User":{"userName":${JsonPrimitive(credentials.username)},"password":${JsonPrimitive(credentials.password)}}}"""
+        // The password goes in the body only, where it can't end up in the camera's logs of addresses.
+        val reply = http.request(
             HttpMethod.Post,
-            "$base/api.cgi?cmd=$command$login",
+            "$base/api.cgi?cmd=Login&token=null",
             credentials = null,
-            body = TextContent("""[{"cmd":"$command","action":${if (command.startsWith("Get")) 1 else 0},"param":$param}]""", ContentType.Application.Json),
-        )
+            body = TextContent("""[{"cmd":"Login","action":0,"param":$login}]""", ContentType.Application.Json),
+        ).check()
+        val answer = reply.reolinkAnswer("Login") ?: throw WebPtzException("Not a Reolink answer")
+        // Its own words might quote the password back, so only its code goes in the message.
+        if (answer["code"]?.jsonPrimitive?.intOrNull != 0) throw WebPtzException("Reolink refused the sign-in (${answer.rspCode})")
+        val token = (answer["value"] as? JsonObject)?.get("Token") as? JsonObject
+        val name = (token?.get("name") as? JsonPrimitive)?.contentOrNull ?: throw WebPtzException("Reolink gave no token")
+        val lease = ((token["leaseTime"] as? JsonPrimitive)?.intOrNull ?: 0).seconds
+        // A minute early, so a token doesn't run out on its way to the camera.
+        reolinkTokens[base] = ReolinkToken(name, credentials, clock.markNow() + (lease - 1.minutes).coerceAtLeast(Duration.ZERO))
+        name
     }
+
+    /** Why Reolink turned a command away, as its `rspCode`. */
+    private val JsonObject.rspCode: Int?
+        get() = ((this["error"] as? JsonObject)?.get("rspCode") as? JsonPrimitive)?.intOrNull
 
     /**
      * The answer to [command], refused or not: it names the command and says how it went in `code`,
@@ -281,6 +337,9 @@ internal class WebPtzClient(private val http: CameraHttpDataSource) {
     companion object {
         private const val REOLINK_PRESETS = """{"channel":0}"""
 
+        /** Reolink's "please login first": the token is unknown to the camera, or has run out. */
+        private const val REOLINK_LOGIN_FIRST = -6
+
         internal fun hikvisionMove(pan: Int, tilt: Int, zoom: Int) =
             "<?xml version=\"1.0\" encoding=\"UTF-8\"?><PTZData><pan>$pan</pan><tilt>$tilt</tilt><zoom>$zoom</zoom></PTZData>"
 
@@ -291,5 +350,8 @@ internal class WebPtzClient(private val http: CameraHttpDataSource) {
             .associate { it.substringBefore('=').trim() to it.substringAfter('=').trim() }
     }
 }
+
+/** A Reolink token, the sign-in it was given for, and when to stop using it. */
+private class ReolinkToken(val name: String, val credentials: Credentials, val until: TimeMark)
 
 internal class WebPtzException(message: String) : Exception(message)
