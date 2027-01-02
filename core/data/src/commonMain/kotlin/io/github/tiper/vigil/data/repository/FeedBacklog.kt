@@ -2,6 +2,7 @@ package io.github.tiper.vigil.data.repository
 
 import io.github.tiper.vigil.domain.model.CameraFeed
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -48,12 +49,18 @@ internal fun Flow<CameraFeed>.withVideoBacklog(capacity: Int): Flow<CameraFeed> 
  * moving between screens or glancing at another app doesn't reconnect and wait for a keyframe. The replay starts over at each keyframe, so a new
  * collector can show the picture at once and nothing older is kept. Without a picture to go on
  * from, the replay is just the latest status; a picture that has stalled stays, followed by that.
+ * Each time it stops it asks [release]: once that says yes, its sharing stops for good, and
+ * nothing may subscribe to it after that.
  */
-internal fun Flow<CameraFeed>.shareSinceKeyframe(scope: CoroutineScope, replay: Int): SharedFlow<CameraFeed> {
+internal fun Flow<CameraFeed>.shareSinceKeyframe(scope: CoroutineScope, replay: Int, release: () -> Boolean = { false }): SharedFlow<CameraFeed> {
     val shared = MutableSharedFlow<CameraFeed>(replay)
     scope.launch {
         SHARING.command(shared.subscriptionCount).collectLatest { command ->
-            if (command != SharingCommand.START) return@collectLatest shared.resetReplayCache()
+            if (command != SharingCommand.START) {
+                shared.resetReplayCache()
+                if (release()) this@launch.cancel()
+                return@collectLatest
+            }
             collect { item ->
                 val startsOver = when (item) {
                     is CameraFeed.Video -> item.frame.isKeyframe
