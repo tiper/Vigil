@@ -1,6 +1,7 @@
 package io.github.tiper.vigil.domain
 
 import io.github.tiper.vigil.domain.diagnostics.StreamPathsReport
+import io.github.tiper.vigil.domain.diagnostics.withoutSignIns
 import io.github.tiper.vigil.domain.model.CameraBrand
 import io.github.tiper.vigil.domain.model.CameraModel
 import io.github.tiper.vigil.domain.model.Credentials
@@ -62,13 +63,17 @@ class StreamPathsTest {
     }
 
     @Test
-    fun aPercentEncodedPasswordOutsideAFieldIsntShared() {
-        assertNull(StreamPaths.of("rtsp://192.0.2.5/Gr8%26c%2Fm%231_channel=1", null, Credentials("operator", "Gr8&c/m#1")))
+    fun aPasswordEncodedOtherwiseOutsideAFieldIsntShared() {
+        // Encoded as Vigil fills it in, it's swapped like one typed as it is.
+        assertEquals("/{password}_channel=1", StreamPaths.of("rtsp://192.0.2.5/Gr8%26c%2Fm%231_channel=1", null, Credentials("operator", "Gr8&c/m#1"))?.main)
+        // Encoded any other way, the camera takes it only as it was given.
+        assertNull(StreamPaths.of("rtsp://192.0.2.5/Gr8%26c%2fm%231_channel=1", null, Credentials("operator", "Gr8&c/m#1")))
+        assertNull(StreamPaths.of("rtsp://192.0.2.5/Gr8%40c%2Fm%231_channel=1", null, Credentials("operator", "Gr8@c/m#1")))
         // Nor one that can't be decoded, as it may hide one.
-        assertNull(StreamPaths.of("rtsp://192.0.2.5/Gr8%26c%2Fm%231?x=%ZZ", null, Credentials("operator", "Gr8&c/m#1")))
+        assertNull(StreamPaths.of("rtsp://192.0.2.5/Gr8%26c%2fm%231?x=%ZZ", null, Credentials("operator", "Gr8&c/m#1")))
         // A stray `%` doesn't stop the rest decoding, so one there is still found, and one without is clean.
-        assertNull(StreamPaths.of("rtsp://192.0.2.5/Gr8%26c%2Fm%231%", null, Credentials("operator", "Gr8&c/m#1")))
-        assertNull(StreamPaths.of("rtsp://192.0.2.5/live%20x%2/Gr8%26c%2Fm%231", null, Credentials("operator", "Gr8&c/m#1")))
+        assertNull(StreamPaths.of("rtsp://192.0.2.5/Gr8%26c%2fm%231%", null, Credentials("operator", "Gr8&c/m#1")))
+        assertNull(StreamPaths.of("rtsp://192.0.2.5/live%20x%2/Gr8%26c%2fm%231", null, Credentials("operator", "Gr8&c/m#1")))
         assertEquals("/live%20x%", StreamPaths.of("rtsp://192.0.2.5/live%20x%", null, Credentials("operator", "Gr8&c/m#1"))?.main)
     }
 
@@ -119,6 +124,35 @@ class StreamPathsTest {
 
         assertEquals("rtsp://198.51.100.9:8554/live?user=admin&pwd=pw", paths.mainUrl("198.51.100.9", 8554, Credentials("admin", "pw")))
         assertEquals("rtsp://[fe80::1]:554/sub", paths.subUrl("fe80::1", 554, null))
+    }
+
+    @Test
+    fun aSignInFilledInIsPercentEncoded() {
+        val paths = StreamPaths("/live?user={user}&pwd={password}", "/user={user}_password={password}_channel=1")
+        val odd = Credentials("ad min", "p&ss#1 /?=%;+{password}")
+
+        assertEquals(
+            "rtsp://198.51.100.9:554/live?user=ad%20min&pwd=p%26ss%231%20%2F%3F%3D%25%3B%2B%7Bpassword%7D",
+            paths.mainUrl("198.51.100.9", 554, odd),
+        )
+        assertEquals("rtsp://198.51.100.9:554/user=ad%20min_password=p%26ss%231%20%2F%3F%3D%25%3B%2B%7Bpassword%7D_channel=1", paths.subUrl("198.51.100.9", 554, odd))
+        // An ordinary one goes as it always has.
+        val plain = Credentials("admin", "Az09-._~!\$'()*,:@")
+        assertEquals("rtsp://198.51.100.9:554/live?user=admin&pwd=Az09-._~!\$'()*,:@", paths.mainUrl("198.51.100.9", 554, plain))
+    }
+
+    @Test
+    fun anEncodedSignInIsTakenOutToo() {
+        val odd = Credentials("admin", "p&ss#1 /word")
+        val paths = StreamPaths("/live?user={user}&pwd={password}")
+        val url = paths.mainUrl("198.51.100.9", 554, odd)
+
+        assertEquals(paths, StreamPaths.of(url, null, odd))
+        assertEquals(paths, StreamPaths.of("rtsp://198.51.100.9/live?user=admin&pwd=p%26ss%231%20%2Fword", null, odd))
+        val inPath = StreamPaths("/user={user}_password={password}_channel=1")
+        assertEquals(inPath, StreamPaths.of(inPath.mainUrl("198.51.100.9", 554, odd), null, odd))
+        // And the log's cleaning leaves nothing of it.
+        assertEquals("rtsp://198.51.100.9:554/live?user=<hidden>&pwd=<hidden>", withoutSignIns(url))
     }
 
     @Test

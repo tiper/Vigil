@@ -83,6 +83,20 @@ internal fun String.percentDecoded(): String = runCatching {
     bytes.toByteArray().decodeToString()
 }.getOrDefault(this)
 
+/**
+ * This as a part of an address's path or query, with each character that could end it or mean
+ * something else there percent-encoded. Letters, digits and `-._~!$'()*,:@` stay as they are.
+ */
+internal fun String.percentEncoded(): String {
+    if (all { it in URL_SAFE }) return this
+    return encodeToByteArray().joinToString("") { byte ->
+        val code = byte.toInt() and 0xFF
+        if (code.toChar() in URL_SAFE) code.toChar().toString() else "%" + code.toString(16).uppercase().padStart(2, '0')
+    }
+}
+
+private val URL_SAFE = (('A'..'Z') + ('a'..'z') + ('0'..'9') + "-._~!$'()*,:@".toList()).toSet()
+
 /** [host] as it goes in a URL: IPv6 addresses in brackets. */
 fun urlHost(host: String): String = if (':' in host && !host.startsWith('[')) "[$host]" else host
 

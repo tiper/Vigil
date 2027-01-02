@@ -32,10 +32,11 @@ data class StreamPaths(val main: String, val sub: String? = null, val port: Int?
 
     fun subUrl(host: String, port: Int, credentials: Credentials?, secure: Boolean = false): String? = sub?.let { url(it, host, port, credentials, secure) }
 
+    /** The sign-in goes percent-encoded, so a `&` or `#` in a password can't end its field or the address. */
     private fun url(path: String, host: String, port: Int, credentials: Credentials?, secure: Boolean): String =
         rtspBase(host, port, secure) + path
-            .replace(USER, credentials?.username.orEmpty())
-            .replace(PASSWORD, credentials?.password.orEmpty())
+            .replace(USER, credentials?.username.orEmpty().percentEncoded())
+            .replace(PASSWORD, credentials?.password.orEmpty().percentEncoded())
             .replace(HOST, host)
 
     companion object {
@@ -73,11 +74,13 @@ data class StreamPaths(val main: String, val sub: String? = null, val port: Int?
          */
         private fun general(path: String, host: String, signIns: List<Credentials>): String? {
             var general = path
-            // However the camera asks for them, first, so a field below can't cut one in half.
-            for (password in signIns.map { it.password }.filter { it.length >= MIN_SECRET }.sortedByDescending { it.length }) {
+            // However the camera asks for them, first, so a field below can't cut one in half. As
+            // typed or percent-encoded, as Vigil fills them in.
+            val passwords = signIns.map { it.password }.filter { it.length >= MIN_SECRET }.flatMap { listOf(it, it.percentEncoded()) }
+            for (password in passwords.distinct().sortedByDescending { it.length }) {
                 general = general.replace(password, PASSWORD)
             }
-            val users = signIns.map { it.username }.filter { it.length >= MIN_SECRET }.toSet()
+            val users = signIns.map { it.username }.filter { it.length >= MIN_SECRET }.flatMap { listOf(it, it.percentEncoded()) }.toSet()
             general = SEGMENT.replace(general) { if (it.value in users) USER else it.value }
             // The camera's own address, where it's the whole of a part, as some relays take it. A
             // one-word name can't be told from a word of the path, as Dahua's `/cam/` is.
@@ -89,8 +92,8 @@ data class StreamPaths(val main: String, val sub: String? = null, val port: Int?
             // One within the path may run on past an underscore, so only one already taken out will do.
             if (PATH_FIELD.findAll(general).any { it.groupValues[2] !in setOf("", USER, PASSWORD) }) return null
             val left = general.replace(USER, "").replace(PASSWORD, "").replace(HOST, "")
-            // Percent-encoded too, which can't be swapped: the camera takes it as it was given. One
-            // that can't be decoded may hide one.
+            // Percent-encoded any other way than Vigil's, which can't be swapped: the camera takes it
+            // as it was given. One that can't be decoded may hide one.
             val decoded = left.percentDecoded()
             if ('%' in left && decoded == left) return null
             if (signIns.flatMap { listOf(it.username, it.password) }.any { it.isNotEmpty() && (it in left || it in decoded) }) return null
