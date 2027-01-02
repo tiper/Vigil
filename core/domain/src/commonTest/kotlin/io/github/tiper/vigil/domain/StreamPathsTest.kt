@@ -173,6 +173,12 @@ class StreamPathsTest {
     }
 
     @Test
+    fun aPasswordOnlyPartlyFoundIsNotLeftBehind() {
+        // The typed one starts the address's, which spells a letter its own way, so only the typed one is found.
+        assertNull(StreamPaths.of("rtsp://operator:abc%26S3cr3tTail@192.0.2.5/live/abc%26%533cr3tTail", null, Credentials("operator", "abc&")))
+    }
+
+    @Test
     fun onlyRtspHasPaths() {
         assertNull(StreamPaths.of("http://192.0.2.5/video.cgi", null, null))
         // A smaller stream on another port isn't one the paths can say.

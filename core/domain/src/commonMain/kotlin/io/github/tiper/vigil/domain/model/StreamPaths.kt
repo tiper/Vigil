@@ -75,8 +75,11 @@ data class StreamPaths(val main: String, val sub: String? = null, val port: Int?
         private fun general(path: String, host: String, signIns: List<Credentials>): String? {
             // However the camera asks for them, first, so a field below can't cut one in half. As
             // typed or percent-encoded, as Vigil fills them in.
-            val passwords = signIns.map { it.password }.filter { it.length >= MIN_SECRET }.flatMap { listOf(it, it.percentEncoded(SIGN_IN_KEPT)) }
-            var general = withPlaceholder(path, passwords.toSet())
+            val typed = signIns.map { it.password }.filter { it.length >= MIN_SECRET }
+            val hidden = found(path, typed.flatMap { listOf(it, it.percentEncoded(SIGN_IN_KEPT)) }.toSet())
+            // One written any other way may be only partly found, as when it starts with another.
+            if (!allWithin(path, typed, hidden)) return null
+            var general = withPlaceholder(path, hidden)
             val users = signIns.map { it.username }.filter { it.length >= MIN_SECRET }.flatMap { listOf(it, it.percentEncoded(SIGN_IN_KEPT)) }.toSet()
             general = SEGMENT.replace(general) { if (it.value in users && it.value != PASSWORD) USER else it.value }
             // The camera's own address, where it's the whole of a part, as some relays take it. A
@@ -100,27 +103,58 @@ data class StreamPaths(val main: String, val sub: String? = null, val port: Int?
             return general
         }
 
-        /**
-         * [path] with each of [secrets] swapped for [PASSWORD], all found in the path as it was, so
-         * one can't be found in another's placeholder. Ones that overlap go as one.
-         */
-        private fun withPlaceholder(path: String, secrets: Set<String>): String {
-            val found = secrets.flatMap { secret ->
+        /** Where each of [secrets] is in [path], with ones that overlap made one. */
+        private fun found(path: String, secrets: Set<String>): List<IntRange> {
+            val all = secrets.flatMap { secret ->
                 generateSequence(path.indexOf(secret).takeIf { it >= 0 }) { path.indexOf(secret, it + 1).takeIf { it >= 0 } }
                     .map { it..<it + secret.length }
             }.sortedBy { it.first }
+            val merged = mutableListOf<IntRange>()
+            for (range in all) {
+                val last = merged.lastOrNull()
+                if (last != null && range.first <= last.last) merged[merged.lastIndex] = last.first..maxOf(last.last, range.last) else merged += range
+            }
+            return merged
+        }
+
+        /**
+         * Whether each of [secrets] in [path], however its characters are percent-encoded, lies
+         * wholly within one of [hidden].
+         */
+        private fun allWithin(path: String, secrets: List<String>, hidden: List<IntRange>): Boolean {
+            // The path's bytes, decoded, each with the part of the path it came from.
+            val bytes = ArrayList<Byte>(path.length)
+            val from = ArrayList<IntRange>(path.length)
+            var i = 0
+            while (i < path.length) {
+                val hex = if (path[i] == '%' && i + 2 < path.length) path.substring(i + 1, i + 3).toIntOrNull(16) else null
+                val size = when {
+                    hex != null -> 3
+                    path[i].isHighSurrogate() && i + 1 < path.length -> 2
+                    else -> 1
+                }
+                val part = i..<i + size
+                if (hex != null) bytes += hex.toByte() else path.substring(part).encodeToByteArray().forEach { bytes += it }
+                while (from.size < bytes.size) from += part
+                i += size
+            }
+            return secrets.all { secret ->
+                val wanted = secret.encodeToByteArray()
+                (0..bytes.size - wanted.size).filter { start -> wanted.indices.all { bytes[start + it] == wanted[it] } }.all { start ->
+                    val span = from[start].first..from[start + wanted.size - 1].last
+                    hidden.any { span.first >= it.first && span.last <= it.last }
+                }
+            }
+        }
+
+        /** [path] with each of [hidden] swapped for [PASSWORD]. */
+        private fun withPlaceholder(path: String, hidden: List<IntRange>): String {
             val out = StringBuilder(path.length)
             var end = 0
-            var hiding = false
-            for (range in found) {
-                if (range.first >= end) {
-                    if (hiding) out.append(PASSWORD)
-                    out.appendRange(path, end, range.first)
-                    hiding = true
-                }
-                end = maxOf(end, range.last + 1)
+            for (range in hidden) {
+                out.appendRange(path, end, range.first).append(PASSWORD)
+                end = range.last + 1
             }
-            if (hiding) out.append(PASSWORD)
             return out.appendRange(path, end, path.length).toString()
         }
 
