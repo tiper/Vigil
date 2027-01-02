@@ -58,3 +58,20 @@ kotlin {
         }
     }
 }
+
+// LanSyncTest multicasts on loopback. On a Mac a dual-stack socket ignores the interface it's given for IPv4 multicast,
+// so the packets would leave by the default route and never reach loopback, or anywhere with no network. So it runs
+// on its own, IPv4 only, and the rest, Bonjour's interop test among them, keep the stack the desktop app runs on.
+val desktopTest = tasks.named<Test>("desktopTest") {
+    filter.excludeTestsMatching("*.LanSyncTest")
+}
+val desktopLoopbackTest = tasks.register<Test>("desktopLoopbackTest") {
+    description = "Runs LanSyncTest on an IPv4-only stack."
+    group = LifecycleBasePlugin.VERIFICATION_GROUP
+    testClassesDirs = files(desktopTest.map { it.testClassesDirs })
+    classpath = files(desktopTest.map { it.classpath })
+    filter.includeTestsMatching("*.LanSyncTest")
+    systemProperty("java.net.preferIPv4Stack", "true")
+}
+tasks.named("check") { dependsOn(desktopLoopbackTest) }
+tasks.named("allTests") { dependsOn(desktopLoopbackTest) }

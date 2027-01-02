@@ -11,6 +11,8 @@ import io.github.tiper.vigil.sync.SyncRecord
 import io.github.tiper.vigil.sync.SyncRecords
 import io.github.tiper.vigil.sync.SyncSettings
 import io.github.tiper.vigil.sync.SyncStore
+import java.net.InetAddress
+import java.net.NetworkInterface
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.time.Duration.Companion.seconds
@@ -24,13 +26,13 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 
 /**
- * Two engines on this machine, over real sockets and real multicast DNS, which CI machines needn't have.
- * Their sync servers listen on loopback and their adverts give that address, so nothing else on the network can connect to
- * them, though the adverts themselves still go out on it.
+ * Two engines on this machine, over real sockets and real multicast DNS, all on loopback: their sync servers listen there
+ * and their adverts go out there, so the test needs no network and nothing on one sees it.
  */
 class LanSyncTest {
     @Test
     fun pairsAndSyncsOverTheNetwork(): Unit = runBlocking {
+        // Not yet tried on CI's Linux, whose loopback isn't flagged for multicast.
         if (System.getenv("CI") != null) return@runBlocking
         val desktop = Device("aaaa-desktop")
         val tv = Device("bbbb-tv")
@@ -58,7 +60,8 @@ class LanSyncTest {
         val engine = SyncEngine(
             me = SyncDevice(id, id),
             network = KtorSyncNetwork(Dispatchers.IO, LOOPBACK),
-            discovery = MdnsDiscovery(object : MdnsSocket by JvmMdnsSocket() {
+            // Adverts go out on loopback, and name only the address the server listens on, whatever else loopback has.
+            discovery = MdnsDiscovery(object : MdnsSocket by JvmMdnsSocket({ listOf(NetworkInterface.getByInetAddress(InetAddress.getByName(LOOPBACK))) }) {
                 override fun addresses() = listOf(LOOPBACK)
             }),
             store = store,
