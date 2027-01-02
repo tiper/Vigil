@@ -2,6 +2,7 @@ package io.github.tiper.vigil.domain.diagnostics
 
 import io.github.tiper.vigil.domain.model.CameraModel
 import io.github.tiper.vigil.domain.model.StreamPaths
+import io.github.tiper.vigil.domain.model.percentEncoded
 
 /**
  * A camera's stream paths, for the user to share as a public GitHub issue so the next person with
@@ -21,10 +22,10 @@ object StreamPathsReport {
 
     fun issueUrl(camera: CameraModel, paths: StreamPaths): String = buildString {
         append(NEW_ISSUE)
-        append("&title=").append(urlEncoded("Stream paths: $camera"))
-        append("&camera=").append(urlEncoded(camera.toString()))
-        camera.firmware?.let { append("&firmware=").append(urlEncoded(it)) }
-        append("&paths=").append(urlEncoded(paths.lines()))
+        append("&title=").append("Stream paths: $camera".percentEncoded())
+        append("&camera=").append(camera.toString().percentEncoded())
+        camera.firmware?.let { append("&firmware=").append(it.percentEncoded()) }
+        append("&paths=").append(paths.lines().percentEncoded())
     }
 
     private fun StreamPaths.lines(): String = buildString {

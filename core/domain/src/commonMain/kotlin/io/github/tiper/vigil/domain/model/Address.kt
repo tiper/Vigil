@@ -84,18 +84,22 @@ internal fun String.percentDecoded(): String = runCatching {
 }.getOrDefault(this)
 
 /**
- * This as a part of an address's path or query, with each character that could end it or mean
- * something else there percent-encoded. Letters, digits and `-._~!$'()*,:@` stay as they are.
+ * This as a part of a URL, UTF-8 with every byte percent-encoded but ASCII letters, digits, the
+ * unreserved `-._~` and any in [kept].
  */
-internal fun String.percentEncoded(): String {
-    if (all { it in URL_SAFE }) return this
-    return encodeToByteArray().joinToString("") { byte ->
-        val code = byte.toInt() and 0xFF
-        if (code.toChar() in URL_SAFE) code.toChar().toString() else "%" + code.toString(16).uppercase().padStart(2, '0')
+internal fun String.percentEncoded(kept: String = ""): String = buildString {
+    for (byte in this@percentEncoded.encodeToByteArray()) {
+        val c = byte.toInt() and 0xFF
+        val char = c.toChar()
+        if (c < 0x80 && (char.isLetterOrDigit() || char in "-._~" || char in kept)) {
+            append(char)
+        } else {
+            append('%').append(HEX[c shr 4]).append(HEX[c and 0xF])
+        }
     }
 }
 
-private val URL_SAFE = (('A'..'Z') + ('a'..'z') + ('0'..'9') + "-._~!$'()*,:@".toList()).toSet()
+private const val HEX = "0123456789ABCDEF"
 
 /** [host] as it goes in a URL: IPv6 addresses in brackets. */
 fun urlHost(host: String): String = if (':' in host && !host.startsWith('[')) "[$host]" else host

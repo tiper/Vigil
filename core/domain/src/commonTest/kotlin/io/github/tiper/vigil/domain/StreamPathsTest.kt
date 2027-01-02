@@ -136,6 +136,11 @@ class StreamPathsTest {
             paths.mainUrl("198.51.100.9", 554, odd),
         )
         assertEquals("rtsp://198.51.100.9:554/user=ad%20min_password=p%26ss%231%20%2F%3F%3D%25%3B%2B%7Bpassword%7D_channel=1", paths.subUrl("198.51.100.9", 554, odd))
+        // Anything past ASCII as its UTF-8 bytes.
+        assertEquals(
+            "rtsp://198.51.100.9:554/live?user=admin&pwd=p%C3%A4ssw%C3%B6rd%F0%9F%93%B7",
+            paths.mainUrl("198.51.100.9", 554, Credentials("admin", "pässwörd\uD83D\uDCF7")),
+        )
         // An ordinary one goes as it always has.
         val plain = Credentials("admin", "Az09-._~!\$'()*,:@")
         assertEquals("rtsp://198.51.100.9:554/live?user=admin&pwd=Az09-._~!\$'()*,:@", paths.mainUrl("198.51.100.9", 554, plain))

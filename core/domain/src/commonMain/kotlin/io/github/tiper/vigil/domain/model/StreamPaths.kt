@@ -35,8 +35,8 @@ data class StreamPaths(val main: String, val sub: String? = null, val port: Int?
     /** The sign-in goes percent-encoded, so a `&` or `#` in a password can't end its field or the address. */
     private fun url(path: String, host: String, port: Int, credentials: Credentials?, secure: Boolean): String =
         rtspBase(host, port, secure) + path
-            .replace(USER, credentials?.username.orEmpty().percentEncoded())
-            .replace(PASSWORD, credentials?.password.orEmpty().percentEncoded())
+            .replace(USER, credentials?.username.orEmpty().percentEncoded(SIGN_IN_KEPT))
+            .replace(PASSWORD, credentials?.password.orEmpty().percentEncoded(SIGN_IN_KEPT))
             .replace(HOST, host)
 
     companion object {
@@ -76,11 +76,11 @@ data class StreamPaths(val main: String, val sub: String? = null, val port: Int?
             var general = path
             // However the camera asks for them, first, so a field below can't cut one in half. As
             // typed or percent-encoded, as Vigil fills them in.
-            val passwords = signIns.map { it.password }.filter { it.length >= MIN_SECRET }.flatMap { listOf(it, it.percentEncoded()) }
+            val passwords = signIns.map { it.password }.filter { it.length >= MIN_SECRET }.flatMap { listOf(it, it.percentEncoded(SIGN_IN_KEPT)) }
             for (password in passwords.distinct().sortedByDescending { it.length }) {
                 general = general.replace(password, PASSWORD)
             }
-            val users = signIns.map { it.username }.filter { it.length >= MIN_SECRET }.flatMap { listOf(it, it.percentEncoded()) }.toSet()
+            val users = signIns.map { it.username }.filter { it.length >= MIN_SECRET }.flatMap { listOf(it, it.percentEncoded(SIGN_IN_KEPT)) }.toSet()
             general = SEGMENT.replace(general) { if (it.value in users) USER else it.value }
             // The camera's own address, where it's the whole of a part, as some relays take it. A
             // one-word name can't be told from a word of the path, as Dahua's `/cam/` is.
@@ -125,5 +125,8 @@ data class StreamPaths(val main: String, val sub: String? = null, val port: Int?
         private val FILLED_FIELD = Regex("(?<![A-Za-z0-9])(?:$SIGN_IN_FIELDS)=(?:${Regex.escape(USER)}|${Regex.escape(PASSWORD)})(?=_(?:$NEXT_FIELDS)=|[&;?#]|$)", RegexOption.IGNORE_CASE)
 
         private const val MIN_SECRET = 3
+
+        /** What a filled-in sign-in keeps as it is, besides letters, digits and `-._~`: nothing a path or query field ends at. */
+        private const val SIGN_IN_KEPT = "!$'()*,:@"
     }
 }
