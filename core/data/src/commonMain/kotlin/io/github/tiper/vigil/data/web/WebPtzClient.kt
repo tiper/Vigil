@@ -212,6 +212,8 @@ internal class WebPtzClient(
         "$base/api.cgi?cmd=$command${token?.let { "&token=${it.encodeURLParameter()}" }.orEmpty()}",
         credentials = null,
         body = TextContent("""[{"cmd":"$command","action":${if (command.startsWith("Get")) 1 else 0},"param":$param}]""", ContentType.Application.Json),
+        // A redirect would carry Login's password with it.
+        refusesRedirects = command == "Login",
     )
 
     /**

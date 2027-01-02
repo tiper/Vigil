@@ -355,6 +355,25 @@ class WebPtzTest {
         assertEquals("Reolink refused the sign-in", failure.message)
     }
 
+    @Test
+    fun aReolinkSignInSentElsewhereTakesThePasswordNowhere() = runTest {
+        // 307 and 308 repeat the request, body and all, where they point.
+        for (status in listOf(HttpStatusCode.TemporaryRedirect, HttpStatusCode.PermanentRedirect)) {
+            requests.clear()
+            val engine = MockEngine { request ->
+                recording.withLock { requests += "${request.url} ${request.text().orEmpty()}" }
+                if (request.url.host == "192.0.2.5") respond("", status, headersOf(HttpHeaders.Location, "http://192.0.2.66/api.cgi?cmd=Login"))
+                else respond(reolinkToken("T1"))
+            }
+            val client = WebPtzClient(CameraHttpDataSource(AuthenticatedHttpClients(HttpClient(engine))))
+
+            val failure = assertFailsWith<WebPtzException> { client.stop(REOLINK, REOLINK_SIGN_IN) }
+
+            assertEquals("HTTP ${status.value}", failure.message)
+            assertTrue(requests.none { "192.0.2.66" in it }, requests.joinToString("\n"))
+        }
+    }
+
     /**
      * A Reolink camera that hands out tokens T1, T2… and takes each until it [forget]s them. With
      * [signInWaits], a sign-in at [waitsAt] (any address when `null`) waits for [signIn].

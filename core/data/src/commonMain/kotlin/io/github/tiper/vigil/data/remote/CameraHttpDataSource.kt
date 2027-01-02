@@ -47,11 +47,21 @@ internal class CameraHttpDataSource(private val clients: AuthenticatedHttpClient
         }
     }
 
-    /** Any other request, for cameras' web and SOAP APIs; the camera's answer whatever its status. */
-    suspend fun request(method: HttpMethod, url: String, credentials: Credentials?, body: OutgoingContent? = null): HttpReply = reaching {
+    /**
+     * Any other request, for cameras' web and SOAP APIs; the camera's answer whatever its status. A
+     * POST with a sign-in in its [body] [refusesRedirects], so it goes to no host but the one asked.
+     */
+    suspend fun request(
+        method: HttpMethod,
+        url: String,
+        credentials: Credentials?,
+        body: OutgoingContent? = null,
+        refusesRedirects: Boolean = false,
+    ): HttpReply = reaching {
         clients.of(credentials).prepareRequest(url) {
             this.method = method
             if (body != null) setBody(body)
+            if (refusesRedirects) refuseRedirects()
         }.execute { response ->
             HttpReply(response.status.value, String(response.readAtMost(MAX_REPLY), charset = response.charset() ?: Charsets.UTF_8))
         }
