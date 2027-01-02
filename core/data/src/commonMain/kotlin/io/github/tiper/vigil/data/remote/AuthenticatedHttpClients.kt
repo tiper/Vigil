@@ -24,10 +24,19 @@ import kotlinx.coroutines.sync.withLock
  */
 @Inject
 @SingleIn(AppScope::class)
-internal class AuthenticatedHttpClients(private val client: HttpClient) {
+internal class AuthenticatedHttpClients(
+    private val client: HttpClient,
+    /** The engine that accepts only the given certificate; `null` where the platform can't choose. */
+    private val engines: PinnedEngines = PinnedEngines(::cameraHttpEngine),
+) {
     private val lock = Mutex()
     private val clients = HashMap<Pair<Credentials, String?>, HttpClient>()
-    private val pinned = HashMap<String, HttpClient>()
+
+    /** A client for each certificate trusted, on an engine of its own; `null` where the platform can't choose. */
+    private val pinned = HashMap<String, Pinned?>()
+
+    /** The certificate each camera's address was last asked with. */
+    private val places = HashMap<String, String>()
 
     /**
      * Handles Basic and Digest, whichever the camera challenges with, preferring Digest.
@@ -35,14 +44,33 @@ internal class AuthenticatedHttpClients(private val client: HttpClient) {
      * @param certificate the SHA-256 of the only certificate to accept, in hex, as the user trusted
      * it for this camera; `null` to go by what the device trusts. Where the platform can't choose,
      * the device's own trust is used either way.
+     * @param place the camera's host and port, so the engine for a certificate it no longer shows
+     * is let go once no other camera is asked with it.
      */
-    suspend fun of(credentials: Credentials?, certificate: String? = null): HttpClient {
+    suspend fun of(credentials: Credentials?, certificate: String? = null, place: String? = null): HttpClient {
         if (credentials == null && certificate == null) return client
         return lock.withLock {
-            val base = certificate?.let { pinned.getOrPut(it) { cameraHttpEngine(it)?.let(::cameraHttpClient) ?: client } } ?: client
-            if (credentials == null) base else clients.getOrPut(credentials to certificate) { base.config { install(signIn(credentials)) } }
+            if (certificate != null && place != null) places.put(place, certificate)?.takeIf { it != certificate && it !in places.values }?.let(::letGo)
+            val pin = certificate?.let { pinned.getOrPut(it) { engines.engine(it)?.let { engine -> Pinned(engine, cameraHttpClient(engine)) } } }
+            val base = pin?.client ?: client
+            // Where the platform can't choose, a certificate makes no other client.
+            if (credentials == null) base else clients.getOrPut(credentials to certificate.takeIf { pin != null }) { base.config { install(signIn(credentials)) } }
         }
     }
+
+    private fun letGo(certificate: String) {
+        val pin = pinned.remove(certificate) ?: return
+        clients.keys.filter { it.second == certificate }.forEach { clients.remove(it)?.close() }
+        pin.client.close()
+        pin.engine.close()
+    }
+
+    private class Pinned(val engine: HttpClientEngine, val client: HttpClient)
+}
+
+/** Makes the engine for a certificate the user trusted. */
+internal fun interface PinnedEngines {
+    fun engine(certificate: String): HttpClientEngine?
 }
 
 /** A client for cameras on [engine], or on the platform's own without one. */

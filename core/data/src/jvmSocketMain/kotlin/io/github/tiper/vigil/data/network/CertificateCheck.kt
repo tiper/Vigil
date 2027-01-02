@@ -13,12 +13,14 @@ import javax.net.ssl.X509TrustManager
 
 /**
  * Accepts only [certificate], the SHA-256 of one in hex, when there is one, and otherwise what the
- * platform does, noting what the camera showed. A certificate it turns down is reported with
- * [UntrustedCertificateException], which says what was shown.
+ * platform does, noting what the camera showed. A certificate the platform or the pin turns down is
+ * reported with [UntrustedCertificateException], which says what was shown.
+ *
+ * @param trust what to go by in place of the platform, for tests.
  */
-internal class CertificateCheck(private val certificate: String?) : X509ExtendedTrustManager() {
+internal class CertificateCheck(private val certificate: String?, private val trust: X509TrustManager? = null) : X509ExtendedTrustManager() {
     private val platform by lazy {
-        TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())
+        trust ?: TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())
             .apply { init(null as KeyStore?) }
             .trustManagers.filterIsInstance<X509TrustManager>().first()
     }
