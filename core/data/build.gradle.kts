@@ -74,3 +74,4 @@ val desktopLoopbackTest = tasks.register<Test>("desktopLoopbackTest") {
     systemProperty("java.net.preferIPv4Stack", "true")
 }
 tasks.named("check") { dependsOn(desktopLoopbackTest) }
+tasks.named("allTests") { dependsOn(desktopLoopbackTest) }
