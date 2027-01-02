@@ -7,6 +7,7 @@ import io.github.tiper.vigil.domain.model.Camera
 import io.github.tiper.vigil.domain.model.CameraFeed
 import io.github.tiper.vigil.domain.model.CameraId
 import io.github.tiper.vigil.domain.model.StreamSource
+import io.github.tiper.vigil.domain.model.stream
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockEngineConfig
@@ -17,6 +18,7 @@ import io.ktor.utils.io.ByteChannel
 import io.ktor.utils.io.writeFully
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -94,6 +96,26 @@ class SharedFeedTest {
         advanceTimeBy(1.seconds)
         assertTrue(pictures[0] > 0)
         assertEquals(2, requests)
+    }
+
+    @Test
+    fun aFeedSomeoneIsCountedInOnIsKept() = runTest {
+        val feeds = feeds()
+        watch(feeds, IntArray(1))
+        advanceTimeBy(1.seconds)
+        assertFalse(feeds.release(camera.stream))
+        assertEquals(setOf(camera.stream), feeds.sharedStreams)
+    }
+
+    @Test
+    fun aFeedNobodyIsCountedInOnIsLetGo() = runTest {
+        val feeds = feeds()
+        val viewer = watch(feeds, IntArray(1))
+        advanceTimeBy(1.seconds)
+        viewer.cancel()
+        advanceTimeBy(1.seconds)
+        assertTrue(feeds.release(camera.stream))
+        assertEquals(emptySet(), feeds.sharedStreams)
     }
 
     @Test

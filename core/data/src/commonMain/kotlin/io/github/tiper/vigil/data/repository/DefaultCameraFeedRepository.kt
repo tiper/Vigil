@@ -171,11 +171,15 @@ internal class DefaultCameraFeedRepository(
      */
     private fun share(stream: CameraStream): SharedFlow<CameraFeed> {
         val replay = if (stream.source is StreamSource.Rtsp) VIDEO_REPLAY else PICTURE_REPLAY
-        return connect(stream).shareSinceKeyframe(scope, replay) {
-            val before = shared.getAndUpdate { if (it[stream]?.collectors == 0) it - stream else it }
-            before[stream]?.collectors == 0
-        }
+        return connect(stream).shareSinceKeyframe(scope, replay) { release(stream) }
     }
+
+    /**
+     * Lets [stream]'s sharing go if nobody is counted in on it, in one step, so a collector counted
+     * in meanwhile keeps it. Says whether it went.
+     */
+    internal fun release(stream: CameraStream): Boolean =
+        shared.getAndUpdate { if (it[stream]?.collectors == 0) it - stream else it }[stream]?.collectors == 0
 
     override fun retry(camera: Camera) {
         retries.tryEmit(camera.stream)
