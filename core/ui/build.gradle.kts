@@ -27,7 +27,8 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             api(projects.core.domain)
-            implementation(libs.kotlinx.datetime)
+            // Its public time formatting takes a TimeZone.
+            api(libs.kotlinx.datetime)
             implementation(libs.jetbrains.lifecycle.runtime.compose)
             implementation(libs.jetbrains.lifecycle.viewmodel)
         }
