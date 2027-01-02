@@ -20,7 +20,6 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterIsInstance
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
 /**
@@ -112,7 +111,7 @@ class MotionClips(
 
     /** A clip that can't be saved is kept only within bounds: one a minute per camera for a week could fill the disk. */
     private suspend fun roomToKeep(): Boolean = catching {
-        unsaved.observeSize().first() < KEPT_AT_MOST && unsaved.freeSpace() >= FREE_AT_LEAST
+        unsaved.sizeOnDisk() < KEPT_AT_MOST && unsaved.freeSpace() >= FREE_AT_LEAST
     }.getOrDefault(false)
 
     private companion object {

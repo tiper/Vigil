@@ -8,6 +8,7 @@ import kotlin.time.Duration
 import kotlin.time.ExperimentalTime
 import kotlin.time.Instant
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 
 @OptIn(ExperimentalTime::class)
 interface MediaRepository {
@@ -78,6 +79,9 @@ class RecordingKeptException(val fileName: String, cause: Throwable) : Exception
 interface UnsavedRecordingRepository {
     /** How many bytes they take. */
     fun observeSize(): Flow<Long>
+
+    /** How many bytes they take on the disk, with those kept by another Vigil that's running, which [observeSize] leaves out. */
+    suspend fun sizeOnDisk(): Long = observeSize().first()
 
     /** How many bytes are free on the disk they're kept on. */
     suspend fun freeSpace(): Long

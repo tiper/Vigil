@@ -191,6 +191,12 @@ class MotionClipsTest {
     }
 
     @Test
+    fun aClipIsNotKeptOnceAnotherVigilsTakeTheirShare() = runTest(UnconfinedTestDispatcher()) {
+        unsaved.othersBytes = 100L * 1024 * 1024
+        assertNotKept()
+    }
+
+    @Test
     fun aClipIsNotKeptWhereItWouldLeaveLittleRoom() = runTest(UnconfinedTestDispatcher()) {
         unsaved.free = 500L * 1024 * 1024 - 1
         assertNotKept()
@@ -282,8 +288,12 @@ class MotionClipsTest {
 
     private class FakeUnsaved : UnsavedRecordingRepository {
         var bytes = 0L
+
+        /** Kept by another Vigil that's running, which this one doesn't list. */
+        var othersBytes = 0L
         var free = Long.MAX_VALUE
         override fun observeSize(): Flow<Long> = flowOf(bytes)
+        override suspend fun sizeOnDisk() = bytes + othersBytes
         override suspend fun freeSpace() = free
         override suspend fun retry() = UnsavedRecordingRepository.Retried()
         override suspend fun deleteAll() = Unit
