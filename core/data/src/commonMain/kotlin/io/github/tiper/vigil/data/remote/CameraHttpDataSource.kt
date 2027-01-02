@@ -8,8 +8,6 @@ import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.HttpMethod
-import io.ktor.http.Url
-import io.ktor.http.hostWithPort
 import io.ktor.http.charset
 import io.ktor.http.content.OutgoingContent
 import io.ktor.http.isSuccess
@@ -31,7 +29,7 @@ internal class CameraHttpDataSource(private val clients: AuthenticatedHttpClient
     /** Emits every JPEG frame of an MJPEG stream until the connection ends. */
     fun mjpegFrames(url: String, credentials: Credentials?, certificate: String? = null): Flow<ByteArray> = flow {
         reaching {
-            clients.of(credentials, certificate, certificate?.let { place(url) }).prepareGet(url).execute { response ->
+            clients.of(credentials, certificate).prepareGet(url).execute { response ->
                 if (!response.status.isSuccess()) throw CameraHttpException(response.status.value)
                 val channel = response.bodyAsChannel()
                 val parser = MjpegFrameParser()
@@ -46,7 +44,7 @@ internal class CameraHttpDataSource(private val clients: AuthenticatedHttpClient
     }
 
     suspend fun snapshot(url: String, credentials: Credentials?, certificate: String? = null): ByteArray = reaching {
-        clients.of(credentials, certificate, certificate?.let { place(url) }).prepareGet(url).execute { response ->
+        clients.of(credentials, certificate).prepareGet(url).execute { response ->
             if (!response.status.isSuccess()) throw CameraHttpException(response.status.value)
             response.readAtMost(MjpegFrameParser.MAX_FRAME_BYTES)
         }
@@ -54,16 +52,13 @@ internal class CameraHttpDataSource(private val clients: AuthenticatedHttpClient
 
     /** Any other request, for cameras' web and SOAP APIs; the camera's answer whatever its status. */
     suspend fun request(method: HttpMethod, url: String, credentials: Credentials?, body: OutgoingContent? = null, certificate: String? = null): HttpReply = reaching {
-        clients.of(credentials, certificate, certificate?.let { place(url) }).prepareRequest(url) {
+        clients.of(credentials, certificate).prepareRequest(url) {
             this.method = method
             if (body != null) setBody(body)
         }.execute { response ->
             HttpReply(response.status.value, String(response.readAtMost(MAX_REPLY), charset = response.charset() ?: Charsets.UTF_8))
         }
     }
-
-    /** The host and port of [url], which a certificate trusted for the camera goes with. */
-    private fun place(url: String): String = runCatching { Url(url).hostWithPort }.getOrDefault(url)
 
     /** Reads no more than [limit] bytes, so a camera that never stops can't fill the memory. */
     private suspend fun HttpResponse.readAtMost(limit: Int): ByteArray {
