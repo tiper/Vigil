@@ -19,7 +19,6 @@ import io.ktor.http.encodeURLParameter
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
-import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeMark
@@ -51,9 +50,9 @@ internal class WebPtzClient(
     /** The command each Dahua camera is moving with, which it wants again to stop. */
     private val dahuaMoves = mutableMapOf<String, String>()
 
-    /** Each Reolink camera's token, by its address. Kept in memory only, never saved. */
-    private val reolinkTokens = mutableMapOf<String, ReolinkToken>()
-    private val reolinkSigningIn = Mutex()
+    /** Each Reolink camera's token, by its address and sign-in. Kept in memory only, never saved. */
+    private val reolinkSessions = mutableMapOf<ReolinkSignIn, ReolinkSession>()
+    private val reolinkSessionsLock = Mutex()
 
     suspend fun move(ptz: WebPtz, credentials: Credentials?, velocity: PtzVelocity) {
         val base = ptz.url.trimEnd('/')
@@ -217,31 +216,31 @@ internal class WebPtzClient(
 
     /**
      * The camera's token for [credentials], signing in for one when there's none, it has run out, or
-     * it is [stale]: the one the camera just turned away. One at a time, so calls made together
-     * share one sign-in rather than each using up one of the camera's few sessions.
+     * it is [stale]: the one the camera just turned away. One sign-in at a time for each camera and
+     * sign-in, so calls made together share one token rather than each using up one of the camera's
+     * few sessions, and a camera that doesn't answer holds up no other.
      */
-    private suspend fun reolinkToken(base: String, credentials: Credentials, stale: String?): String = reolinkSigningIn.withLock {
-        reolinkTokens[base]
-            ?.takeIf { it.credentials == credentials && it.name != stale && !it.until.hasPassedNow() }
-            ?.let { return@withLock it.name }
-        reolinkTokens.remove(base)
-        val login = """{"User":{"userName":${JsonPrimitive(credentials.username)},"password":${JsonPrimitive(credentials.password)}}}"""
-        // The password goes in the body only, where it can't end up in the camera's logs of addresses.
-        val reply = http.request(
-            HttpMethod.Post,
-            "$base/api.cgi?cmd=Login&token=null",
-            credentials = null,
-            body = TextContent("""[{"cmd":"Login","action":0,"param":$login}]""", ContentType.Application.Json),
-        ).check()
-        val answer = reply.reolinkAnswer("Login") ?: throw WebPtzException("Not a Reolink answer")
-        // Its own words might quote the password back, so only its code goes in the message.
-        if (answer["code"]?.jsonPrimitive?.intOrNull != 0) throw WebPtzException("Reolink refused the sign-in (${answer.rspCode})")
-        val token = (answer["value"] as? JsonObject)?.get("Token") as? JsonObject
-        val name = (token?.get("name") as? JsonPrimitive)?.contentOrNull ?: throw WebPtzException("Reolink gave no token")
-        val lease = ((token["leaseTime"] as? JsonPrimitive)?.intOrNull ?: 0).seconds
-        // A minute early, so a token doesn't run out on its way to the camera.
-        reolinkTokens[base] = ReolinkToken(name, credentials, clock.markNow() + (lease - 1.minutes).coerceAtLeast(Duration.ZERO))
-        name
+    private suspend fun reolinkToken(base: String, credentials: Credentials, stale: String?): String {
+        val session = reolinkSessionsLock.withLock { reolinkSessions.getOrPut(ReolinkSignIn(base, credentials)) { ReolinkSession() } }
+        return session.signingIn.withLock {
+            session.token?.takeIf { it.name != stale && it.until?.hasPassedNow() != true }?.let { return@withLock it.name }
+            session.token = null
+            // JsonPrimitive escapes quotes, backslashes and control characters.
+            val login = """{"User":{"userName":${JsonPrimitive(credentials.username)},"password":${JsonPrimitive(credentials.password)}}}"""
+            // The password goes in the body only, where the camera's logs of addresses can't keep it.
+            val answer = reolinkCommand(base, token = "null", "Login", login)
+            // Its own words might quote the password back, so only its code goes in the message.
+            if (answer["code"]?.jsonPrimitive?.intOrNull != 0) {
+                throw WebPtzException("Reolink refused the sign-in" + answer.rspCode?.let { " ($it)" }.orEmpty())
+            }
+            val token = (answer["value"] as? JsonObject)?.get("Token") as? JsonObject
+            val name = (token?.get("name") as? JsonPrimitive)?.contentOrNull ?: throw WebPtzException("Reolink gave no token")
+            // Without a lease, it's good until the camera turns it away. With one, it's let go a little
+            // early, so it doesn't run out on its way to the camera.
+            val lease = (token["leaseTime"] as? JsonPrimitive)?.intOrNull?.takeIf { it > 0 }?.seconds
+            session.token = ReolinkToken(name, lease?.let { clock.markNow() + it - minOf(1.minutes, it / 2) })
+            name
+        }
     }
 
     /** Why Reolink turned a command away, as its `rspCode`. */
@@ -351,7 +350,19 @@ internal class WebPtzClient(
     }
 }
 
-/** A Reolink token, the sign-in it was given for, and when to stop using it. */
-private class ReolinkToken(val name: String, val credentials: Credentials, val until: TimeMark)
+/** Which camera and sign-in a token is for. */
+private data class ReolinkSignIn(val base: String, val credentials: Credentials) {
+    // Credentials print their password.
+    override fun toString() = "ReolinkSignIn($base)"
+}
+
+/** One camera and sign-in's token, and the lock its sign-ins wait on. */
+private class ReolinkSession {
+    val signingIn = Mutex()
+    var token: ReolinkToken? = null
+}
+
+/** A Reolink token, and when to stop using it: `null` for until the camera turns it away. */
+private class ReolinkToken(val name: String, val until: TimeMark?)
 
 internal class WebPtzException(message: String) : Exception(message)
