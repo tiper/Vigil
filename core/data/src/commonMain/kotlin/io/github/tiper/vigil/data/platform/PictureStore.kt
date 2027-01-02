@@ -31,9 +31,9 @@ internal expect fun createPictureStore(location: StorageLocation): PictureStore
 internal class FilePictureStore(private val directory: String) : PictureStore {
     override fun read(name: String): ByteArray? {
         val file = Path(directory, name)
-        if (!SystemFileSystem.exists(file)) return null
-        // Gone since, not allowed, or not a file: an event shows no picture rather than crashing Vigil.
+        // Gone, not allowed, or not a file: an event shows no picture rather than crashing Vigil.
         return try {
+            if (!SystemFileSystem.exists(file)) return null
             SystemFileSystem.source(file).buffered().use { it.readByteArray() }
         } catch (_: IOException) {
             null

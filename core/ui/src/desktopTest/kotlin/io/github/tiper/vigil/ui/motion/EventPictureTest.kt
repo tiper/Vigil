@@ -9,6 +9,7 @@ import io.github.tiper.vigil.domain.model.CameraId
 import io.github.tiper.vigil.domain.model.MotionEvent
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.time.Instant
 
 @OptIn(ExperimentalTestApi::class)
@@ -18,13 +19,23 @@ class EventPictureTest {
     fun anotherEventShowsItsOwnPicture() = runComposeUiTest {
         var event by mutableStateOf(event("a"))
         var shown: String? = null
-        setContent { shown = eventPicture(event) { it.id.encodeToByteArray() }.value?.decodeToString() }
+        setContent { shown = eventPicture(event) { it.id.encodeToByteArray() }.value.jpeg?.decodeToString() }
         waitForIdle()
         assertEquals("a", shown)
 
         event = event("b")
         waitForIdle()
         assertEquals("b", shown)
+    }
+
+    /** One whose picture can't be read isn't shown as still on its way. */
+    @Test
+    fun aPictureThatCantBeReadIsNoLongerLoading() = runComposeUiTest {
+        var picture: EventPicture? = null
+        setContent { picture = eventPicture(event("a")) { null }.value }
+        waitForIdle()
+        assertEquals(null, picture?.jpeg)
+        assertFalse(picture!!.loading)
     }
 
     private fun event(id: String) =
