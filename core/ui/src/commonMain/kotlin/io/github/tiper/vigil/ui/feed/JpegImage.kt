@@ -35,10 +35,22 @@ fun JpegImage(
         val side = longestSide
         if (side > 0) value = jpeg?.let { decodeStill(it, side) }
     }
-    val current = bitmap
-    Box(modifier.onSizeChanged { longestSide = maxOf(it.width, it.height) }.background(Color.Black)) {
-        if (current != null) {
-            Image(current, contentDescription, Modifier.matchParentSize().zoomed(zoom).oriented(orientation), contentScale = contentScale)
+    StillImage(bitmap, contentDescription, modifier.onSizeChanged { longestSide = maxOf(it.width, it.height) }, contentScale, orientation, zoom)
+}
+
+/** A picture already decoded, or black while there's none. */
+@Composable
+internal fun StillImage(
+    bitmap: ImageBitmap?,
+    contentDescription: String?,
+    modifier: Modifier = Modifier,
+    contentScale: ContentScale = ContentScale.Crop,
+    orientation: PictureOrientation = PictureOrientation(),
+    zoom: Zoom = Zoom.None,
+) {
+    Box(modifier.background(Color.Black)) {
+        if (bitmap != null) {
+            Image(bitmap, contentDescription, Modifier.matchParentSize().zoomed(zoom).oriented(orientation), contentScale = contentScale)
         }
     }
 }
