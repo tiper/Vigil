@@ -6,6 +6,9 @@ import dev.zacsweers.metro.SingleIn
 import io.github.tiper.vigil.domain.model.Credentials
 import io.github.tiper.vigil.rtsp.httpAuthorization
 import io.ktor.client.HttpClient
+import io.ktor.client.HttpClientConfig
+import io.ktor.client.engine.HttpClientEngine
+import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.api.Send
 import io.ktor.client.plugins.api.createClientPlugin
 import io.ktor.http.HttpHeaders
@@ -15,20 +18,66 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /**
- * One HTTP client per set of credentials, sharing the engine (connection pool). Building one takes
- * a whole plugin pipeline, which the pan and tilt stick would otherwise do several times a second.
+ * One HTTP client per set of credentials and certificate, sharing the engine (connection pool) of
+ * each certificate. Building one takes a whole plugin pipeline, which the pan and tilt stick would
+ * otherwise do several times a second.
  */
 @Inject
 @SingleIn(AppScope::class)
-internal class AuthenticatedHttpClients(private val client: HttpClient) {
+internal class AuthenticatedHttpClients(
+    private val client: HttpClient,
+    /** The engine that accepts only the given certificate; `null` where the platform can't choose. */
+    private val engines: PinnedEngines = PinnedEngines(::cameraHttpEngine),
+) {
     private val lock = Mutex()
-    private val clients = HashMap<Credentials, HttpClient>()
+    private val clients = HashMap<Pair<Credentials, String?>, HttpClient>()
 
-    /** Handles Basic and Digest, whichever the camera challenges with, preferring Digest. */
-    suspend fun of(credentials: Credentials?): HttpClient {
-        if (credentials == null) return client
-        return lock.withLock { clients.getOrPut(credentials) { client.config { install(signIn(credentials)) } } }
+    /** A client for each certificate trusted, on an engine of its own; `null` where the platform can't choose. */
+    private val pinned = HashMap<String, HttpClient?>()
+
+    /**
+     * Handles Basic and Digest, whichever the camera challenges with, preferring Digest.
+     *
+     * @param certificate the SHA-256 of the only certificate to accept, in hex, as the user trusted
+     * it for this camera; `null` to go by what the device trusts. Where the platform can't choose,
+     * the device's own trust is used either way.
+     */
+    suspend fun of(credentials: Credentials?, certificate: String? = null): HttpClient {
+        if (credentials == null && certificate == null) return client
+        return lock.withLock {
+            val pin = certificate?.let { pinnedClient(it) }
+            val base = pin ?: client
+            // Where the platform can't choose, a certificate makes no other client.
+            if (credentials == null) base else clients.getOrPut(credentials to certificate.takeIf { pin != null }) { base.config { install(signIn(credentials)) } }
+        }
     }
+
+    /**
+     * Kept for good, even once no camera trusts that certificate any more: letting one go while
+     * another camera on the same address still uses it costs a handshake each time, and an idle
+     * engine's threads and connections go by themselves.
+     */
+    private fun pinnedClient(certificate: String): HttpClient? =
+        if (certificate in pinned) pinned[certificate]
+        else engines.engine(certificate)?.let(::cameraHttpClient).also { pinned[certificate] = it }
+}
+
+/** Makes the engine for a certificate the user trusted. */
+internal fun interface PinnedEngines {
+    fun engine(certificate: String): HttpClientEngine?
+}
+
+/** A client for cameras on [engine], or on the platform's own without one. */
+internal fun cameraHttpClient(engine: HttpClientEngine?): HttpClient {
+    val config: HttpClientConfig<*>.() -> Unit = {
+        expectSuccess = false
+        install(HttpTimeout) {
+            connectTimeoutMillis = 10_000
+            // MJPEG responses never finish, so only bound the time between packets.
+            socketTimeoutMillis = 15_000
+        }
+    }
+    return engine?.let { HttpClient(it, config) } ?: HttpClient(config)
 }
 
 /**

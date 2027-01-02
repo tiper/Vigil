@@ -26,13 +26,14 @@ import io.github.tiper.vigil.data.platform.createPictureStore
 import io.github.tiper.vigil.data.platform.createSecretStore
 import io.github.tiper.vigil.data.platform.platformIoDispatcher
 import io.github.tiper.vigil.data.platform.secureBytes
+import io.github.tiper.vigil.data.remote.cameraHttpClient
+import io.github.tiper.vigil.data.remote.cameraHttpEngine
 import io.github.tiper.vigil.data.rtsp.rtspConnector
 import io.github.tiper.vigil.domain.lock.AppLock
 import io.github.tiper.vigil.domain.repository.UnsavedRecordingRepository
 import io.github.tiper.vigil.domain.service.VideoSound
 import io.github.tiper.vigil.rtsp.RtspConnector
 import io.ktor.client.HttpClient
-import io.ktor.client.plugins.HttpTimeout
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.serialization.json.Json
 
@@ -46,14 +47,7 @@ object DataProviders {
 
     @Provides
     @SingleIn(AppScope::class)
-    fun provideHttpClient(): HttpClient = HttpClient {
-        expectSuccess = false
-        install(HttpTimeout) {
-            connectTimeoutMillis = 10_000
-            // MJPEG responses never finish, so only bound the time between packets.
-            socketTimeoutMillis = 15_000
-        }
-    }
+    fun provideHttpClient(): HttpClient = cameraHttpClient(cameraHttpEngine(certificate = null))
 
     @Provides
     @IoDispatcher

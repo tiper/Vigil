@@ -10,7 +10,7 @@ import io.github.tiper.vigil.rtsp.RtspException
  * name nobody knows, a certificate nobody vouches for, or no answer. `null` when it doesn't say.
  */
 internal fun Throwable.connectFailure(): FeedFailure? =
-    generateSequence(this) { it.cause }.take(CAUSES).firstNotNullOfOrNull {
+    causes().firstNotNullOfOrNull {
         when ((it as? RtspException)?.reason) {
             RtspException.Reason.Refused -> FeedFailure.Refused
             RtspException.Reason.UnknownHost -> FeedFailure.UnknownHost
@@ -19,6 +19,9 @@ internal fun Throwable.connectFailure(): FeedFailure? =
             else -> it.platformConnectFailure()
         }
     }
+
+/** This error and those it wraps, as far down as platforms go. */
+internal fun Throwable.causes(): Sequence<Throwable> = generateSequence(this) { it.cause }.take(CAUSES)
 
 /** [connectFailure] for this one error, in the platform's own terms. */
 internal expect fun Throwable.platformConnectFailure(): FeedFailure?
