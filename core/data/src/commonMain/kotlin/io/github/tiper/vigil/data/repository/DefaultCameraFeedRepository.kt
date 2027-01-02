@@ -216,7 +216,7 @@ internal class DefaultCameraFeedRepository(
             var failure = FeedFailure.Dropped
             var certificate: String? = null
             var network: String? = null
-            val pictures = PictureWatch(stream.source)
+            val pictures = PictureWatch(stream.source, clock)
             var error: Exception? = null
             watch.connecting()
             val emitMeasured: suspend (CameraFeed) -> Unit = { item ->

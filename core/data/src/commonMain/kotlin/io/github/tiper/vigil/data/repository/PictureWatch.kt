@@ -5,7 +5,10 @@ import kotlin.concurrent.Volatile
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -17,11 +20,24 @@ import kotlinx.coroutines.withTimeoutOrNull
  *
  * A snapshot camera is stalled only past its own interval, and isn't dropped: each picture is a
  * request of its own, with its own timeout.
+ *
+ * A picture only notes when it came: the watch wakes when a stall could be due, not for every frame,
+ * and stalls and drops are measured from the picture itself.
  */
-internal class PictureWatch(source: StreamSource) {
+internal class PictureWatch(source: StreamSource, private val clock: TimeSource) {
     private val stallAfter = (source as? StreamSource.Snapshot)?.let { it.refreshInterval + STALL } ?: STALL
     private val dropAfter = if (source is StreamSource.Snapshot) Duration.INFINITE else DROP
+
+    /**
+     * Wakes the watch whenever a picture finds [moving] false: the first, and the first after a
+     * stall. One that lands just as a stall is said leaves a token the watch no longer needs; the
+     * next stall takes it and waits on.
+     */
     private val pictures = Channel<Unit>(Channel.CONFLATED)
+
+    /** When the last picture came: a new mark for each one. */
+    @Volatile
+    private var last: TimeMark? = null
 
     /** Whether pictures are coming now: one came, and not too long ago. */
     @Volatile
@@ -29,8 +45,11 @@ internal class PictureWatch(source: StreamSource) {
         private set
 
     fun came() {
-        moving = true
-        pictures.trySend(Unit)
+        last = clock.markNow()
+        if (!moving) {
+            moving = true
+            pictures.trySend(Unit)
+        }
     }
 
     /**
@@ -40,10 +59,21 @@ internal class PictureWatch(source: StreamSource) {
     suspend fun watch(onStall: suspend () -> Unit): Nothing {
         pictures.receive()
         while (true) {
-            if (withTimeoutOrNull(stallAfter) { pictures.receive() } != null) continue
+            val seen = checkNotNull(last)
+            val left = stallAfter - seen.elapsedNow()
+            if (left.isPositive()) {
+                delay(left)
+                continue
+            }
             moving = false
             onStall()
-            withTimeoutOrNull(dropAfter - stallAfter) { pictures.receive() } ?: throw Stalled(dropAfter)
+            // Until a new picture: one that came as this stalled finds moving still true and
+            // wakes nothing, but it's a new mark all the same.
+            while (last === seen) {
+                val dropIn = dropAfter - seen.elapsedNow()
+                if (!dropIn.isPositive()) throw Stalled(dropAfter)
+                withTimeoutOrNull(dropIn) { pictures.receive() }
+            }
         }
     }
 
