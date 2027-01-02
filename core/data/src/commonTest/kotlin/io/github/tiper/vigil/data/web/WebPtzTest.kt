@@ -28,12 +28,14 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TestTimeSource
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -257,15 +259,16 @@ class WebPtzTest {
     @Test
     fun reolinkCallsMadeTogetherShareOneSignIn() = runTest {
         val camera = ReolinkCamera(signInWaits = true)
-        val client = camera.client()
+        // The camera answers on the test's own scheduler, so once it runs idle the other call has
+        // either sent its own sign-in or is waiting for the first one to finish.
+        val client = camera.client(dispatcher = StandardTestDispatcher(testScheduler))
 
-        withContext(Dispatchers.Default) {
-            val calls = List(2) { async { client.stop(REOLINK, REOLINK_SIGN_IN) } }
-            camera.signInArrived.await()
-            delay(200) // Time for the other call to send its own sign-in, if it would.
-            camera.signIn.complete(Unit)
-            calls.awaitAll()
-        }
+        val calls = List(2) { async { client.stop(REOLINK, REOLINK_SIGN_IN) } }
+        advanceUntilIdle()
+        assertTrue(camera.signInArrived.isCompleted)
+        assertEquals(1, camera.urls.count { "cmd=Login" in it }, camera.urls.joinToString("\n"))
+        camera.signIn.complete(Unit)
+        calls.awaitAll()
 
         assertEquals(1, camera.logins)
         assertEquals(1, camera.urls.count { "cmd=Login" in it }, camera.urls.joinToString("\n"))
@@ -376,26 +379,29 @@ class WebPtzTest {
             tokens.clear()
         }
 
-        fun client(time: TimeSource = TimeSource.Monotonic): WebPtzClient {
-            val engine = MockEngine { request ->
-                val command = request.url.parameters["cmd"].orEmpty()
-                recording.withLock {
-                    urls += request.url.encodedPathAndQuery
-                    bodies += (request.body as? TextContent)?.text.orEmpty()
-                }
-                if (command == "Login" && signInWaits && (waitsAt == null || request.url.host == waitsAt)) {
-                    signInArrived.complete(Unit)
-                    signIn.await()
-                }
-                when {
-                    command == "Login" && refusal != null -> respond(refusal)
-                    command == "Login" -> {
-                        val token = recording.withLock { "T${++logins}".also { tokens += it } }
-                        respond(reolinkToken(token, leaseSeconds))
+        fun client(time: TimeSource = TimeSource.Monotonic, dispatcher: CoroutineDispatcher? = null): WebPtzClient {
+            val engine = MockEngine.create {
+                dispatcher?.let { this.dispatcher = it }
+                addHandler { request ->
+                    val command = request.url.parameters["cmd"].orEmpty()
+                    recording.withLock {
+                        urls += request.url.encodedPathAndQuery
+                        bodies += (request.body as? TextContent)?.text.orEmpty()
                     }
-                    takesTokens && request.url.parameters["token"] in tokens ->
-                        respond("""[{"cmd":"$command","code":0,"value":{"rspCode":200}}]""")
-                    else -> respond(REOLINK_PLEASE_LOGIN_REPLY.replace("GetPtzPreset", command))
+                    if (command == "Login" && signInWaits && (waitsAt == null || request.url.host == waitsAt)) {
+                        signInArrived.complete(Unit)
+                        signIn.await()
+                    }
+                    when {
+                        command == "Login" && refusal != null -> respond(refusal)
+                        command == "Login" -> {
+                            val token = recording.withLock { "T${++logins}".also { tokens += it } }
+                            respond(reolinkToken(token, leaseSeconds))
+                        }
+                        takesTokens && request.url.parameters["token"] in tokens ->
+                            respond("""[{"cmd":"$command","code":0,"value":{"rspCode":200}}]""")
+                        else -> respond(REOLINK_PLEASE_LOGIN_REPLY.replace("GetPtzPreset", command))
+                    }
                 }
             }
             return WebPtzClient(CameraHttpDataSource(AuthenticatedHttpClients(HttpClient(engine))), time)
