@@ -38,12 +38,10 @@ kotlin {
         }
         named("jvmSocketMain").dependencies {
             implementation(libs.ktor.network.tls)
-        }
-        androidMain.dependencies {
+            // Its own engine on Android and the desktop, which is told which certificate to accept.
             implementation(libs.ktor.client.okhttp)
         }
         named("desktopMain").dependencies {
-            implementation(libs.ktor.client.okhttp)
             implementation(libs.java.keyring)
         }
         iosMain.dependencies {

@@ -19,14 +19,17 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.io.readByteArray
 
-/** Raw HTTP access to cameras. */
+/**
+ * Raw HTTP access to cameras. A certificate given with a request is the one the user trusted for
+ * the camera, the only one accepted over HTTPS.
+ */
 @Inject
 internal class CameraHttpDataSource(private val clients: AuthenticatedHttpClients) {
 
     /** Emits every JPEG frame of an MJPEG stream until the connection ends. */
-    fun mjpegFrames(url: String, credentials: Credentials?): Flow<ByteArray> = flow {
+    fun mjpegFrames(url: String, credentials: Credentials?, certificate: String? = null): Flow<ByteArray> = flow {
         reaching {
-            clients.of(credentials).prepareGet(url).execute { response ->
+            clients.of(credentials, certificate).prepareGet(url).execute { response ->
                 if (!response.status.isSuccess()) throw CameraHttpException(response.status.value)
                 val channel = response.bodyAsChannel()
                 val parser = MjpegFrameParser()
@@ -40,16 +43,16 @@ internal class CameraHttpDataSource(private val clients: AuthenticatedHttpClient
         }
     }
 
-    suspend fun snapshot(url: String, credentials: Credentials?): ByteArray = reaching {
-        clients.of(credentials).prepareGet(url).execute { response ->
+    suspend fun snapshot(url: String, credentials: Credentials?, certificate: String? = null): ByteArray = reaching {
+        clients.of(credentials, certificate).prepareGet(url).execute { response ->
             if (!response.status.isSuccess()) throw CameraHttpException(response.status.value)
             response.readAtMost(MjpegFrameParser.MAX_FRAME_BYTES)
         }
     }
 
     /** Any other request, for cameras' web and SOAP APIs; the camera's answer whatever its status. */
-    suspend fun request(method: HttpMethod, url: String, credentials: Credentials?, body: OutgoingContent? = null): HttpReply = reaching {
-        clients.of(credentials).prepareRequest(url) {
+    suspend fun request(method: HttpMethod, url: String, credentials: Credentials?, body: OutgoingContent? = null, certificate: String? = null): HttpReply = reaching {
+        clients.of(credentials, certificate).prepareRequest(url) {
             this.method = method
             if (body != null) setBody(body)
         }.execute { response ->

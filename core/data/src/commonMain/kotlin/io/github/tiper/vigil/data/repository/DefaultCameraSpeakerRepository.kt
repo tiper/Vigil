@@ -11,7 +11,6 @@ import io.github.tiper.vigil.domain.catching
 import io.github.tiper.vigil.domain.model.Camera
 import io.github.tiper.vigil.domain.model.CameraSpeaker
 import io.github.tiper.vigil.domain.model.CameraStream
-import io.github.tiper.vigil.domain.model.Credentials
 import io.github.tiper.vigil.domain.model.HTTPS_PORT
 import io.github.tiper.vigil.domain.model.OnvifBinding
 import io.github.tiper.vigil.domain.model.StreamSource
@@ -69,7 +68,7 @@ internal class DefaultCameraSpeakerRepository(
             is CameraSpeaker.Backchannel -> withContext(ioDispatcher) { rtsp(speaker.url, camera).talk(clip) }
             is CameraSpeaker.YiHack -> {
                 val body = ByteArrayContent(twiceTheSamples(clip), ContentType.Application.OctetStream)
-                val reply = http.request(HttpMethod.Post, "${speaker.url}/cgi-bin/speaker.sh", camera.credentials, body)
+                val reply = http.request(HttpMethod.Post, "${speaker.url}/cgi-bin/speaker.sh", camera.credentials, body, camera.certificate)
                 check(reply.isSuccess && !YI_REFUSED.containsMatchIn(reply.body)) { "Camera refused the clip: ${reply.status} ${reply.body}" }
             }
             is CameraSpeaker.Isapi -> talkIsapi(camera, speaker, clip)
@@ -82,26 +81,26 @@ internal class DefaultCameraSpeakerRepository(
      */
     private suspend fun talkIsapi(camera: Camera, speaker: CameraSpeaker.Isapi, clip: ByteArray) {
         val base = "${speaker.url}$ISAPI_AUDIO/${speaker.channel}"
-        val opened = http.request(HttpMethod.Put, "$base/open", camera.credentials, empty())
+        val opened = http.request(HttpMethod.Put, "$base/open", camera.credentials, empty(), camera.certificate)
         check(opened.isSuccess) { "Camera wouldn't open two-way audio: ${opened.status} ${opened.body}" }
         // Some firmware hands out a session the other two calls have to name.
         val session = ISAPI_SESSION.find(opened.body)?.groupValues?.get(1)?.let { "?sessionId=$it" } ?: ""
         try {
             val body = ByteArrayContent(ulawBytes(clip), ContentType.Application.OctetStream)
-            val sent = http.request(HttpMethod.Put, "$base/audioData$session", camera.credentials, body)
+            val sent = http.request(HttpMethod.Put, "$base/audioData$session", camera.credentials, body, camera.certificate)
             check(sent.isSuccess) { "Camera refused the clip: ${sent.status} ${sent.body}" }
         } finally {
-            withContext(NonCancellable) { catching { http.request(HttpMethod.Put, "$base/close$session", camera.credentials, empty()) } }
+            withContext(NonCancellable) { catching { http.request(HttpMethod.Put, "$base/close$session", camera.credentials, empty(), camera.certificate) } }
         }
     }
 
     /** Hikvision lists its two-way audio channels; anything else answers this with an error. */
     private suspend fun isapi(camera: Camera): CameraSpeaker? = onAWebInterface(camera) { url ->
-        isapiChannel(url, camera.credentials)?.let { CameraSpeaker.Isapi(url, it) }
+        isapiChannel(url, camera)?.let { CameraSpeaker.Isapi(url, it) }
     }
 
-    private suspend fun isapiChannel(url: String, credentials: Credentials?): String? = quietly {
-        val reply = http.request(HttpMethod.Get, "$url$ISAPI_AUDIO", credentials)
+    private suspend fun isapiChannel(url: String, camera: Camera): String? = quietly {
+        val reply = http.request(HttpMethod.Get, "$url$ISAPI_AUDIO", camera.credentials, certificate = camera.certificate)
         reply.body.takeIf { reply.isSuccess && it.contains("TwoWayAudioChannel") }?.let { ISAPI_CHANNEL.find(it)?.groupValues?.get(1) }
     }
 
@@ -117,11 +116,11 @@ internal class DefaultCameraSpeakerRepository(
         }
 
     private suspend fun yiHack(camera: Camera): CameraSpeaker? = onAWebInterface(camera) { url ->
-        CameraSpeaker.YiHack(url).takeIf { runsYiHack(url, camera.credentials) }
+        CameraSpeaker.YiHack(url).takeIf { runsYiHack(url, camera) }
     }
 
-    private suspend fun runsYiHack(url: String, credentials: Credentials?): Boolean = quietly {
-        http.request(HttpMethod.Get, "$url/cgi-bin/status.json", credentials)
+    private suspend fun runsYiHack(url: String, camera: Camera): Boolean = quietly {
+        http.request(HttpMethod.Get, "$url/cgi-bin/status.json", camera.credentials, certificate = camera.certificate)
             .let { it.isSuccess && YI_STATUS.containsMatchIn(it.body) }
     } == true
 

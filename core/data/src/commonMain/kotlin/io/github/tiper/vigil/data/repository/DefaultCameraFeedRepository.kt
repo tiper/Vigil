@@ -13,6 +13,7 @@ import io.github.tiper.vigil.data.platform.IoDispatcher
 import io.github.tiper.vigil.data.remote.CameraHttpDataSource
 import io.github.tiper.vigil.data.remote.CameraHttpException
 import io.github.tiper.vigil.data.remote.CameraReplyTooLargeException
+import io.github.tiper.vigil.data.remote.refusedCertificate
 import io.github.tiper.vigil.data.rtsp.rtspConnector
 import io.github.tiper.vigil.data.rtsp.rtspPlaybackUrl
 import io.github.tiper.vigil.data.rtsp.rtspClient
@@ -236,7 +237,7 @@ internal class DefaultCameraFeedRepository(
                     // device just left: it starts again on the new one. One still bringing pictures is fine.
                     launch { networkMoves.collect { if (!pictures.moving) throw NetworkMoved() } }
                     when (val source = stream.source) {
-                        is StreamSource.Mjpeg -> http.mjpegFrames(source.url, stream.credentials).collect { emitMeasured(CameraFeed.Frame(it)) }
+                        is StreamSource.Mjpeg -> http.mjpegFrames(source.url, stream.credentials, stream.certificate).collect { emitMeasured(CameraFeed.Frame(it)) }
                         is StreamSource.Snapshot -> pollSnapshots(source, stream, emitMeasured)
                         is StreamSource.Rtsp -> rtsp.media().collect { media ->
                             when (media) {
@@ -258,7 +259,7 @@ internal class DefaultCameraFeedRepository(
             } catch (e: Exception) {
                 error = e
                 failure = e.toFeedFailure(stream)
-                certificate = (e as? RtspException)?.certificate
+                certificate = (e as? RtspException)?.certificate ?: e.refusedCertificate()
                 network = failure.otherNetwork(stream.source.url)
                 Diagnostics.note(
                     "stream",
@@ -338,7 +339,7 @@ internal class DefaultCameraFeedRepository(
             RtspException.Reason.NotFound -> FeedFailure.NotFound
             RtspException.Reason.Unsupported -> FeedFailure.Unsupported
             RtspException.Reason.Dropped -> FeedFailure.Dropped
-            RtspException.Reason.Untrusted -> if (stream.certificate == null) FeedFailure.NewCertificate else FeedFailure.ChangedCertificate
+            RtspException.Reason.Untrusted -> stream.untrusted()
         }
         is CameraHttpException -> when (status) {
             401 -> FeedFailure.WrongPassword
@@ -351,13 +352,17 @@ internal class DefaultCameraFeedRepository(
         // An address the client won't take.
         is IllegalArgumentException -> FeedFailure.Unsupported
         is PictureWatch.Stalled -> FeedFailure.Dropped
-        // Each platform's own connection errors: refused, timed out, no route.
-        else -> connectFailure() ?: FeedFailure.Unreachable
+        // Each platform's own connection errors: refused, timed out, no route, or a certificate turned
+        // down over HTTPS, which can be trusted where the platform says what the camera showed.
+        else -> if (refusedCertificate() != null) stream.untrusted() else connectFailure() ?: FeedFailure.Unreachable
     }
+
+    /** The camera's certificate was turned down: one to trust, or not the one trusted for it. */
+    private fun CameraStream.untrusted(): FeedFailure = if (certificate == null) FeedFailure.NewCertificate else FeedFailure.ChangedCertificate
 
     private suspend fun pollSnapshots(source: StreamSource.Snapshot, stream: CameraStream, emit: suspend (CameraFeed) -> Unit): Nothing {
         while (true) {
-            emit(CameraFeed.Frame(http.snapshot(source.url, stream.credentials)))
+            emit(CameraFeed.Frame(http.snapshot(source.url, stream.credentials, stream.certificate)))
             delay(source.refreshInterval)
         }
     }
