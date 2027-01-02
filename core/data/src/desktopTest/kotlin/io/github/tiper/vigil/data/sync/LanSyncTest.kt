@@ -1,6 +1,7 @@
 package io.github.tiper.vigil.data.sync
 
 import io.github.tiper.vigil.sync.MdnsDiscovery
+import io.github.tiper.vigil.sync.MdnsSocket
 import io.github.tiper.vigil.sync.PairResult
 import io.github.tiper.vigil.sync.PairingCode
 import io.github.tiper.vigil.sync.SyncDevice
@@ -59,7 +60,10 @@ class LanSyncTest {
         val engine = SyncEngine(
             me = SyncDevice(id, id),
             network = KtorSyncNetwork(Dispatchers.IO, LOOPBACK),
-            discovery = MdnsDiscovery(JvmMdnsSocket { listOf(NetworkInterface.getByInetAddress(InetAddress.getByName(LOOPBACK))) }),
+            // Adverts go out on loopback, and name only the address the server listens on, whatever else loopback has.
+            discovery = MdnsDiscovery(object : MdnsSocket by JvmMdnsSocket({ listOf(NetworkInterface.getByInetAddress(InetAddress.getByName(LOOPBACK))) }) {
+                override fun addresses() = listOf(LOOPBACK)
+            }),
             store = store,
             settings = object : SyncSettings {
                 override suspend fun group() = group
