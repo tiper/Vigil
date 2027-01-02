@@ -73,15 +73,12 @@ data class StreamPaths(val main: String, val sub: String? = null, val port: Int?
          * unless nothing of them is left, and nothing else that points at a device.
          */
         private fun general(path: String, host: String, signIns: List<Credentials>): String? {
-            var general = path
             // However the camera asks for them, first, so a field below can't cut one in half. As
             // typed or percent-encoded, as Vigil fills them in.
             val passwords = signIns.map { it.password }.filter { it.length >= MIN_SECRET }.flatMap { listOf(it, it.percentEncoded(SIGN_IN_KEPT)) }
-            for (password in passwords.distinct().sortedByDescending { it.length }) {
-                general = general.replace(password, PASSWORD)
-            }
+            var general = withPlaceholder(path, passwords.toSet())
             val users = signIns.map { it.username }.filter { it.length >= MIN_SECRET }.flatMap { listOf(it, it.percentEncoded(SIGN_IN_KEPT)) }.toSet()
-            general = SEGMENT.replace(general) { if (it.value in users) USER else it.value }
+            general = SEGMENT.replace(general) { if (it.value in users && it.value != PASSWORD) USER else it.value }
             // The camera's own address, where it's the whole of a part, as some relays take it. A
             // one-word name can't be told from a word of the path, as Dahua's `/cam/` is.
             if (host.any { it == '.' || it == ':' }) general = Regex("(?<![^/?&=;_])${Regex.escape(host)}(?![^/?&=;_])").replace(general, HOST)
@@ -101,6 +98,30 @@ data class StreamPaths(val main: String, val sub: String? = null, val port: Int?
             val bare = FILLED_FIELD.replace(general, "").replace(USER, "").replace(PASSWORD, "").replace(HOST, "")
             if (Redactor()(bare) != bare) return null
             return general
+        }
+
+        /**
+         * [path] with each of [secrets] swapped for [PASSWORD], all found in the path as it was, so
+         * one can't be found in another's placeholder. Ones that overlap go as one.
+         */
+        private fun withPlaceholder(path: String, secrets: Set<String>): String {
+            val found = secrets.flatMap { secret ->
+                generateSequence(path.indexOf(secret).takeIf { it >= 0 }) { path.indexOf(secret, it + 1).takeIf { it >= 0 } }
+                    .map { it..<it + secret.length }
+            }.sortedBy { it.first }
+            val out = StringBuilder(path.length)
+            var end = 0
+            var hiding = false
+            for (range in found) {
+                if (range.first >= end) {
+                    if (hiding) out.append(PASSWORD)
+                    out.appendRange(path, end, range.first)
+                    hiding = true
+                }
+                end = maxOf(end, range.last + 1)
+            }
+            if (hiding) out.append(PASSWORD)
+            return out.appendRange(path, end, path.length).toString()
         }
 
         private fun String.isRtsp() = trim().let { it.startsWith("rtsp://", ignoreCase = true) || it.startsWith("rtsps://", ignoreCase = true) }

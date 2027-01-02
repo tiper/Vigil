@@ -161,6 +161,18 @@ class StreamPathsTest {
     }
 
     @Test
+    fun aPasswordWithinAPlaceholderLeavesItWhole() {
+        // One sign-in's password is part of the word `password` the other's is swapped for.
+        val paths = StreamPaths.of("rtsp://operator:s3cr3t@192.0.2.5/live/s3cr3t", null, Credentials("operator", "ass"))
+        assertEquals("/live/{password}", paths?.main)
+        assertEquals("/live/{password}", StreamPaths.of("rtsp://operator:s3cr3t@192.0.2.5/live/s3cr3t", null, Credentials("operator", "word"))?.main)
+        // Nor is a user name spelled like the placeholder.
+        assertEquals("/live/{password}", StreamPaths.of("rtsp://192.0.2.5/live/s3cr3t", null, Credentials("{password}", "s3cr3t"))?.main)
+        // Two that overlap go as one.
+        assertEquals("/live/{password}", StreamPaths.of("rtsp://operator:abcdef@192.0.2.5/live/xabcdef", null, Credentials("operator", "xabc"))?.main)
+    }
+
+    @Test
     fun onlyRtspHasPaths() {
         assertNull(StreamPaths.of("http://192.0.2.5/video.cgi", null, null))
         // A smaller stream on another port isn't one the paths can say.
